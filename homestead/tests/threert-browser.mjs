@@ -18,6 +18,16 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {if (message.type()==='error') errors.push(message.text());});
   await page.addInitScript(() => localStorage.setItem('homestead-quality', 'low'));
+  const lodUrl = /\/models\/[^/]+\/lod(?:-compressed)?\.gltf(?:\?|$)/;
+  let releaseLods;
+  const lodGate = new Promise(resolve => {releaseLods = resolve;});
+  let heldLods = 0;
+  await page.route(lodUrl, async route => {
+    heldLods++;
+    await lodGate;
+    heldLods--;
+    await route.continue();
+  });
   await page.goto(base);
   await page.waitForFunction(() => Number(document.querySelector('#object-count')?.textContent) > 70);
   const count = Number(await page.locator('#object-count').textContent());
@@ -28,6 +38,8 @@ try {
     page.waitForEvent('download'),
     page.getByRole('button', {name:'Download ThreeRT snapshot'}).press('Enter'),
   ]);
+  assert.ok(heldLods > 0, 'The ZIP must finish while optional LOD requests are still held');
+  releaseLods();
   assert.equal(download.suggestedFilename(), 'homestead-threert.zip');
   const zip = unzipSync(await readFile(await download.path()));
   const manifest = JSON.parse(strFromU8(zip['threert.json']));
@@ -42,6 +54,7 @@ try {
   assert.ok(gltf.accessors.some(a => a.type === 'VEC2' && a.max?.[0] === 65));
   assert.ok(!gltf.extensionsUsed.includes('KHR_texture_transform') && !gltf.extensionsUsed.includes('EXT_mesh_gpu_instancing'));
   assert.ok(gltf.materials.some(m => /leaves/i.test(m.name) && m.alphaMode === 'MASK' && m.pbrMetallicRoughness.baseColorTexture));
+  assert.ok(gltf.materials.some(m => m.name?.endsWith('_linen') && m.pbrMetallicRoughness.baseColorTexture), 'The ZIP must use the detailed bed, not its procedural fallback');
   assert.match(strFromU8(zip[manifest.entry]), /"sunPosition":\[-35,14,26\],"golden":true/);
   await page.getByText('Snapshot downloaded.', {exact:false}).waitFor();
   await page.keyboard.press('Escape');
@@ -89,5 +102,5 @@ try {
   const [recovered] = await Promise.all([mobile.waitForEvent('download'), button.click()]);
   assert.equal(recovered.suggestedFilename(), 'homestead-threert.zip');
   await mobile.getByText('Snapshot downloaded.', {exact:false}).waitFor();
-  console.log(`PASS: exported ${count} pieces and ${gltf.images.length} embedded textures; verified glass, lights, ZIP, cutaway guard and reload recovery`);
+  console.log(`PASS: exported ${count} pieces and ${gltf.images.length} embedded textures with optional LODs held; verified glass, lights, ZIP, cutaway guard and reload recovery`);
 } finally {await browser.close();}

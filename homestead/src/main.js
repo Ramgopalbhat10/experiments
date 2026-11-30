@@ -54,7 +54,10 @@ try {
         threeRTModuleFailed=true;
         throw error;
       });
-      const [{exportThreeRT}]=await Promise.all([module,game.assetsReady]);
+      const fullModels=stream(modelDemand(records,world.camera),{fullOnly:true});
+      const [{exportThreeRT}]=await Promise.all([module,fullModels]);
+      // Replace procedural templates published before a full model arrived.
+      flushDetails();
       const bytes=await exportThreeRT({records,...capture});
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
       const link=document.createElement('a');link.href=url;link.download='homestead-threert.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
