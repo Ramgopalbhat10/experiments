@@ -58,5 +58,18 @@ try {
   await mobile.getByText('Switch to a full view before exporting.', {exact:false}).waitFor();
   const {x, width} = await mobile.getByRole('dialog').boundingBox();
   assert.ok(x >= 0 && x + width <= 320);
-  console.log(`PASS: exported ${count} pieces and ${gltf.images.length} embedded textures; verified glass, lights, ZIP and cutaway guard`);
+  await mobile.keyboard.press('Escape');
+  await mobile.getByRole('button', {name:'Project actions'}).click();
+  await mobile.getByRole('button', {name:'Exterior view', exact:true}).click();
+  let blocked = false;
+  await mobile.route(/\/(?:src\/threert\/export\.js|assets\/export-[^/]+\.js)(?:\?|$)/, route => {
+    blocked = true;
+    return route.abort();
+  });
+  await open(mobile);
+  const button = mobile.getByRole('button', {name:'Download ThreeRT snapshot'});
+  await button.click();
+  await mobile.getByText('Couldn’t create the snapshot.', {exact:false}).waitFor();
+  assert.ok(blocked && await button.isEnabled());
+  console.log(`PASS: exported ${count} pieces and ${gltf.images.length} embedded textures; verified glass, lights, ZIP, cutaway guard and failed export`);
 } finally {await browser.close();}
