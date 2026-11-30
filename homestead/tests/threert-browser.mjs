@@ -52,6 +52,7 @@ try {
 
   const mobile = await browser.newPage({viewport:{width:320,height:640}});
   mobile.setDefaultTimeout(120_000);
+  await mobile.addInitScript(() => localStorage.setItem('homestead-quality', 'low'));
   await mobile.goto(new URL('/?home=wells-branch&view=ground', base).href);
   await open(mobile);
   assert.ok(await mobile.getByRole('button', {name:'Download ThreeRT snapshot'}).isDisabled());
@@ -59,17 +60,34 @@ try {
   const {x, width} = await mobile.getByRole('dialog').boundingBox();
   assert.ok(x >= 0 && x + width <= 320);
   await mobile.keyboard.press('Escape');
-  await mobile.getByRole('button', {name:'Project actions'}).click();
-  await mobile.getByRole('button', {name:'Exterior view', exact:true}).click();
+  const showExterior = async () => {
+    await mobile.getByRole('button', {name:'Project actions'}).click();
+    await mobile.getByRole('button', {name:'Exterior view', exact:true}).click();
+  };
+  await showExterior();
   let blocked = false;
-  await mobile.route(/\/(?:src\/threert\/export\.js|assets\/export-[^/]+\.js)(?:\?|$)/, route => {
+  const exporterUrl = /\/(?:src\/threert\/export\.js|assets\/export-[^/]+\.js)(?:\?|$)/;
+  await mobile.route(exporterUrl, route => {
     blocked = true;
     return route.abort();
   });
   await open(mobile);
   const button = mobile.getByRole('button', {name:'Download ThreeRT snapshot'});
   await button.click();
-  await mobile.getByText('Couldn’t create the snapshot.', {exact:false}).waitFor();
-  assert.ok(blocked && await button.isEnabled());
-  console.log(`PASS: exported ${count} pieces and ${gltf.images.length} embedded textures; verified glass, lights, ZIP, cutaway guard and failed export`);
+  const reloadHint = mobile.getByText('Reload Homestead before trying again.', {exact:false});
+  await reloadHint.waitFor();
+  assert.ok(blocked && await button.isDisabled());
+  await mobile.keyboard.press('Escape');
+  await open(mobile);
+  await reloadHint.waitFor();
+  assert.ok(await button.isDisabled());
+
+  await mobile.unroute(exporterUrl);
+  await mobile.reload();
+  await showExterior();
+  await open(mobile);
+  const [recovered] = await Promise.all([mobile.waitForEvent('download'), button.click()]);
+  assert.equal(recovered.suggestedFilename(), 'homestead-threert.zip');
+  await mobile.getByText('Snapshot downloaded.', {exact:false}).waitFor();
+  console.log(`PASS: exported ${count} pieces and ${gltf.images.length} embedded textures; verified glass, lights, ZIP, cutaway guard and reload recovery`);
 } finally {await browser.close();}

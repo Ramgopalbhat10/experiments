@@ -80,7 +80,12 @@ export function createUI(actions) {
     if(unavailable){status.textContent=unavailable;button.disabled=true;return;}
     exportingThreeRT=true;button.setAttribute('aria-disabled','true');status.textContent='Preparing your snapshot…';
     try{await actions.threeRT();status.textContent='Snapshot downloaded. Follow the README to open it in ThreeRT.';}
-    catch(error){console.warn('ThreeRT snapshot export failed.',error);status.textContent='Couldn’t create the snapshot. Try again. Your home hasn’t changed.';}
+    catch(error){
+      console.warn('ThreeRT snapshot export failed.',error);
+      const unavailable=actions.threeRTUnavailable();
+      status.textContent=unavailable||'Couldn’t create the snapshot. Try again. Your home hasn’t changed.';
+      button.disabled=Boolean(unavailable);
+    }
     finally{exportingThreeRT=false;button.removeAttribute('aria-disabled');}
   };
   $('threert-dialog').addEventListener('close',()=>$('project-toggle').focus());
