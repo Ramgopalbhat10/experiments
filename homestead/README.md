@@ -40,6 +40,12 @@ Projects autosave to this browser's local storage. Export a JSON copy to move be
 
 The scene is playable while detailed furniture downloads. Eight imported model types include the sleeping bed and stove; failed downloads retain the built-in model. Local compressed textures and geometry reduce asset size. Catalog previews are generated offline. Movement uses a fixed 120 Hz simulation with interpolation, acceleration, braking, stair smoothing and spatial collision queries. Repeated objects share geometry and render in spatial batches; landscape vegetation has distance-based detail and gentle wind. Room reflections update after edits and lighting changes, with a bounded capture budget.
 
+### Ray-traced snapshots in ThreeRT
+
+Frame a view in Homestead, then choose **Project actions → ThreeRT preview → Download ThreeRT snapshot**. The ZIP includes the placed objects, their finishes, the landscape ground, and the current camera and daylight setting. It is generated locally; your home isn't uploaded or changed. Switch off a Wells Branch cutaway before exporting to capture the full house.
+
+This is a static view, not an editable save. To see the path-traced version, install the [ThreeRT client](https://threert.dev/download/), extract the ZIP, and serve the extracted folder (for example, `python3 -m http.server 8000`). Open `threert://localhost:8000` in the client, or use the server's LAN address from another device. For HTTPS hosting use `threerts://your-host/path`. ThreeRT traces light from the sky, sun and fixture meshes, including bounce light, soft shadows and reflections. The browser editor stays on Three.js and uses no native client. Export requires HTTPS or localhost, and distant scenery and editing overlays are not part of the snapshot.
+
 ## Verify
 
 ```sh
@@ -56,11 +62,14 @@ CHROME_PATH=/usr/bin/chromium npm run test:browser
 CHROME_PATH=/usr/bin/chromium npm run test:keyboard
 GAME_URL=http://127.0.0.1:5173 npm run test:upgrade
 GAME_URL=http://127.0.0.1:5173 npm run test:render
+GAME_URL=http://127.0.0.1:5173 npm run test:threert
 ```
 
 `GAME_URL` changes the test URL. Browser tests cover real UI placement, selection, finish application, move/remove/undo, save reload, import/export, malformed imports, pointer-lock walking, and narrow-screen controls. They write screenshots into ignored `test-artifacts/`.
 
 The upgrade checks hold model requests to verify playable startup, preserve edits during streaming, and exercise picking and wall mounting on instanced geometry. Rendering checks cover all graphics settings, resize, finite reflection pixels and bounded resource use. See [performance measurements and local GPU instructions](docs/performance-report.md), [asset processing and licensing](docs/assets-upgrade.md), and [upgrade captures](screenshots/upgrade/). Cloud software rendering cannot establish the 60 FPS target on a desktop GPU.
+
+The ThreeRT check downloads the real snapshot in Chromium and verifies its manifest, embedded textures, transmissive glass, emissive fixtures, and cutaway handling. The unit suite also runs the bundled scene through the ThreeRT JavaScript host; native GPU rendering is a separate check in the ThreeRT client.
 
 After changing catalog geometry or imported assets, run `GAME_URL=http://127.0.0.1:5173 npm run thumbnails` against Vite to regenerate all 43 WebP previews. Asset processing scripts run offline and are documented in the asset guide.
 
