@@ -71,16 +71,20 @@ export function createWorld(canvas) {
     resize();
   }
   applyQuality();addEventListener('resize',resize);
-  let lightingRecords=[],elapsed=0,inspectionCut=null;
+  let lightingRecords=[],elapsed=0,inspectionCut=null,golden=false;
   function setInspectionCut(height=null){if(height!==null&&(!Number.isFinite(height)||height<0))throw new RangeError('Invalid cutaway height');if(height===inspectionCut)return;inspectionCut=height;roomLighting.setInspectionCut(height);ao.setSuspended(height!==null);}
   function invalidateLighting(records){lightingRecords=records;sunShadows.invalidate(records);roomLighting.invalidate(records);renderer.shadowMap.needsUpdate=true;}
   function refreshRepresentations(){roomLighting.refreshRepresentations();renderer.shadowMap.needsUpdate=true;}
   function lighting(mode){
-    const evening=mode==='evening';sun.color.set(evening?'#ffb36c':'#fff2df');sun.intensity=evening?2.1:3;
+    const evening=golden=mode==='evening';sun.color.set(evening?'#ffb36c':'#fff2df');sun.intensity=evening?2.1:3;
     sunPosition.set(-35,evening?14:38,26);su.sunPosition.value.copy(sunPosition);
     hemi.intensity=evening?.2:.36;scene.environmentIntensity=evening?.32:.5;
     renderer.toneMappingExposure=evening?1.15:1.1;renderer.shadowMap.needsUpdate=true;
     roomLighting.setEvening(evening,lightingRecords);
+  }
+  function captureThreeRT(){
+    const direction=camera.getWorldDirection(new THREE.Vector3());
+    return {grounds:[ground,lawn],snapshot:{eye:camera.position.toArray(),target:camera.position.clone().add(direction).toArray(),up:camera.up.toArray(),fov:camera.getEffectiveFOV(),aspect:camera.aspect,sunPosition:sunPosition.toArray(),golden}};
   }
   const stats={preset:quality.preset,pixelRatio:renderer.getPixelRatio(),calls:0,triangles:0,geometries:0,textures:0,frameMs:0,cpuMs:0,get reflections(){return roomLighting.stats;},get shadows(){return sunShadows.stats;},get occlusion(){return ao.stats;}};
   function render(dt=0){
@@ -100,5 +104,5 @@ export function createWorld(canvas) {
     grassMap.dispose();lawnMap.dispose();lawnNormal.dispose();leafMap.dispose();leafNormal.dispose();sun.shadow.map?.dispose();
     for(const pass of composer.passes)pass.dispose?.();composer.dispose();renderer.dispose();
   }
-  return {scene,camera,renderer,projectGroup,grid,lighting,updateFixtures,composer,render,setInspectionCut,get inspectionCut(){return inspectionCut;},visiblePoint:point=>inspectionCut===null||point.y<=inspectionCut+.001,setQuality,setOcclusion:preference=>ao.setPreference(preference),quality,stats,invalidateLighting,refreshRepresentations,prepareRepresentations:roomLighting.prepareRepresentations,prepareRooms:roomLighting.prepareRooms,roomKey:roomLighting.roomKey,resize,dispose};
+  return {scene,camera,renderer,projectGroup,grid,lighting,updateFixtures,composer,render,captureThreeRT,setInspectionCut,get inspectionCut(){return inspectionCut;},visiblePoint:point=>inspectionCut===null||point.y<=inspectionCut+.001,setQuality,setOcclusion:preference=>ao.setPreference(preference),quality,stats,invalidateLighting,refreshRepresentations,prepareRepresentations:roomLighting.prepareRepresentations,prepareRooms:roomLighting.prepareRooms,roomKey:roomLighting.roomKey,resize,dispose};
 }

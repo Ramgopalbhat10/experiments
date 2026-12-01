@@ -26,7 +26,7 @@ try {
   function save(show=false){if(!canSave){ui?.saved(false);if(show)notify('The original unreadable save is protected. Export your work or confirm a reset first.');return false;}try{localStorage.setItem(STORAGE,project.serialize());ui?.saved(true);if(show)notify('Your home is saved on this device.');return true;}catch{ui?.saved(false);if(show)notify('Local storage is unavailable. Export your project to keep it.');return false;}}
   const hasReference=()=>project.objects.some(o=>o.item.startsWith('wb-'));
   function referenceView(name='exterior'){if(!hasReference())return;const view=WELLS_BRANCH.views[name]||WELLS_BRANCH.views.exterior;world.setInspectionCut(view.cut??null);world.camera.fov=view.fov||65;world.camera.updateProjectionMatrix();world.camera.position.fromArray(view.position);world.camera.lookAt(...view.target);player.yaw=world.camera.rotation.y;player.pitch=world.camera.rotation.x;player.clearMotion();builder?.clearPreview();ui?.view(name);}
-  let requestDetails;
+  let requestDetails, threeRTModuleFailed=false;
   function changed(){if(!hasReference())world.setInspectionCut(null);ui?.update(project,builder);ui?.workspace({property:workspace.property,reference:hasReference()});requestDetails?.();clearTimeout(saveTimer);saveTimer=setTimeout(()=>save(),180);}
   builder=new Building(world,project,changed,notify);builder.onSpatialChange=()=>player.invalidateSpatial();builder.onFeedback=kind=>feedback.play(kind);builder.onAim=state=>ui?.placement(state);
   function level(delta){builder.setHeight(builder.height+delta);ui.level(builder.height);notify(builder.height?`Building at ${builder.height} m`:'Building at ground level');}
@@ -41,6 +41,27 @@ try {
     grid(){world.grid.visible=!world.grid.visible;return world.grid.visible;},light(mode){world.lighting(mode);},notify,
     cancel(){builder.cancelMove();builder.setMode('select');ui.setMode('select',false);ui.update(project,builder);},
     export(){save();const blob=new Blob([project.serialize()],{type:'application/json'});const link=document.createElement('a');const url=URL.createObjectURL(blob);link.href=url;link.download=hasReference()?'10593-wells-branch.homestead.json':'my-homestead.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);notify('Your project is ready to take with you.');},
+    threeRTUnavailable(){
+      if(threeRTModuleFailed)return 'Couldn’t load the ThreeRT exporter. Reload Homestead before trying again. Your home hasn’t changed.';
+      if(world.inspectionCut!==null)return 'Switch to a full view before exporting. ThreeRT snapshots include the roof and all floors.';
+      if(!globalThis.crypto?.subtle)return 'Open Homestead over HTTPS or localhost to export a ThreeRT snapshot.';
+      return '';
+    },
+    async threeRT(){
+      const capture=world.captureThreeRT(), records=structuredClone(project.objects);
+      const module=import('./threert/export.js').catch(error=>{
+        // Browsers can cache a failed module load for the lifetime of the page.
+        threeRTModuleFailed=true;
+        throw error;
+      });
+      const fullModels=stream(modelDemand(records,world.camera),{fullOnly:true});
+      const [{exportThreeRT}]=await Promise.all([module,fullModels]);
+      // Replace procedural templates published before a full model arrived.
+      flushDetails();
+      const bytes=await exportThreeRT({records,...capture});
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+      const link=document.createElement('a');link.href=url;link.download='homestead-threert.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+    },
     import(text){try{const data=JSON.parse(text);project.replace(data);canSave=true;builder.cancelMove();builder.selected=null;builder.sync();world.setInspectionCut(null);player.reset();if(hasReference())referenceView('exterior');ui.title('My Homestead');save();notify('Welcome back. Your home has been imported.');}catch(error){notify(error instanceof SyntaxError?'This file isn’t valid JSON. Your current home is safe.':error.message);}},
     reset(kind){builder.cancelMove();canSave=true;project.replace(kind==='blank'?{version:1,objects:[]}:workspace.create());builder.selected=null;builder.sync();world.setInspectionCut(null);player.reset();if(hasReference())referenceView('exterior');builder.setHeight(0);ui.level(0);ui.title(kind==='blank'?'A New Beginning':workspace.title);save();notify(kind==='blank'?'A blank canvas. Make yourself at home.':`${workspace.title} is ready to explore.`);},
   });

@@ -3,6 +3,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
 import { mulberry32, hash2 } from '../core/noise.js';
 
+// A pane reflects the sky in its reflected direction, independent of which
+// side of the building is lit. Reuse the atmosphere LUT; no reflection pass.
+const GLAZING_GLSL = /* glsl */ `
+vec3 glazing(vec3 normal, vec3 viewDir, vec3 room) {
+  vec3 toSky = inverseTransformDirection(reflect(-viewDir, normal), viewMatrix);
+  vec3 reflected = mix(uGroundSky * 0.35, skyColor(toSky), smoothstep(-0.12, 0.04, toSky.y));
+  float grazing = pow(1.0 - clamp(dot(normal, viewDir), 0.0, 1.0), 5.0);
+  return mix(room, reflected, 0.04 + 0.96 * grazing);
+}
+`;
+
 function colored(g, hex) {
   g = g.index ? g.toNonIndexed() : g;
   const c = new THREE.Color(hex);
@@ -135,9 +146,9 @@ export class Structures {
       uniforms: { uGlow: this.glassGlow },
       vertexPars: 'attribute vec3 aB; varying vec3 vB;',
       vertexBegin: 'vB = aB;',
-      fragmentPars: 'uniform float uGlow; varying vec3 vB; float vWin;',
+      fragmentPars: `uniform float uGlow; varying vec3 vB; float vWin, pane; ${GLAZING_GLSL}`,
       colorFragment: `
-        vWin = 0.0;
+        vWin = 0.0; pane = 0.0;
         float camD = length(vWorldPos - cameraPosition);
         float det = 1.0 - smoothstep(150.0, 900.0, camD);
         if (vB.x < 0.5) {
@@ -159,10 +170,9 @@ export class Structures {
             float inWin = step(0.34, w.x) * step(w.x, 0.66) * step(0.22, w.y) * step(w.y, 0.68) * step(1.3, v);
             float frame = inWin * (1.0 - step(0.37, w.x) * step(w.x, 0.63) * step(0.25, w.y) * step(w.y, 0.65));
             float mull = inWin * step(abs(w.x - 0.5), 0.008);
-            vec3 glass = mix(vec3(0.03, 0.045, 0.06), vec3(0.09, 0.12, 0.15), w.y);
-            diffuseColor.rgb = mix(diffuseColor.rgb, glass, inWin * det);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.46, 0.38), max(frame, mull) * det);
-            vWin = inWin * (1.0 - max(frame, mull)) * det * step(0.35, hash12(floor(vec2(u / 3.0, (v - 0.9) / 3.2)) + 3.7));
+            pane = inWin * (1.0 - max(frame, mull)) * det;
+            vWin = pane > 0.0 ? step(0.35, hash12(floor(vec2(u / 3.0, (v - 0.9) / 3.2)) + 3.7)) : 0.0;
           }
         } else {
           // roof shingles running down the slope
@@ -171,15 +181,22 @@ export class Structures {
           diffuseColor.rgb *= mix(1.0, (0.78 + 0.22 * smoothstep(0.0, 0.8, r)) * (0.9 + 0.2 * tab), det);
         }
       `,
-      lightsEnd: 'reflectedLight.indirectDiffuse += vec3(1.0, 0.62, 0.3) * uGlow * vWin * 1.6;',
+      lightsEnd: `if (pane > 0.0) {
+        reflectedLight.directDiffuse *= 1.0 - pane;
+        vec3 glass = glazing(normal, normalize(vViewPosition), vec3(0.017, 0.021, 0.024));
+        reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, glass + vec3(1.0, 0.62, 0.3) * uGlow * vWin * 1.6, pane);
+      }`,
     });
     const glowMat = lambert(atmo, { vertexColors: true, flatShading: true, side: THREE.DoubleSide }, {
       key: 'lookout',
       uniforms: { uGlow: this.glassGlow },
-      fragmentPars: 'uniform float uGlow;',
+      fragmentPars: `uniform float uGlow; ${GLAZING_GLSL}`,
       lightsEnd: `
-        float isGlass = step(vColor.r * 2.0, vColor.b) * step(vColor.b, 0.1);
-        reflectedLight.indirectDiffuse += vec3(1.0, 0.62, 0.3) * uGlow * isGlass * 2.5;
+        if (vColor.b >= vColor.r * 2.0 && vColor.b <= 0.1) {
+          reflectedLight.directDiffuse = vec3(0.0);
+          reflectedLight.indirectDiffuse = glazing(normal, normalize(vViewPosition), vec3(0.017, 0.021, 0.024))
+            + vec3(1.0, 0.62, 0.3) * uGlow * 2.5;
+        }
       `,
     });
 
@@ -301,6 +318,7 @@ export class Structures {
       fragmentPars: `uniform float uGlow; varying vec3 vB; varying vec2 vW;
         uniform sampler2D uWallC, uWallN, uStoneC, uStoneN, uRoofC, uRoofN;
         ${SURF}
+        ${GLAZING_GLSL}
         float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }`,
       colorFragment: `
         surface();
@@ -310,17 +328,7 @@ export class Structures {
         else if (surf == 1) diffuseColor.rgb = lum(texture2D(uWallC, suv).rgb) / 0.054 * base;
         else if (surf == 2) diffuseColor.rgb = lum(texture2D(uRoofC, suv).rgb) / 0.106 * base;
         else if (surf == 4) diffuseColor.rgb = vB.x > 1.5 ? base * 0.55 : vec3(0.36, 0.33, 0.27);
-        else {
-          // glass: dark rooms behind, the sky reflected more at grazing angles
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          vec3 n = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
-          float fres = pow(1.0 - abs(dot(V, n)), 3.0);
-          vec3 room = mix(vec3(0.02, 0.022, 0.025), vec3(0.06, 0.05, 0.04), hash12(winCell + 1.3));
-          vec3 sky = mix(uHorizon, uZenith, 0.3);
-          sky = mix(vec3(dot(sky, vec3(0.333))), sky, 0.45) * 0.6;
-          diffuseColor.rgb = mix(room, sky, 0.12 + 0.5 * fres);
-          vWin = step(0.35, hash12(winCell + 3.7));
-        }`,
+        else vWin = step(0.35, hash12(winCell + 3.7));`,
       normalFragment: `
         if (surf <= 2) {
           vec3 mapN = (surf == 0 ? texture2D(uStoneN, suv) : surf == 1 ? texture2D(uWallN, suv) : texture2D(uRoofN, suv)).xyz * 2.0 - 1.0;
@@ -333,7 +341,12 @@ export class Structures {
           float sc = dt == 0.0 ? 0.0 : inversesqrt(dt);
           normal = normalize(T * (mapN.x * sc) + B * (mapN.y * sc) + N0 * mapN.z);
         }`,
-      lightsEnd: 'reflectedLight.indirectDiffuse += vec3(1.0, 0.62, 0.3) * uGlow * vWin * 1.6;',
+      lightsEnd: `if (surf == 3) {
+        vec3 room = mix(vec3(0.013, 0.017, 0.020), vec3(0.025, 0.021, 0.015), hash12(winCell + 1.3));
+        reflectedLight.directDiffuse = vec3(0.0);
+        reflectedLight.indirectDiffuse = glazing(normal, normalize(vViewPosition), room)
+          + vec3(1.0, 0.62, 0.3) * uGlow * vWin * 1.6;
+      }`,
     });
   }
 

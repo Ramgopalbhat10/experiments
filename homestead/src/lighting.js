@@ -89,6 +89,7 @@ export function createLighting({scene,renderer,projectGroup,sky,grid,pmrem}){
           if((!source.isMeshStandardMaterial||!room)&&!clipped)return source;
           let byRoom=materialCache.get(source);if(!byRoom){byRoom=new Map();materialCache.set(source,byRoom);}const id=`${room?.id||'outdoors'}:${clipped?'cut':'full'}`;if(byRoom.has(id))return byRoom.get(id);
           const material=source.clone();material.userData={...source.userData,lightingRoom:source.isMeshStandardMaterial?room?.id||null:null};
+          if(source.userData.glazing)material.onBeforeCompile=source.onBeforeCompile;
           if(room&&source.isMeshStandardMaterial){material.envMap=probes.get(room.id)?.texture||outdoor?.texture||null;material.envMapIntensity=probes.has(room.id)? .65:.16;}
           material.clippingPlanes=clipped?[inspectionPlane]:null;material.clipShadows=false;
           byRoom.set(id,material);clones.add(material);return material;

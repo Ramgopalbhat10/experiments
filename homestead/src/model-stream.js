@@ -9,14 +9,18 @@ export function createModelStream(loadFull,loadLow,{onLoaded,onLow,onProgress,co
     const job=jobs.get(item);
     if(isFull){
       try{await loadFull(item);}
-      catch(error){failed++;job.resolve({item,status:'failed',error});progress(item,'failed');return;}
+      catch(error){
+        failed++;const result={item,status:'failed',error};
+        job.resolveFull(result);job.resolve(result);progress(item,'failed');return;
+      }
       loaded++;notify(onLoaded,item);progress(item,'loaded');
+      job.resolveFull(job.loaded);
       if(loadLow){low.push(item);return;}
     }else{
       // Optional LOD failure never removes the usable full representation.
       try{await loadLow(item);notify(onLow,item);}catch{/* Keep full geometry. */}
     }
-    job.resolve({item,status:'loaded'});
+    job.resolve(job.loaded);
   }
   function pump(){
     while(busy<concurrency&&(full.length||low.length)){
@@ -24,14 +28,17 @@ export function createModelStream(loadFull,loadLow,{onLoaded,onLow,onProgress,co
       run(item,isFull).finally(()=>{busy--;pump();});
     }
   }
-  return function request(items){
+  // Full-only consumers (such as snapshot export) share the existing jobs and
+  // fallbacks, without making optional low-detail geometry a prerequisite.
+  return function request(items,{fullOnly=false}={}){
     const original=jobs.size,order=[...new Set(items)];
     for(const item of order)if(!jobs.has(item)){
-      let resolve;const promise=new Promise(done=>{resolve=done;});
-      jobs.set(item,{promise,resolve});full.push(item);
+      let resolve,resolveFull;
+      const promise=new Promise(done=>{resolve=done;}),fullPromise=new Promise(done=>{resolveFull=done;});
+      jobs.set(item,{promise,resolve,fullPromise,resolveFull,loaded:{item,status:'loaded'}});full.push(item);
     }
     full=[...order.filter(item=>full.includes(item)),...full.filter(item=>!order.includes(item))];
     if(original!==jobs.size)progress(null,'loading');
-    pump();return Promise.all(order.map(item=>jobs.get(item).promise));
+    pump();return Promise.all(order.map(item=>fullOnly?jobs.get(item).fullPromise:jobs.get(item).promise));
   };
 }

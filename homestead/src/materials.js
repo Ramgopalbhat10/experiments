@@ -39,5 +39,21 @@ export const darkWood=()=>mat('#806045','oak');
 export const metal=()=>mat('#c7ae78','plain',{metalness:1,roughness:.24});
 export const darkMetal=()=>mat('#343c3b','plain',{metalness:.8,roughness:.3});
 export const ceramic=()=>mat('#f5f2eb','plain',{roughness:.19,clearcoat:.65,clearcoatRoughness:.15});
-export const glass=()=>mat('#d4e1df','plain',{transparent:true,opacity:.16,roughness:.06,metalness:.05,envMapIntensity:1.4,depthWrite:false,side:THREE.DoubleSide});
+// A closed pane shows one face from either side. Keep its front-on view clear,
+// and use the existing sky/room environment for its grazing reflection rather
+// than putting a hotspot from every unshadowed window-fill light on the glass.
+function shadeGlazing(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    float grazing = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 5.0);
+    diffuseColor.a = mix(opacity, 0.52, grazing);
+    outgoingLight = reflectedLight.indirectSpecular / max(diffuseColor.a, 0.075) + diffuseColor.rgb * 0.06;
+    #include <opaque_fragment>
+  `);
+}
+export function glass(){
+  const material=mat('#eff9f8','plain',{transparent:true,opacity:.045,roughness:.06,depthWrite:false});
+  material.userData.glazing=true;
+  material.onBeforeCompile=shadeGlazing;
+  return material;
+}
 export const leaf=()=>mat('#536d36','plain',{roughness:.72,side:THREE.DoubleSide});
