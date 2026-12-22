@@ -153,7 +153,7 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
             diffuseColor.rgb = mix(diffuseColor.rgb, moss, up * mossUp);
             gWet *= 1.0 - up * mossUp;
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.2, 0.2, 0.205), gWet);
-            if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), smoothstep(0.3, 0.65, wn.y));
+            if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), smoothstep(0.15, 0.5, wn.y + (vnoise(vWorldPos.xz * 2.7 + vWorldPos.y) - 0.5) * 0.5));
           }`,
         lightsEnd: /* glsl */ `
           if (gWet > 0.01) {
@@ -176,14 +176,12 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
             diffuseColor.rgb = mix(vec3(l) * vec3(1.02, 1.0, 0.97), diffuseColor.rgb, 0.45);
           }`,
         normalFragment: /* glsl */ `
-          #ifdef USE_INSTANCING
-          if (uSeason > 1.5) {
+          if (uSeason > 1.5 && vWorldPos.y > 480.0) {
             // winter: snow settles on the upward faces
             vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-            float snow = smoothstep(0.35, 0.7, wn.y);
+            float snow = smoothstep(0.3, 0.6, wn.y + (vnoise(vWorldPos.xz * 6.0) - 0.5) * 0.4) * smoothstep(480.0, 860.0, vWorldPos.y);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), snow);
-          }
-          #endif`,
+          }`,
       };
     } else if (kind === 'plant') {
       params.side = THREE.DoubleSide;

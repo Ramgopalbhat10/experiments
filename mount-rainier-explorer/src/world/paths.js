@@ -196,7 +196,7 @@ export class PathNetwork {
           gTrP = vec3(tn.x, 0.0, -tn.y) * near * (vKind > 2.5 ? 0.25 : 0.8);
         }
         #endif
-        if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.87, 0.92), 0.8);
+        if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.77, 0.83) * (0.85 + 0.25 * vnoise(vWorldPos.xz * 3.0)), 0.94 * smoothstep(480.0, 860.0, vWorldPos.y));
       `,
       normalFragment: `
         #ifdef USE_DETAIL
@@ -252,7 +252,7 @@ export class PathNetwork {
           gTrP = vec3(tn.x, 0.0, -tn.y) * near * (vKind > 1.5 ? 0.2 : 0.6);
         }
         #endif
-        if (uSeason > 1.5) c = mix(c, vec3(0.8, 0.82, 0.88), 0.35);
+        if (uSeason > 1.5) c = mix(c, vec3(0.8, 0.82, 0.88), 0.35 * smoothstep(480.0, 860.0, vWorldPos.y));
         diffuseColor.rgb = c;
         diffuseColor.a = smoothstep(0.0, 0.06, edge);
         ${THIN}
@@ -363,7 +363,8 @@ export class PathNetwork {
       for (const o of grp.children) {
         if (!o.userData.detail) continue;
         const t = o.userData.tile;
-        o.visible = near && (!t || Math.hypot(t.x - focus.x, t.z - focus.z) < STONE_R + STONE_TILE * 0.71);
+        // the winter snowpack lies metres deep over the edging stones
+        o.visible = near && !(t && this.atmo.season === 'winter' && focus.y > 800) && (!t || Math.hypot(t.x - focus.x, t.z - focus.z) < STONE_R + STONE_TILE * 0.71);
       }
       if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > radius + 1) {
         grp.traverse((o) => o.geometry && o.geometry.dispose());

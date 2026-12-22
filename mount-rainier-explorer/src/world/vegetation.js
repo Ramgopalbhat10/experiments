@@ -831,6 +831,7 @@ export class Vegetation {
             continue;
           }
           if (t === T_ROCK) {
+            if (winter && y > 800 && s < 1.5) continue;   // under the snowpack
             if (dist > (s < 0.45 ? 90 : rockR)) continue;
             if (SC) {
               const fam = SC.rock[role] || SC.rock[0];
