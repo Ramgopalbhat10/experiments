@@ -185,7 +185,7 @@ export class Structures {
     });
 
     // --- OSM buildings (Paradise Inn, Longmire, Sunrise lodge, cabins) --------
-    const parts = [];
+    const sites = [];   // buildings that stand together are drawn together, so the rest of the park's cost nothing
     for (const b of features.buildings) {
       const pts = [];
       for (let i = 0; i < b.p.length; i += 2) pts.push(new THREE.Vector2(b.p[i], b.p[i + 1]));
@@ -197,14 +197,18 @@ export class Structures {
       }
       if (Math.abs(area) < 12) continue;
       if (area < 0) pts.reverse();
-      parts.push(this._building(pts, b, hf));
+      let site = sites.find((s) => Math.hypot(s.x - pts[0].x, s.z - pts[0].y) < 160);
+      if (!site) sites.push((site = { x: pts[0].x, z: pts[0].y, parts: [] }));
+      site.parts.push(this._building(pts, b, hf));
       this.polys.push(pts);
     }
-    if (parts.length) {
-      const m = new THREE.Mesh(mergeGeometries(parts), houseMat);
+    this.sites = sites.map((s) => {
+      const m = new THREE.Mesh(mergeGeometries(s.parts), houseMat);
+      m.geometry.computeBoundingSphere();
       m.castShadow = m.receiveShadow = true;
       this.group.add(m);
-    }
+      return m;
+    });
 
     // --- Fire lookouts ----------------------------------------------------
     const lg = assets ? photoLookoutGeometry() : lookoutGeometry();
@@ -452,6 +456,8 @@ export class Structures {
 
   update(atmo, focus) {
     this.glassGlow.value = atmo.uniforms.uNight.value;
+    // past a few kilometres a lodge is a pixel or two
+    if (focus) for (const m of this.sites) { const b = m.geometry.boundingSphere; m.visible = b.center.distanceTo(focus) < 1200 + b.radius * 60; }
     if (!focus || atmo.uniforms.uNight.value < 0.02) return;
     if (this.lampAt && Math.hypot(focus.x - this.lampAt.x, focus.z - this.lampAt.z) < 0.5) return;
     (this.lampAt ||= new THREE.Vector3()).copy(focus);

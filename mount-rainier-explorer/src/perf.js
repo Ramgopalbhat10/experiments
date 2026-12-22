@@ -60,7 +60,8 @@ export class Governor {
     this.calm = 0;          // seconds with room to spare
     this.wait = 1.5;        // let things settle before judging
     this.ceiling = null;    // a size that turned out to be too much, and when to try it again
-    this.failed = 0;
+    this.hold = 0;          // extras given up stay off this long
+    this.from = null;       // how slow it was when the cutting began
     this.on = true;
   }
 
@@ -83,21 +84,26 @@ export class Governor {
     const easy = timed ? gpu < T * 0.62 : late < 0.02;
     if (heavy) {
       this.calm = 0;
-      const before = pct(this.dts, 0.5);
-      if (!timed && this.tried) {
-        // smaller didn't help: something else holds the frame rate down (a 30 Hz limit, say), so give the pixels back
-        if (before > this.tried.before * 0.96) { if (++this.failed >= 3) { this._to(this.hi); this.on = false; return; } } else this.failed = 0;
-      }
+      const now = pct(this.dts, 0.5);
+      // frames come in whole refreshes, so a saving may not show until it is big enough: without a timer
+      // go all the way down before judging whether any of it helped
+      if (!timed && !this.from) this.from = now;
       if (this.scale > this.lo + 0.01) {
         this.ceiling = { at: this.scale, until: performance.now() + 45000 };
-        this.tried = { before };
-        this._to(this.scale * (timed ? Math.max(0.75, Math.sqrt(T * 0.72 / gpu)) : 0.88));
-      } else if (this.level < this.levels) this._thrift(this.level + 1);
+        this._to(this.scale * (timed ? Math.max(0.75, Math.sqrt(T * 0.72 / gpu)) : 0.84));
+      } else if (this.level < this.levels) { this.hold = performance.now() + 60000; this._thrift(this.level + 1); }
+      else if (!timed && now > this.from * 0.9) {
+        // nothing did: something else holds the frame rate (a 30 Hz limit, say), so give the picture back
+        this.on = false;
+        this._thrift(0);
+        this._to(this.hi);
+      }
     } else if (easy) {
       this.calm += dt;
+      this.from = null;
       if (this.calm < (timed ? 2 : 5)) return;
       this.calm = 0;
-      if (this.level && (!timed || gpu < T * 0.5)) { this._thrift(this.level - 1); return; }
+      if (this.level) { if ((!timed || gpu < T * 0.5) && performance.now() > this.hold) this._thrift(this.level - 1); return; }
       if (this.scale >= this.hi - 0.01) return;
       let to = this.scale * (timed ? Math.min(1.15, Math.sqrt(T * 0.74 / Math.max(gpu, 1))) : 1.1);
       if (this.ceiling && performance.now() < this.ceiling.until) to = Math.min(to, this.ceiling.at * 0.95);
@@ -152,7 +158,7 @@ export async function runBench({ places, travel, atmo, controller, hf, renderer,
         else if (t >= 7 * secs) {
           controller.yaw = yaw0;
           const s = 5 * f.dt, q = controller.pos;
-          q.x -= Math.sin(controller.heading) * s; q.z -= Math.cos(controller.heading) * s; q.y = hf.heightAt(q.x, q.z);
+          q.x += Math.sin(controller.heading) * s; q.z += Math.cos(controller.heading) * s; q.y = hf.heightAt(q.x, q.z);
         }
         if (t > len) { onFrame(null); done(); }
       }, (n, ms, fr) => { (pass[n] ||= []).push(ms); byFrame.set(fr, (byFrame.get(fr) || 0) + ms); });

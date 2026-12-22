@@ -7,7 +7,9 @@ import { boulderGeometry } from './foliage.js';
 import { mulberry32, hash2 } from '../core/noise.js';
 
 const CHUNK = 1024;
-const STONE_TILE = 256, STONE_R = 200;
+const STONE_TILE = 64, STONE_R = 140;
+/** A stone goes once it is smaller than this many metres for each metre away: about two pixels. */
+const STONE_PX = 0.0022;
 const GRID = 128;
 
 const TRAIL_W = [1.5, 3.2, 2.2];      // path, track, footway/steps
@@ -164,9 +166,9 @@ export class PathNetwork {
       ...common,
       key: 'trail',
       pullToCamera: 0.9992,
-      vertexPars: 'attribute vec2 aRib; attribute float aKind; varying vec2 vRib; varying float vKind;',
-      vertexBegin: 'vRib = aRib; vKind = aKind;',
-      fragmentPars: 'varying vec2 vRib; varying float vKind; uniform float uSeason; uniform sampler2D uTrC, uTrN; vec3 gTrP = vec3(0.0);' + WET_PARS,
+      vertexPars: 'attribute vec2 aRib; attribute float aKind, aEnd; varying vec2 vRib; varying float vKind, vEnd;',
+      vertexBegin: 'vRib = aRib; vKind = aKind; vEnd = aEnd;',
+      fragmentPars: 'varying vec2 vRib; varying float vKind, vEnd; uniform float uSeason; uniform sampler2D uTrC, uTrN; vec3 gTrP = vec3(0.0);' + WET_PARS,
       uniforms: { uTrC: { value: this.detail?.trailColor || null }, uTrN: { value: this.detail?.trailNormal || null } },
       colorFragment: /* glsl */ `
         float edge = min(vRib.x, 1.0 - vRib.x);
@@ -187,6 +189,7 @@ export class PathNetwork {
           diffuseColor.a = smoothstep(0.0, 0.22 + 0.15 * n, edge) * 0.95;
         ${THIN}
         }
+        if (vEnd < 3.9) diffuseColor.a *= smoothstep(0.7, 2.6, vEnd + (vnoise(vWorldPos.xz * 0.9) - 0.5) * 2.6 + (vnoise(vWorldPos.xz * 4.7) - 0.5) * 0.9);   // where it just stops, it wears away into the ground
         #ifdef USE_DETAIL
         {
           // photo-scanned tread: normalised by its mean so the palette above holds
@@ -227,9 +230,9 @@ export class PathNetwork {
       ...common,
       key: 'road',
       pullToCamera: 0.9993,
-      vertexPars: 'attribute vec2 aRib; attribute float aKind; varying vec2 vRib; varying float vKind;',
-      vertexBegin: 'vRib = aRib; vKind = aKind;',
-      fragmentPars: 'varying vec2 vRib; varying float vKind; uniform float uSeason; uniform sampler2D uTrC, uTrN; vec3 gTrP = vec3(0.0);',
+      vertexPars: 'attribute vec2 aRib; attribute float aKind, aEnd; varying vec2 vRib; varying float vKind, vEnd;',
+      vertexBegin: 'vRib = aRib; vKind = aKind; vEnd = aEnd;',
+      fragmentPars: 'varying vec2 vRib; varying float vKind, vEnd; uniform float uSeason; uniform sampler2D uTrC, uTrN; vec3 gTrP = vec3(0.0);',
       uniforms: { uTrC: { value: this.detail?.trailColor || null }, uTrN: { value: this.detail?.trailNormal || null } },
       colorFragment: /* glsl */ `
         float edge = min(vRib.x, 1.0 - vRib.x);
@@ -260,6 +263,9 @@ export class PathNetwork {
         if (uSeason > 1.5) c = mix(c, vec3(0.8, 0.82, 0.88), (0.5 + 0.4 * vnoise(vWorldPos.xz * vec2(0.9, 0.7)) * vnoise(vWorldPos.zx * 2.7)) * smoothstep(480.0, 860.0, vWorldPos.y));
         diffuseColor.rgb = c;
         diffuseColor.a = smoothstep(0.0, 0.06, edge);
+        if (vEnd < 3.9) diffuseColor.a *= smoothstep(0.7, 2.6, vEnd + (vnoise(vWorldPos.xz * 0.9) - 0.5) * 2.6 + (vnoise(vWorldPos.xz * 4.7) - 0.5) * 0.9);   // where it just stops, it wears away into the ground
+        // only the paved roads are ploughed: the drives and tracks go under the snow till spring
+        if (uSeason > 1.5 && vKind < 1.5) diffuseColor.a *= 1.0 - smoothstep(560.0, 860.0, vWorldPos.y);
         ${THIN}
       `,
       normalFragment: `
@@ -384,8 +390,12 @@ export class PathNetwork {
         this.job = { k, it: this._buildChunk(k) };
       }
       const r = this.job.it.next();
-      if (r.done) { this.group.add(r.value); this.chunks.set(this.job.k, r.value); this.job = null; }
+      if (r.done) { this.group.add(r.value); this.chunks.set(this.job.k, r.value); this.job = null; this.seen = null; }
     }
+    // what shows depends only on where the hiker is, so look again every couple of steps
+    const seen = this.seen;
+    if (seen && seen.season === this.atmo.season && Math.hypot(seen.x - focus.x, seen.y - focus.y, seen.z - focus.z) < 1.5) return;
+    this.seen = { x: focus.x, y: focus.y, z: focus.z, season: this.atmo.season };
     // edge stones, posts and ropes are sub-pixel beyond the neighbouring chunks
     const fx = focus.x / CHUNK - 0.5, fz = focus.z / CHUNK - 0.5;
     for (const [k, grp] of this.chunks) {
@@ -395,7 +405,10 @@ export class PathNetwork {
         if (!o.userData.detail) continue;
         const t = o.userData.tile;
         // the winter snowpack lies metres deep over the edging stones and the rope fences
-        o.visible = near && !((t || o.userData.fence) && this.atmo.season === 'winter' && focus.y > 800) && (!t || Math.hypot(t.x - focus.x, t.z - focus.z) < STONE_R + STONE_TILE * 0.71);
+        const away = t ? Math.max(0, Math.hypot(t.x - focus.x, t.z - focus.z) - STONE_TILE * 0.71) : 0;
+        o.visible = near && !((t || o.userData.fence) && this.atmo.season === 'winter' && focus.y > 800) && away < STONE_R;
+        // they are stored largest first, so the small ones drop out as the tile recedes
+        if (t && o.visible) { const s = t.sizes, least = away * STONE_PX; let n = s.length; if (s[n - 1] < least) { let lo = 0; while (lo < n) { const m = (lo + n) >> 1; if (s[m] >= least) lo = m + 1; else n = m; } } o.count = n; if (!n) o.visible = false; }
       }
       if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > radius + 1) {
         grp.traverse((o) => o.geometry && o.geometry.dispose());
@@ -414,7 +427,7 @@ export class PathNetwork {
     buckets.trail.skip = (x, z) => !!this.nearest(x, z, 0.3, ['road']);
     // and a gravel spur at the asphalt
     const paved = (l) => l.type === 'road' && l.kind > 1.5;
-    buckets.road.skip = (x, z, kind) => kind < 1.5 && !!this.nearest(x, z, 0.3, paved);
+    buckets.road.skip = (x, z, kind) => kind < 1.5 && !!this.nearest(x, z, -0.7, paved);
     const edges = { stones: [], posts: [], rope: [] };
     for (const [li, list] of segs) {
       const ln = this.lines[li];
@@ -443,7 +456,8 @@ export class PathNetwork {
           return;
         }
         if (ln.type === 'stream') this._bedStones(pts, ln, edges);
-        buckets[ln.type].add(pts, ln.w, this.hf, ln.type === 'road' ? ln.kind : ln.type === 'stream' ? ln.w : ln.paved ? 3 : 0, ln.type);
+        const last = ln.pts.length / 2 - 1, open = (i) => ln.type !== 'stream' && !this.nearest(ln.pts[i * 2], ln.pts[i * 2 + 1], 1.5, (l) => l !== ln && l.type !== 'stream');
+        buckets[ln.type].add(pts, ln.w, this.hf, ln.type === 'road' ? ln.kind : ln.type === 'stream' ? ln.w : ln.paved ? 3 : 0, ln.type, [s0 === 0 && open(0), s1 === last && open(last)]);
         if (ln.type === 'trail') this._edges(pts, ln, edges);
       };
       for (let i = 1; i < list.length; i++) {
@@ -466,14 +480,15 @@ export class PathNetwork {
     }
     // edge stones, posts and rope lines
     if (edges.stones.length && this.stoneParts) {
-      // one instanced mesh per rock shape and 256 m tile, each stone picking a
+      // one instanced mesh per rock shape and tile (three shapes to a tile), each stone picking a
       // shape by its random; tiles away from the hiker are switched off, since
       // a hand-sized stone is sub-pixel a couple of hundred metres out
       const parts = this.stoneParts, n = edges.stones.length / 6;
       const buckets = new Map();
       for (let i = 0; i < n; i++) {
-        const pi = Math.floor(edges.stones[i * 6 + 5] * 997) % parts.length;
-        const key = `${pi},${Math.floor(edges.stones[i * 6] / STONE_TILE)},${Math.floor(edges.stones[i * 6 + 2] / STONE_TILE)}`;
+        const tx = Math.floor(edges.stones[i * 6] / STONE_TILE), tz = Math.floor(edges.stones[i * 6 + 2] / STONE_TILE);
+        const pi = (hash2(tx, tz) + (Math.floor(edges.stones[i * 6 + 5] * 997) % 3) * 5) % parts.length;
+        const key = `${pi},${tx},${tz}`;
         let b = buckets.get(key);
         if (!b) buckets.set(key, (b = []));
         b.push(i);
@@ -483,6 +498,7 @@ export class PathNetwork {
       for (const [key, list] of buckets) {
         const [pi, tx, tz] = key.split(',').map(Number);
         const p = parts[pi];
+        list.sort((a, b) => edges.stones[b * 6 + 3] - edges.stones[a * 6 + 3]);
         const im = new THREE.InstancedMesh(p.lods[2] || p.lods[1], this.stoneMat, list.length);
         list.forEach((i, j) => {
           const o = i * 6, sc = edges.stones[o + 3];
@@ -498,7 +514,7 @@ export class PathNetwork {
         im.receiveShadow = true;
         im.computeBoundingSphere();
         im.userData.detail = true;
-        im.userData.tile = { x: (tx + 0.5) * STONE_TILE, z: (tz + 0.5) * STONE_TILE };
+        im.userData.tile = { x: (tx + 0.5) * STONE_TILE, z: (tz + 0.5) * STONE_TILE, sizes: list.map((i) => edges.stones[i * 6 + 3]) };
         grp.add(im);
         if (++made % 6 === 0) yield;
       }
@@ -630,11 +646,13 @@ class RibbonBuilder {
     this.nrm = [];
     this.rib = [];
     this.kind = [];
+    this.end = [];
     this.idx = [];
   }
 
-  add(pts, width, hf, kind, type) {
-    const step = type === 'road' ? 4 : type === 'stream' ? 1.4 : 2.5;
+  /** `loose`: does the line stop in the open at its start, at its end? */
+  add(pts, width, hf, kind, type, loose = [false, false]) {
+    const step = type === 'road' ? (kind > 1.5 ? 4 : 1.3) : type === 'stream' ? 1.4 : 2.5;
     if (type === 'stream') { width *= BANKS; kind = width; }
     // resample the polyline
     const rs = [];
@@ -672,12 +690,13 @@ class RibbonBuilder {
       const lx = x - tz * hw, lz = z + tx * hw, rx = x + tz * hw, rz = z - tx * hw;
       let hl = hf.heightAt(lx, lz), hr = hf.heightAt(rx, rz);
       if (type === 'stream') { const hc = hf.heightAt(x, z); hl = Math.min(hl, hc + 0.3); hr = Math.min(hr, hc + 0.3); }
-      if (type === 'road') { const hc = hf.heightAt(x, z); hl = hr = (hl + hr + 2 * hc) / 4; }
+      if (type === 'road') { const hc = hf.heightAt(x, z); const m = (hl + hr + 2 * hc) / 4; hl = Math.max(m, hl); hr = Math.max(m, hr); }   // graded level, but never under the bank
       this.pos.push(lx, hl + lift, lz, rx, hr + lift, rz);
       hf.normalAt(x, z, _n);
       this.nrm.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);
       this.rib.push(0, along, 1, along);
       this.kind.push(kind, kind);
+      this.end.push(along, along);
       // no trail is painted down a cliff
       const nx_ = rs[inx * 2], nz_ = rs[inx * 2 + 1], cliff = type !== 'stream' && i < count - 1 && Math.abs(hf.heightAt(nx_, nz_) - hf.heightAt(x, z)) > 1.1 * Math.hypot(nx_ - x, nz_ - z);
       // nor one along a river bed under its bridge
@@ -687,6 +706,8 @@ class RibbonBuilder {
         this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
     }
+    // metres from an open end, up to four
+    for (let v = base; v < base + count * 2; v++) this.end[v] = Math.min(4, loose[0] ? this.end[v] : 4, loose[1] ? along - this.end[v] : 4);
   }
 
   build() {
@@ -696,6 +717,7 @@ class RibbonBuilder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setAttribute('aRib', new THREE.Float32BufferAttribute(this.rib, 2));
     g.setAttribute('aKind', new THREE.Float32BufferAttribute(this.kind, 1));
+    g.setAttribute('aEnd', new THREE.Float32BufferAttribute(this.end, 1));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     return g;

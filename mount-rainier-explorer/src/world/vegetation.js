@@ -881,7 +881,7 @@ export class Vegetation {
             if (dist > shrubR || winter) continue;
             const pal = PAL[role === 1 ? 'shrubMeadow' : 'shrubForest'][season];
             col.copy(this._pick(pal, rr));
-            put(P.shrub[rr > 0.5 ? 1 : 0], x, y, z, s * 1.3, s * (0.9 + rr * 0.4), rot, col);
+            put(P.shrub[(this.photoTrees ? role === 2 && y < 1250 && rr > 0.35 : rr > 0.5) ? 1 : 0], x, y, z, s * 1.3, s * (0.9 + rr * 0.4), rot, col);
             continue;
           }
           if (t === T_ROCK) {

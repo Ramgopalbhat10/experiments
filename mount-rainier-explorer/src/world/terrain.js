@@ -69,6 +69,7 @@ uniform float uSatGain, uSatMix;
 // --- photo-scanned ground detail ---------------------------------------------
 vec3 gP = vec3(0.0);   // world-space normal perturbation from the detail maps
 float gFst = 0.0;      // forest cover here
+float gVeg = 0.0;      // low plants here
 float gRock = 0.0;     // bare rock here
 float gSnowSpec = 0.0; // how much of this ground is snow or ice (for the sun's sheen and glints)
 float gAO = 1.0;       // crevice shading that also dims the sky light
@@ -207,6 +208,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float aSoil = smoothstep(1700.0, 1150.0, h) * 0.7;
   float aRock = smoothstep(0.36, 0.56, slope + (n1 - 0.5) * 0.25 + (n3 - 0.5) * 0.12);
   float aVeg = veg * (1.0 - smoothstep(0.38, 0.56, slope + (n3 - 0.5) * 0.12));
+  gVeg = aVeg * (1.0 - fst);
   aRock = max(aRock * (1.0 - aVeg) * (1.0 - fst * 0.75), smoothstep(0.52, 0.7, slope) * (1.0 - fst * 0.6));
 
 #ifdef USE_PATCH
@@ -618,7 +620,7 @@ export class Terrain {
               }
             }
             #ifndef USE_PATCH
-              if (gSnowSpec < 0.3) wetGround(vWorldPos, 0.35 * gFst, tn2.y, length(vWorldPos - cameraPosition), diffuseColor.rgb);
+              if (gSnowSpec < 0.3) wetGround(vWorldPos, 0.35 * gFst, tn2.y * (1.0 - 0.06 * gVeg), length(vWorldPos - cameraPosition), diffuseColor.rgb);
             #endif
             #ifdef USE_PATCH
             {

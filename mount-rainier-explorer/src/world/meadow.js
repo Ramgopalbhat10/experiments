@@ -131,6 +131,8 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         diffuseColor.rgb = mix(stem, tint, leaf) * foot;
         // hold the cut-out's coverage as it shrinks into the mip chain
         diffuseColor.a *= 1.0 + mip * ${key === 'grass' ? '0.3' : '0.16'};
+        ${key.startsWith('spray') ? `// a flat spray seen along its own plane is a smear, not leaves
+        diffuseColor.a *= smoothstep(0.1, 0.32, abs(dot(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))), normalize(cameraPosition - vWorldPos))));` : ''}
         ${key === 'grass' ? '' : `// one bush is never one colour: sprays of lighter, redder and greener leaves run through it
         float mo_ = vnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 3.0) * 0.55 + vnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.0) * 0.45;
         diffuseColor.rgb *= mix(vec3(0.72, 0.86, 0.8), vec3(1.34, 1.1, 1.02), smoothstep(0.25, 0.75, mo_));`}

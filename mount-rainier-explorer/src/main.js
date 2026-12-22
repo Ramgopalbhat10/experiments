@@ -391,6 +391,31 @@ async function boot() {
     return [x, z, fx, fz];
   }
 
+  /**
+   * Build every shader before the scene is shown: one made while walking would stop the picture for
+   * as long as the driver takes over it. Everything there is gets drawn once, off to the side, the
+   * way each pass draws it (the mirrored lake view clips at the waterline and has programs of its own).
+   */
+  async function warm() {
+    const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }), undo = [], none = renderer.clippingPlanes;
+    scene.traverse((o) => {
+      if (o.userData.warm && !o.visible) { o.visible = true; undo.push(() => { o.visible = false; }); }
+      if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => { o.frustumCulled = true; }); }
+    });
+    // the first of the two also draws the sun's shadow maps, which every lit shader expects to find
+    sun.shadow.needsUpdate = farSun.shadow.needsUpdate = true;
+    for (const planes of [none, [lakes.clip]]) {
+      renderer.clippingPlanes = planes;
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, camera);
+      await frame();
+    }
+    renderer.clippingPlanes = none;
+    renderer.setRenderTarget(null);
+    undo.forEach((f) => f());
+    rt.dispose();
+  }
+
   const fade = $('fade');
   // offline rendering does everything afresh for every frame; the live game spreads it out
   const live = !params.has('cine') || params.has('live');
@@ -579,8 +604,7 @@ async function boot() {
   const startId = params.get('at') || 'myrtle';
   const start = PLACES.find((p) => p.id === startId) || PLACES[0];
   await travel(start, true);
-  // warm up shader programs before revealing the scene (the mirrored view has its own)
-  renderer.compile(scene, camera);
+  if (live) await warm();
   setProgress(1, 'Ready');
   await frame();
   $('loading').classList.add('done');
@@ -801,7 +825,7 @@ async function boot() {
       grade: { warm: 1 - Math.min(1, Math.max(0, (atmo.sunElevation - 6) / 30)) * 0.7, night: u.uNight.value, exposure, wb },
       // sunlight scattering through the trees: strongest in the misty morning and low sun
       shafts: params.get('shafts') === '0' || atmo.moon ? null : {
-        light: sun,
+        light: sun, far: farSun, hills: u,
         strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * u.uMist.value) * SHAFTS * LOOK.shafts * expRef,
       },
     });

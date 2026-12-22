@@ -161,6 +161,11 @@ export class Post {
         ...depthUniforms(),
         tShadow: { value: null },
         uShadowM: { value: new THREE.Matrix4() },
+        tShadow2: { value: null },
+        uShadowM2: { value: new THREE.Matrix4() },
+        uFarOn: { value: 0 },
+        tHills: { value: null },
+        uWorld: { value: new THREE.Vector2(1, 1) },
         uCamWorld: { value: new THREE.Matrix4() },
         uSunDir: { value: new THREE.Vector3(0, 1, 0) },
         uMaxD: { value: 140 },
@@ -171,16 +176,29 @@ export class Post {
       fragmentShader: /* glsl */ `
         precision highp sampler2DShadow;
         ${DEPTH}
-        uniform sampler2DShadow tShadow;
-        uniform mat4 uShadowM, uCamWorld;
+        uniform sampler2DShadow tShadow, tShadow2;
+        uniform mat4 uShadowM, uShadowM2, uCamWorld;
+        uniform float uFarOn;
+        uniform sampler2D tHills;
+        uniform vec2 uWorld;
         uniform vec3 uSunDir;
         uniform float uMaxD, uGround;
         varying vec2 vUv;
         float lit(vec3 wp) {
           vec4 sc = uShadowM * vec4(wp, 1.0);
           sc.xyz /= sc.w;
-          if (any(lessThan(sc.xy, vec2(0.0))) || any(greaterThan(sc.xy, vec2(1.0)))) return 1.0;
-          return texture(tShadow, vec3(sc.xy, sc.z));
+          vec2 e = abs(sc.xy - 0.5);
+          float in_ = 1.0 - smoothstep(0.42, 0.495, max(e.x, e.y));
+          // the near map holds the trees close by, the far one the woods behind them; air is lit only if neither
+          // stands in the way. Without a far map, air past the near one counts as half shaded
+          float near = in_ > 0.0 ? mix(1.0, texture(tShadow, sc.xyz), in_) : 1.0;
+          // nor do the hills: where they shade the ground, they shade the air low over it
+          vec2 h = (wp.xz + uWorld.x) / uWorld.y;
+          near *= mix(texture2D(tHills, h).r, 1.0, smoothstep(8.0, 90.0, wp.y - uGround));
+          if (near < 0.004) return 0.0;
+          if (uFarOn < 0.5) return near * mix(0.4, 1.0, in_);
+          vec4 s2 = uShadowM2 * vec4(wp, 1.0);
+          return near * texture(tShadow2, s2.xyz / s2.w);
         }
         void main() {
           float d = texture2D(tDepth, vUv).r;
@@ -464,6 +482,12 @@ export class Post {
     const u = this.shaftMat.uniforms;
     u.tShadow.value = sh.light.shadow.map.depthTexture;
     u.uShadowM.value.copy(sh.light.shadow.matrix);
+    const far = sh.far?.castShadow && sh.far.shadow.map;
+    u.uFarOn.value = far ? 1 : 0;
+    u.tHills.value = sh.hills.uTerrainShadow.value;
+    u.uWorld.value.copy(sh.hills.uWorld.value);
+    u.tShadow2.value = far ? far.depthTexture : u.tShadow.value;
+    if (far) u.uShadowM2.value.copy(sh.far.shadow.matrix);
     u.uCamWorld.value.copy(camera.matrixWorld);
     u.uSunDir.value.subVectors(sh.light.position, sh.light.target.position).normalize();
     u.uGround.value = sh.ground ?? camera.position.y - 2;

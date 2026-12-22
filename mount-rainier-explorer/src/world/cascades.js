@@ -236,6 +236,23 @@ export class Cascades {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.085, 0.03) * (0.7 + st_), ms_ * 0.75);`,
     });
     this.asphaltMat = lambert(atmo, { color: new THREE.Color(0.075, 0.075, 0.078) }, { key: 'bridgeroad' });
+    // each fall brings its own copy of this material; one that stays keeps the shader from being thrown away
+    // when the last of them is left behind
+    {
+      const t = new THREE.DataTexture(new Float32Array(PATH_N * 4), PATH_N, 1, THREE.RGBAFormat, THREE.FloatType);
+      t.needsUpdate = true;
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+      g.setAttribute('aDrop', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+      g.instanceCount = 1;
+      const m = new THREE.Mesh(g, this.dropMat(t, 1));
+      m.frustumCulled = false;
+      m.receiveShadow = true;
+      m.visible = false;
+      m.userData.warm = true;
+      this.group.add(m);
+    }
   }
 
   /** Shape one waterfall's gorge. The mesh itself is built when the hiker comes near. */
@@ -717,7 +734,7 @@ export class Cascades {
         for (const q of streams) { c = q; if ((pick -= q[1]) < 0) break; }
         const tu = c[0] + gs() * (rn() < 0.7 ? 0.42 : 1.1) * sc, P = [];
         let a = -2.6, u = tu * 0.6, y = hAt(it.x + dx * a + ux * u, it.z + dz * a + uz * u) + 0.12, va = 1.7 + rn() * 1.1, vu = tu * 0.4 / (2.6 / va), vy = 0, br = 0.12, t = 0, wet = 0;
-        for (let n = 0; n < 1100; n++, t += dt) {
+        for (let n = 0, most = Math.max(1100, 420 + H * 24); n < most; n++, t += dt) {
           vy -= 9.81 * dt;
           const v = Math.hypot(va, vu, vy), k = 1 - Math.min(0.5, v * 0.115 * dt);   // tops out near 9 m/s
           va *= k; vu *= k; vy *= k;
@@ -765,7 +782,7 @@ export class Cascades {
       for (let i = 0; i < flow.length; i++) flow[i] = Math.min(1.3, flow[i] / ref);
       const pt = new THREE.DataTexture(tex, PATH_N, rows, THREE.RGBAFormat, THREE.FloatType);
       pt.needsUpdate = true;
-      const count = Math.round(clamp(W * H * 42, 5000, 24000) * this.drops), ad = new Float32Array(count * 4);
+      const count = Math.round(clamp(W * H * 42, 5000, 30000) * this.drops), ad = new Float32Array(count * 4);
       for (let i = 0; i < count; i++) { ad[i * 4] = Math.floor(rn() * rows); ad[i * 4 + 1] = rn(); ad[i * 4 + 2] = (0.03 + 0.15 * Math.pow(rn(), 3.2)) * Math.sqrt(sc); ad[i * 4 + 3] = rn(); }
       const dg = new THREE.InstancedBufferGeometry();
       dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
