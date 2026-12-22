@@ -1,94 +1,89 @@
 import * as THREE from 'three';
 import { lambert } from './materials.js';
-import { mulberry32, hash2, smoothstep, clamp } from '../core/noise.js';
-import { ROCK_GLSL } from '../shaders/common.glsl.js';
+import { mosaicTexture } from './mosaic.js';
+import { mulberry32, hash2, smoothstep, clamp, fbm, valueNoise } from '../core/noise.js';
 
 /*
  * Waterfall set pieces. The 20 m elevation grid smears a 20–100 m cliff into a
- * gentle slope, so for each named fall we:
- *   1. carve a gorge below the lip into the heightfield,
- *   2. build a stepped face of columnar basalt (the dark, blocky andesite of
- *      Myrtle, Narada and Christine falls) with moss on the ledges,
- *   3. run several thin strands of water down the ledges into a plunge pool,
- *   4. drop a footbridge wherever a trail crosses the creek just above the lip.
+ * gentle slope, so each named fall replaces a patch of the terrain about 100 m
+ * across with half-metre geometry:
+ *   1. a gorge cut back to the lip along the real creek line: a stepped
+ *      headwall and ragged side walls (heightfield.patches makes the same shape
+ *      solid for the hiker, the plants and the camera),
+ *   2. the wall broken into jointed andesite blocks and drawn with the
+ *      terrain's own material, so rock, moss, scree and meadow run on across
+ *      the patch's edge without a seam,
+ *   3. thin strands of water traced down that surface, which braid, split
+ *      round the blocks and land in a plunge pool,
+ *   4. a footbridge wherever a trail crosses the creek just above the lip.
  */
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
-const _e = new THREE.Euler();
-
-/**
- * A broken andesite ledge block: a noisy, faceted lump whose flat-ish top sits
- * at y = 0 and whose body hangs down to y = -1. Overlapping dozens of these at
- * random turns gives a craggy fall face instead of a grid of columns.
- */
-function ledgeGeometry(seed) {
-  const rnd = mulberry32(seed);
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const p = g.attributes.position;
-  const seen = new Map();
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
-    let s = seen.get(k);
-    if (s === undefined) seen.set(k, (s = [0.78 + rnd() * 0.4, (rnd() - 0.5) * 0.12]));
-    // squash the top into a tilted, uneven ledge; keep the sides blocky
-    let ny = y > 0.45 ? 0.45 + (y - 0.45) * 0.25 + s[1] : y;
-    ny = (ny - 0.56) / 1.56;
-    p.setXYZ(i, x * s[0] * (1 + Math.max(0, y) * 0.1), ny, z * s[0]);
-  }
-  const ng = g.index ? g.toNonIndexed() : g;
-  ng.computeVertexNormals();
-  ng.deleteAttribute('uv');
-  const c = new Float32Array(ng.attributes.position.count * 3).fill(1);
-  ng.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  return ng;
-}
+const _c = new THREE.Color();
+const NEAR = 1500, DROP_AT = 2400;
+const mix = (a, b, t) => a + (b - a) * t;
+const h3 = (x, y, z) => hash2(hash2(x, y) & 0x7fffffff, z) / 4294967296;
+// softened minimum, so side walls run round into the headwall
+const smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return mix(b, a, h) - k * h * (1 - h); };
 
 export class Cascades {
-  constructor(hf, paths, atmo) {
+  constructor(hf, paths, atmo, props = null) {
     this.hf = hf;
     this.paths = paths;
     this.atmo = atmo;
+    this.props = props;
+    this.terrain = null;       // set by main.js: supplies the patch material
     this.group = new THREE.Group();
     this.group.name = 'cascades';
     this.items = [];
-    this.ledgeGeos = [ledgeGeometry(3), ledgeGeometry(17), ledgeGeometry(58)];
-    this.rockMat = lambert(atmo, { vertexColors: true, flatShading: true }, {
-      key: 'basalt', surface: 'rock',
-      colorVertex: `
-        #ifdef USE_INSTANCING_COLOR
-          vColor.rgb = color.rgb * instanceColor.rgb;
-        #endif`,
-      fragmentPars: ROCK_GLSL,
-      colorFragment: 'diffuseColor.rgb = rockSurface(diffuseColor.rgb, vWorldPos, 0.9, 0.0);',
-    });
     this.waterMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
-      key: 'cascade',
-      pullToCamera: 0.9995,
-      vertexPars: 'attribute vec3 aFlow; varying vec3 vFlow;',
+      key: 'cascade2',
+      pullToCamera: 0.9997,
+      uniforms: { uMosaic: { value: mosaicTexture() } },
+      vertexPars: 'attribute vec4 aFlow; varying vec4 vFlow;',
       vertexBegin: 'vFlow = aFlow;',
-      fragmentPars: 'varying vec3 vFlow;',
-      colorFragment: `
-        float edge = min(vFlow.x, 1.0 - vFlow.x);
-        float fall = vFlow.z;
-        float s1 = vnoise(vec2(vFlow.x * 9.0, vFlow.y * 0.9 - uTime * (2.0 + fall * 3.0)));
-        float s2 = vnoise(vec2(vFlow.x * 23.0 + 5.0, vFlow.y * 2.2 - uTime * (3.0 + fall * 4.0)));
-        float streak = s1 * 0.6 + s2 * 0.4;
-        vec3 water = mix(vec3(0.18, 0.3, 0.32), vec3(0.95, 0.97, 0.97), clamp(fall * 0.7 + streak * 0.6 - 0.1, 0.0, 1.0));
-        diffuseColor.rgb = water;
-        diffuseColor.a = smoothstep(0.0, 0.3, edge) * (0.55 + 0.45 * smoothstep(0.25, 0.7, streak)) * (0.75 + 0.25 * fall);
-      `,
-      lightsEnd: 'reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.25;',
+      fragmentPars: 'varying vec4 vFlow; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; uniform float uSeason;',
+      // vFlow: x across (-1..1), y seconds along, z steepness + 2 × strand number, w width in metres
+      colorFragment: /* glsl */ `
+        // vFlow.y is the time the water has been on its way, so the pattern stretches
+        // where it runs fast and bunches up where it slows
+        float x = vFlow.x * vFlow.w * 0.5, fall = vFlow.z - 2.0 * floor(vFlow.z / 2.0 + 0.1), id = floor(vFlow.z / 2.0 + 0.1) * 0.137;
+        float t = vFlow.y - uTime;
+        vec4 a = texture2D(uMosaic, vec2(x * 0.11 + id, t * 0.13));
+        vec4 b = texture2D(uMosaic, vec2(x * 0.33 + id * 1.7, t * 0.19 + 0.17));
+        vec4 c = texture2D(uMosaic, vec2(x * 1.1 + id * 2.3, t * 0.75 + 0.41));
+        float n = a.r * 0.3 + b.g * 0.38 + c.b * 0.32;
+        float edge = 1.0 - smoothstep(0.2, 1.0, abs(vFlow.x) + (b.r - 0.5) * 0.9);
+        // threads and clots of white with the wet rock showing between them: soft where
+        // the film is thin, bright only where it breaks up
+        float body = smoothstep(0.4, 0.74, n + (edge - 0.75) * 0.3) * smoothstep(0.02, 0.45, edge);
+        float froth = smoothstep(0.3, 0.8, c.r * 0.5 + b.a * 0.5);
+        float white = body * (0.45 + 0.55 * froth) * (0.75 + 0.35 * fall);
+        diffuseColor.rgb = mix(vec3(0.07, 0.08, 0.082), vec3(0.8, 0.83, 0.84), clamp(white * 1.25, 0.0, 1.0));
+        diffuseColor.a = clamp(max(body * (0.6 + 0.4 * froth), edge * 0.22), 0.0, 1.0) * smoothstep(0.0, 1.0, vFlow.y);
+        if (uSeason > 1.5) { diffuseColor.rgb = mix(vec3(0.6, 0.74, 0.82), vec3(0.93), n); diffuseColor.a = edge * 0.95; }`,
+      // spray scatters light every way: no dark side
+      lightsEnd: 'reflectedLight.directDiffuse *= 0.45; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.09 + uAmbient * 0.12);',
     });
     this.poolMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
-      key: 'pool',
-      pullToCamera: 0.9996,
-      colorFragment: `
+      key: 'pool2',
+      pullToCamera: 0.9997,
+      uniforms: { uMosaic: { value: mosaicTexture() } },
+      vertexPars: 'attribute vec2 aPool; varying vec2 vPool;',
+      vertexBegin: 'vPool = aPool;',
+      fragmentPars: 'varying vec2 vPool; uniform sampler2D uMosaic; float gFoam = 0.0;',
+      // vPool: x = 0 centre .. 1 rim, y = metres from the foot of the fall
+      colorFragment: /* glsl */ `
         vec2 q = vWorldPos.xz;
-        float r = vnoise(q * 1.2 + uTime * 0.8) * 0.6 + vnoise(q * 3.0 - uTime * 1.3) * 0.4;
-        diffuseColor.rgb = mix(vec3(0.03, 0.09, 0.1), vec3(0.85, 0.9, 0.9), smoothstep(0.62, 0.85, r));
-        diffuseColor.a = 0.88;
-      `,
+        float r = texture2D(uMosaic, q / 7.0 + vec2(uTime * 0.021, uTime * 0.013)).r * 0.4 + texture2D(uMosaic, q / 2.3 - vec2(uTime * 0.05, uTime * 0.034)).g * 0.35 + texture2D(uMosaic, q / 0.9 + vec2(uTime * 0.09, -uTime * 0.05)).b * 0.25;
+        // boiling white where the water lands, thinning to drifting flecks
+        float hit = exp(-max(vPool.y - 0.8, 0.0) * 0.55);
+        gFoam = smoothstep(0.52, 0.8, r + 0.6 * hit - 0.1) * mix(0.45, 1.0, hit);
+        diffuseColor.rgb = mix(vec3(0.012, 0.02, 0.018), vec3(0.75, 0.8, 0.8), gFoam);
+        diffuseColor.a = (1.0 - smoothstep(0.82, 1.0, vPool.x + (r - 0.5) * 0.2)) * mix(0.86, 1.0, gFoam);`,
+      lightsEnd: /* glsl */ `{
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        reflectedLight.indirectDiffuse += skyColor(normalize(vec3(-V.x, V.y + 0.25, -V.z))) * (0.03 + 0.5 * pow(1.0 - max(V.y, 0.0), 4.0)) * (1.0 - gFoam);
+      }`,
     });
     const wood = (hex) => lambert(atmo, { color: new THREE.Color(hex), flatShading: true }, { key: 'bridgewood' });
     this.deckMat = wood('#7d7163');
@@ -96,147 +91,432 @@ export class Cascades {
     this.stoneMat = lambert(atmo, { color: new THREE.Color('#77736d'), flatShading: true }, { key: 'bridgestone' });
   }
 
-  /** Build a set piece for one waterfall. Returns { bottom, lip } or null. */
+  /** Shape one waterfall's gorge. The mesh itself is built when the hiker comes near. */
   add(fall, trace) {
-    const hf = this.hf;
-    const H = fall.drop;
-    if (!trace || H < 9) return null;
-    const rnd = mulberry32(hash2(Math.round(fall.x), Math.round(fall.z)));
-    // flow direction at the lip
-    let dx = trace.pts[0][3], dz = trace.pts[0][4];
-    const dl = Math.hypot(dx, dz) || 1;
-    dx /= dl; dz /= dl;
-    const px = -dz, pz = dx; // across the creek
-    const lx = fall.x, lz = fall.z;
-    const h0 = Math.max(hf.heightAt(lx - dx * 6, lz - dz * 6), hf.heightAt(lx, lz)) + 0.3;
-    const W = clamp(trace.width * 2.6 + H * 0.25, 9, 30);
-    const S = H * 0.35 + 5;                      // horizontal extent of the stepped face
-    const bottomH = h0 - H;
+    const hf = this.hf, H = fall.drop;
+    if (!trace || H < 9 || !trace.poly) return null;
+    const seed = hash2(Math.round(fall.x), Math.round(fall.z));
+    const rnd = mulberry32(seed);
+    const base = (x, z) => hf.baseHeightAt(x, z);
 
-    // 1. carve the gorge + plunge basin
-    const R = 130;
-    hf.carve(lx - R, lz - R, lx + R, lz + R, (x, z, h) => {
-      const rx = x - lx, rz = z - lz;
-      const along = rx * dx + rz * dz, perp = Math.abs(rx * px + rz * pz);
-      const wAcross = 1 - smoothstep(W * 0.5 + 3, W * 0.5 + 18, perp);
-      const wAlong = smoothstep(3, 12, along) * (1 - smoothstep(70, 115, along));
-      const target = bottomH - 1.5 - Math.max(0, along - S - 10) * 0.12;
-      return Math.min(h, h + (target - h) * wAcross * wAlong);
+    // the creek line, resampled every 2 m and smoothed; s = 0 at the lip, downstream positive
+    const line = [];
+    for (let i = 0; i < trace.poly.length - 1; i++) {
+      const [ax, az] = trace.poly[i], [bx, bz] = trace.poly[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 2));
+      for (let k = 0; k < n; k++) line.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+    }
+    if (line.length < 12) return null;
+    let c0 = 0, bd = Infinity;
+    line.forEach(([x, z], i) => { const d = Math.hypot(x - fall.x, z - fall.z); if (d < bd) { bd = d; c0 = i; } });
+    // the steepest stretch near the mapped point is where the cliff really is
+    const raw = line.slice(Math.max(0, c0 - 45), c0 + 90);
+    const i0 = c0 - Math.max(0, c0 - 45);
+    const C = raw.map((_, i) => {
+      let x = 0, z = 0, w = 0;
+      for (let k = -5; k <= 5; k++) { const q = raw[clamp(i + k, 0, raw.length - 1)], g = 6 - Math.abs(k); x += q[0] * g; z += q[1] * g; w += g; }
+      return [x / w, z / w];
     });
+    const S = [0];
+    for (let i = 1; i < C.length; i++) S.push(S[i - 1] + Math.hypot(C[i][0] - C[i - 1][0], C[i][1] - C[i - 1][1]));
+    const sLip = S[Math.min(i0, S.length - 1)];
+    const project = (x, z) => {
+      let b = Infinity, bi = 0;
+      for (let i = 0; i < C.length; i += 3) { const ex = x - C[i][0], ez = z - C[i][1], d = ex * ex + ez * ez; if (d < b) { b = d; bi = i; } }
+      let best = Infinity, s = 0, side = 1;
+      for (let i = Math.max(0, bi - 4); i < Math.min(C.length - 1, bi + 4); i++) {
+        const ax = C[i][0], az = C[i][1], ex = C[i + 1][0] - ax, ez = C[i + 1][1] - az, l2 = ex * ex + ez * ez || 1;
+        let t = ((x - ax) * ex + (z - az) * ez) / l2;
+        t = clamp(t, i === 0 ? -20 : 0, i === C.length - 2 ? 20 : 1);
+        const px = x - ax - ex * t, pz = z - az - ez * t, d = Math.hypot(px, pz);
+        if (d < best) { best = d; s = S[i] + t * Math.sqrt(l2); side = ex * pz - ez * px > 0 ? 1 : -1; }
+      }
+      return [s - sLip, best * side];
+    };
+    const creek = (s) => {
+      const q = clamp(s + sLip, 0, S[S.length - 1]);
+      let i = 1;
+      while (i < S.length - 1 && S[i] < q) i++;
+      const t = (q - S[i - 1]) / Math.max(1e-6, S[i] - S[i - 1]);
+      return [mix(C[i - 1][0], C[i][0], t), mix(C[i - 1][1], C[i][1], t)];
+    };
 
-    // 2. stepped basalt face
-    const nSteps = clamp(Math.round(H / 3.2), 3, 14);
-    const steps = [];
-    let acc = 0;
-    for (let i = 0; i < nSteps; i++) { const w = 0.5 + rnd(); steps.push(w); acc += w; }
-    const profile = (a) => {
-      // stepped fall from h0 at a = 0 to bottomH at a = S
-      const t = clamp(a / S, 0, 1) * acc;
-      let sum = 0;
-      for (let i = 0; i < nSteps; i++) {
-        if (t <= sum + steps[i]) {
-          const f = (t - sum) / steps[i];
-          const drop = f < 0.45 ? 0 : smoothstep(0.45, 0.62, f);
-          return h0 - H * ((i + drop) / nSteps);
+    const [lx, lz] = creek(0), h0 = base(lx, lz);
+    const W = clamp(trace.width * 2.4 + H * 0.24, 10, 30);          // width of the headwall
+    const batter = H > 60 ? 0.13 : H > 35 ? 0.17 : 0.22;             // horizontal run per metre of wall
+    const bottomH = h0 - H, run0 = Math.max(2.5, H * batter);
+    // the gorge runs on until the valley floor has fallen to meet it
+    let exit = 118;
+    for (let s = 24; s < 118; s += 4) { const [x, z] = creek(s); if (base(x, z) < bottomH + 1.5) { exit = s; break; } }
+    exit = clamp(exit, 34, Math.min(118, S[S.length - 1] - sLip - 2));
+    const floorAt = (s) => {
+      const f = bottomH - Math.max(0, s - run0) * 0.05;
+      const [x, z] = creek(s), e = smoothstep(exit * 0.62, exit, s);
+      return e > 0 ? mix(f, Math.min(f + 40, base(x, z)), e) : f;
+    };
+    const floorLUT = Float32Array.from({ length: 64 }, (_, i) => floorAt(i * 2));
+    const poolR = W * 0.34 + 1.4, poolS = run0 + poolR * 0.75, sc = clamp(H / 22, 0.85, 1.7);
+    const nLedge = clamp(Math.round(H / 4.2), 3, 12);
+    const ox = (seed % 997) * 3.1, oz = (seed % 787) * 2.3;
+
+    /** depth fraction (0 rim .. 1 gorge floor), plus where we are along and across the creek */
+    const out = { y: 0, s: 0, d: 0, p: 0 };
+    const shape = (x, z, b) => {
+      const [s, d] = project(x, z), ad = Math.abs(d);
+      out.s = s; out.d = d; out.p = 0; out.y = b;
+      if (s < -60 || s > exit + 6) return out;
+      const n1 = fbm(x * 0.11 + ox, z * 0.11 + oz, 3) - 0.45, n2 = fbm(x * 0.031 + oz, z * 0.031 + ox, 2) - 0.4;
+      const f = floorLUT[clamp(Math.floor(Math.max(0, s) / 2), 0, 62)];
+      const f1 = floorLUT[clamp(Math.floor(Math.max(0, s) / 2) + 1, 0, 63)];
+      const fl = mix(f, f1, clamp(Math.max(0, s) / 2 % 1, 0, 1));
+      const depth = b - fl;
+      if (s > -4 && depth > 0) {
+        const hw = W * 0.5 + clamp(s, 0, 40) * 0.2 + n2 * 9 * smoothstep(2, 14, s);
+        const side = hw + run0 * 0.3 - ad;
+        const q = smin(s + n1 * 3.2 * smoothstep(1.5, 5, ad) + (ad / W) * 1.5, side + n1 * 4.5, 4);
+        // the side walls lie back a little more than the headwall
+        const run = Math.max(2.2, depth * mix(batter, batter * 1.1 + 0.3, smoothstep(2, 14, s) * smoothstep(W * 0.3, W * 0.6, ad)));
+        const t = clamp(q / run, 0, 1);
+        if (t > 0) {
+          const lt = t * nLedge + (n1 * 1.3 + 0.25 * n2), li = Math.floor(lt), lf = lt - li;
+          const stepped = clamp((li + smoothstep(0.3, 0.92, lf)) / nLedge, 0, 1);
+          const p = clamp(mix(t, stepped, 0.62 * smoothstep(0, 0.12, t) * (1 - smoothstep(0.93, 1, t))), 0, 1);
+          out.p = p;
+          out.y = b - depth * p;
+          // blocks and rubble banked against the foot of the side walls
+          const bank = (1 - smoothstep(0, W * 0.42, Math.max(0, side - run * 0.8))) * smoothstep(W * 0.28, W * 0.5, ad) * p;
+          out.y += bank * Math.min(depth * 0.16, 4) * (0.6 + n1);
         }
-        sum += steps[i];
       }
-      return bottomH;
+      // the creek's own channel above the lip, and the plunge pool below
+      const ch = (1 - smoothstep(W * 0.16, W * 0.16 + 2.6, ad)) * smoothstep(-55, -30, s) * (1 - smoothstep(0.5, 3, s));
+      out.y -= ch * 0.75;
+      const pe = Math.hypot((s - poolS) / (poolR * 0.95), d / (poolR * 1.15));
+      out.y -= (1 - smoothstep(0.55, 1.05, pe)) * 1.3;
+      return out;
     };
-    const faceTop = (a, c) => {
-      const ac = Math.abs(c);
-      const ground = hf.heightAt(lx + dx * a + px * c, lz + dz * a + pz * c);
-      const jitter = hash2(Math.round(a * 3), Math.round(c * 3)) / 4294967296;
-      // gorge walls and the ground above the lip: broken ledges hugging the slope
-      if (ac > W * 0.32 || a < 0) return ground + 0.2 + jitter * 1.2;
-      const t = a > S ? bottomH - 0.6 : profile(a);
-      return Math.max(t, ground + 0.15);
+
+    // axis-aligned bounds of everything the gorge touches
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let s = -14; s <= exit; s += 3) {
+      const [x, z] = creek(s), m = s < 0 ? W * 0.6 + 6 : W * 0.5 + s * 0.2 + run0 * 1.5 + 9;
+      x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); z0 = Math.min(z0, z - m); z1 = Math.max(z1, z + m);
+    }
+    const patch = {
+      x0, z0, x1, z1,
+      height: (x, z, b) => {
+        const e = smoothstep(0, 9, Math.min(x - x0, x1 - x, z - z0, z1 - z));
+        return e <= 0 ? b : mix(b, shape(x, z, b).y, e);
+      },
     };
-    const cols = [];
-    const spacing = 2.1;
-    const na = Math.ceil((S + 9) / spacing), nc = Math.ceil((W + 14) / spacing);
-    for (let i = 0; i < na; i++) {
-      for (let j = 0; j < nc; j++) {
-        const a = -4 + i * spacing + (j % 2) * spacing * 0.5 + (rnd() - 0.5) * 0.3;
-        const c = -(W + 14) / 2 + j * spacing + (rnd() - 0.5) * 0.3;
-        // leave the pool open
-        if (a > S + 0.5 && Math.abs(c) < W * 0.42) continue;
-        const top = faceTop(a, c) + (rnd() - 0.5) * 0.35;
-        const ground = hf.heightAt(lx + dx * a + px * c, lz + dz * a + pz * c);
-        if (top < ground - 0.2) continue;
-        const r = 0.95 + rnd() * 0.7;
-        const wet = a > -2 && a < S + 2 ? 1 - smoothstep(W * 0.18, W * 0.34, Math.abs(c)) : 0;
-        cols.push([lx + dx * a + px * c, top, lz + dz * a + pz * c, r, Math.max(3, top - ground + 4), rnd(), wet * 0.7]);
-      }
-    }
-    // three block shapes, each block turned and tilted at random
-    const rock = new THREE.Color('#4f4d4c'), rockB = new THREE.Color('#5d5750'), wetC = new THREE.Color('#2e3032');
-    const tint = new THREE.Color();
-    const meshes = this.ledgeGeos.map((geo, gi) => {
-      const list = cols.filter((c) => Math.floor(c[5] * 3) % 3 === gi);
-      const im = new THREE.InstancedMesh(geo, this.rockMat, Math.max(1, list.length));
-      im.count = list.length;
-      list.forEach(([x, y, z, r, len, k, wet], i) => {
-        _q.setFromEuler(_e.set((k - 0.5) * 0.3, k * 37.0, (0.5 - fract(k * 7.1)) * 0.3));
-        const w = r * (1.2 + fract(k * 13.3) * 0.6);
-        _m.compose(_p.set(x, y, z), _q, _s.set(w, len, w * (0.8 + fract(k * 5.3) * 0.4)));
-        im.setMatrixAt(i, _m);
-        tint.copy(k > 0.6 ? rockB : rock).multiplyScalar(0.85 + fract(k * 91.7) * 0.3).lerp(wetC, wet);
-        im.setColorAt(i, tint);
-      });
-      im.castShadow = im.receiveShadow = true;
-      im.computeBoundingSphere();
-      this.group.add(im);
-      return im;
-    });
+    hf.patches.push(patch);
 
-    // 3. strands of water down the ledges
-    const strands = clamp(Math.round(W / 5), 2, 6);
-    const P = [], F = [], I = [];
-    for (let k = 0; k < strands; k++) {
-      const c0 = (k / Math.max(1, strands - 1) - 0.5) * W * 0.55 + (rnd() - 0.5) * 1.5;
-      const w = 0.7 + rnd() * (H > 50 ? 3 : 1.4);
-      const base = P.length / 3;
-      let len = 0, prevY = null;
-      const n = Math.ceil((S + 6) / 0.3);
-      for (let s = 0; s <= n; s++) {
-        const a = -3 + s * 0.3;
-        const c = c0 + Math.sin(a * 0.7 + k) * 0.4;
-        const y = faceTop(a, c) + 0.12;
-        const fall = prevY === null ? 0 : clamp((prevY - y) / 0.3, 0, 1);
-        if (prevY !== null) len += Math.hypot(0.3, prevY - y);
-        prevY = y;
-        const x = lx + dx * (a + fall * 0.25) + px * c, z = lz + dz * (a + fall * 0.25) + pz * c;
-        P.push(x - px * w / 2, y, z - pz * w / 2, x + px * w / 2, y, z + pz * w / 2);
-        F.push(0, len, fall, 1, len, fall);
-        if (s < n) { const b = base + s * 2; I.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
-      }
-    }
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    wg.setAttribute('aFlow', new THREE.Float32BufferAttribute(F, 3));
-    wg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(P.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    wg.setIndex(I);
-    wg.computeBoundingSphere();
-    const water = new THREE.Mesh(wg, this.waterMat);
-    water.renderOrder = 6;
-    this.group.add(water);
-
-    // plunge pool
-    const pr = W * 0.42;
-    const pa = S + pr * 0.8;
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(pr, 24).rotateX(-Math.PI / 2), this.poolMat);
-    pool.position.set(lx + dx * pa, bottomH - 0.9, lz + dz * pa);
-    pool.renderOrder = 5;
-    this.group.add(pool);
-
-    // 4. a bridge where a trail or road crosses the creek near the lip
-    this._bridge(trace, lx, lz, dx, dz, W, h0);
-
-    this.paths.exclude?.push({ x: lx + dx * S * 0.5, z: lz + dz * S * 0.5, r: S * 0.5 + pr + 4 });
-    const item = { name: fall.name, x: lx, z: lz, objects: [...meshes, water, pool], bottom: [pool.position.x, pool.position.y + 0.5, pool.position.z] };
+    const [bx, bz] = creek(poolS);
+    const [ux, uz] = creek(4), [vx, vz] = creek(-4), dl = Math.hypot(ux - vx, uz - vz) || 1;
+    const dir = [(ux - vx) / dl, (uz - vz) / dl];
+    this._bridge(trace, lx, lz, dir[0], dir[1], W, h0);
+    this.paths.exclude?.push({ x: (lx + bx) / 2, z: (lz + bz) / 2, r: poolS * 0.5 + 5 });
+    const item = {
+      name: fall.name, x: lx, z: lz, h0, H, W, patch, shape, creek, project, seed, sc, run0, poolS, poolR, bottomH, exit, dir,
+      bottom: [bx, bottomH - 0.1, bz], root: null, job: null,
+    };
     this.items.push(item);
     return item;
+  }
+
+  /** Build an item's meshes a few milliseconds at a time. */
+  * _build(it) {
+    const { patch, shape, W, H, sc, project, creek, seed } = it, hf = this.hf;
+    const rnd = mulberry32(seed ^ 0x51ab);
+    const wx = patch.x1 - patch.x0, wz = patch.z1 - patch.z0, step = Math.max(0.46, Math.max(wx, wz) / 235);
+    const nx = Math.ceil(wx / step), nz = Math.ceil(wz / step), row = nx + 1, count = row * (nz + 1);
+    const P = new Float32Array(count * 3), wet = new Float32Array(count), inset = new Float32Array(count);
+    const hAt = (x, z) => patch.height(x, z, hf.baseHeightAt(x, z));
+    // a coarse height image steers the grid: rows and columns crowd onto the walls,
+    // where a plain grid would leave metres between vertices
+    const X = new Float32Array(count), Z = new Float32Array(count), Y = new Float32Array(count);
+    for (let j = 0; j <= nz; j++) {
+      for (let i = 0; i <= nx; i++) { const o = j * row + i; X[o] = patch.x0 + (i / nx) * wx; Z[o] = patch.z0 + (j / nz) * wz; Y[o] = hAt(X[o], Z[o]); }
+      if (j % 6 === 5) yield;
+    }
+    const sampleY = (x, z) => {
+      const fx = clamp((x - patch.x0) / wx * nx, 0, nx - 1e-3), fz = clamp((z - patch.z0) / wz * nz, 0, nz - 1e-3), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * row + i;
+      return mix(mix(Y[o], Y[o + 1], a), mix(Y[o + row], Y[o + row + 1], a), b);
+    };
+    const cur = Y.slice(), hx = wx / nx, hz = wz / nz;
+    for (let pass = 0; pass < 36; pass++) {
+      for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) {
+        const o = j * row + i, y = cur[o];
+        const w1 = 0.35 + Math.abs(cur[o - 1] - y), w2 = 0.35 + Math.abs(cur[o + 1] - y), w3 = 0.35 + Math.abs(cur[o - row] - y), w4 = 0.35 + Math.abs(cur[o + row] - y), w = w1 + w2 + w3 + w4;
+        X[o] += 0.85 * ((X[o - 1] * w1 + X[o + 1] * w2 + X[o - row] * w3 + X[o + row] * w4) / w - X[o]);
+        Z[o] += 0.85 * ((Z[o - 1] * w1 + Z[o + 1] * w2 + Z[o - row] * w3 + Z[o + row] * w4) / w - Z[o]);
+        cur[o] = sampleY(X[o], Z[o]);
+      }
+      if (pass % 2) yield;
+    }
+    for (let o = 0; o < count; o++) {
+      const x = X[o], z = Z[o], b = hf.baseHeightAt(x, z), e = smoothstep(0, 9, Math.min(x - patch.x0, patch.x1 - x, z - patch.z0, patch.z1 - z));
+      const q = shape(x, z, b), y = mix(b, q.y, e), ad = Math.abs(q.d);
+      P[o * 3] = x; P[o * 3 + 1] = y; P[o * 3 + 2] = z;
+      inset[o] = e;
+      wet[o] = e * Math.max(
+        (1 - smoothstep(W * 0.2, W * 0.42, ad + (valueNoise(x * 0.4, z * 0.4) - 0.5) * 3)) * smoothstep(-6, 0, q.s) * (1 - smoothstep(it.poolS + it.poolR, it.poolS + it.poolR + 9, q.s)),
+        (1 - smoothstep(1.5, 3.4, ad)) * smoothstep(-50, -30, q.s) * 0.9);
+      if (o % 2048 === 2047) yield;
+    }
+    // loose stones roughen the bed and the wet lip; the walls get real rock below
+    const Q = P.slice();
+    for (let o = 0; o < count; o++) if (inset[o] >= 0.5) Q[o * 3 + 1] += (h3(Math.floor(P[o * 3] / 0.8), 7, Math.floor(P[o * 3 + 2] / 0.8)) - 0.5) * 0.45 * wet[o];
+    const idx = new Uint32Array(nx * nz * 6);
+    let t = 0;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+      // split each quad along its flatter diagonal, so ledges keep a clean edge
+      if (Math.abs(Q[a * 3 + 1] - Q[d * 3 + 1]) < Math.abs(Q[b * 3 + 1] - Q[c * 3 + 1])) { idx[t++] = a; idx[t++] = c; idx[t++] = d; idx[t++] = a; idx[t++] = d; idx[t++] = b; }
+      else { idx[t++] = a; idx[t++] = c; idx[t++] = b; idx[t++] = b; idx[t++] = c; idx[t++] = d; }
+    }
+    // a small lip below the border hides hairline cracks against the terrain grid
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) if (i === 0 || j === 0 || i === nx || j === nz) Q[(j * row + i) * 3 + 1] -= 1.2;
+    yield;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(Q, 3));
+    g.setAttribute('aWet', new THREE.BufferAttribute(wet, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    yield;
+    const root = new THREE.Group();
+    const wall = new THREE.Mesh(g, this.terrain.patchMaterial());
+    wall.castShadow = wall.receiveShadow = true;
+    root.add(wall);
+    const surf = (x, z, o) => {
+      const y = hAt(x, z), e = 0.6, gx = (hAt(x + e, z) - hAt(x - e, z)) / (2 * e), gz = (hAt(x, z + e) - hAt(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+      o[0] = x; o[1] = y; o[2] = z; o[3] = -gx / l; o[4] = 1 / l; o[5] = -gz / l;
+      return o;
+    };
+    const o = [0, 0, 0, 0, 0, 0];
+    const at = (s, d) => { const [x, z] = creek(s), [ax, az] = creek(s + 0.5), [cx, cz] = creek(s - 0.5), l = Math.hypot(ax - cx, az - cz) || 1; return [x - (az - cz) / l * d, z + (ax - cx) / l * d]; };
+    const [dx, dz] = it.dir, ux = -dz, uz = dx;   // headwall frame: along the flow, and across it
+
+    // --- rock: overlapping scanned slabs, set into the walls ---------------------------
+    const slabs = [];
+    const lib = this.props?.byAsset, kinds = [lib?.mountainside?.[0], lib?.namaqualand_cliff_02?.[0]].filter(Boolean);
+    if (kinds.length) {
+      const k = clamp(0.52 + H / 75, 0.62, 1.35), sp = 5.0 * k;
+      const slab = (x, z, y, nearFall) => {
+        const e = 1.6 * k, gx = hAt(x + e, z) - hAt(x - e, z), gz = hAt(x, z + e) - hAt(x, z - e), g = Math.hypot(gx, gz);
+        if (g / (2 * e) < 0.75) return;
+        const nx_ = -gx / g, nz_ = -gz / g, back = Math.atan2(2 * e, g);   // how far the wall leans back
+        const p = kinds[rnd() < (nearFall ? 0.9 : 0.72) ? 0 : kinds.length - 1], s = k * (0.85 + rnd() * 0.45);
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-back * 0.9, Math.atan2(nx_, nz_) + (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.5, 'YXZ'));
+        const sink = (rnd() * 0.75 - 0.15) * k;
+        slabs.push({ p, m: new THREE.Matrix4().compose(new THREE.Vector3(x - nx_ * sink, y - 0.3 * k, z - nz_ * sink), q, new THREE.Vector3(rnd() < 0.5 ? s : s * 0.85, s, s)), tone: 0.8 + rnd() * 0.36 });
+      };
+      // headwall, bottom to top
+      for (let y = it.bottomH + 0.25 * sp; y < it.h0 - 0.3 * sp; y += sp * 0.9) {
+        for (let u = -W * 0.62; u <= W * 0.62; u += sp) {
+          const uu = u + (rnd() - 0.5) * sp * 0.4, yy = y + (rnd() - 0.5) * sp * 0.3;
+          if (yy > it.h0 - 0.85 * sp && Math.abs(uu) < W * 0.24) continue;   // keep the lip open for the creek
+          for (let s = it.run0 + 3; s > -5; s -= 0.25) { const [x, z] = [it.x + dx * s + ux * uu, it.z + dz * s + uz * uu]; if (hAt(x, z) > yy) { slab(x, z, yy, true); break; } }
+        }
+      }
+      yield;
+      // side walls, out to where the gorge opens
+      for (const side of [-1, 1]) {
+        for (let s = it.run0; s < it.exit * 0.94; s += sp) {
+          const [rx, rz] = at(s, side * (W * 0.5 + s * 0.2 + it.run0 * 1.5 + 7)), top = hAt(rx, rz), [fx, fz] = at(s, 0), foot = hAt(fx, fz);
+          for (let y = foot + 0.2 * sp; y < top - 0.45 * sp; y += sp * 0.92) {
+            const ss = s + (rnd() - 0.5) * sp * 0.5, yy = y + (rnd() - 0.5) * sp * 0.4;
+            for (let d = W * 0.2; d < W * 0.5 + 50; d += 0.4) { const [x, z] = at(ss, side * d); if (hAt(x, z) > yy) { slab(x, z, yy, false); break; } }
+          }
+        }
+        yield;
+      }
+      const col = new THREE.Color();
+      it.slabs = [];
+      for (const p of kinds) {
+        const list = slabs.filter((q) => q.p === p);
+        if (!list.length) continue;
+        const fall = new Float32Array(list.length * 4), fw = new Float32Array(list.length * 3);
+        list.forEach((q, i) => { fall.set([it.x, it.z, dx, dz], i * 4); fw.set([W, it.h0, H], i * 3); });
+        const lods = p.lods.map((src) => {
+          const geo = new THREE.BufferGeometry();
+          for (const n of ['position', 'normal', 'uv']) geo.setAttribute(n, src.attributes[n]);
+          geo.setIndex(src.index);
+          geo.setAttribute('aFall', new THREE.InstancedBufferAttribute(fall, 4));
+          geo.setAttribute('aFallW', new THREE.InstancedBufferAttribute(fw, 3));
+          const im = new THREE.InstancedMesh(geo, this.props.material(p.asset), list.length);
+          list.forEach((q, i) => { im.setMatrixAt(i, q.m); im.setColorAt(i, col.setScalar(q.tone)); });
+          im.castShadow = im.receiveShadow = true;
+          im.computeBoundingSphere();
+          im.count = 0;
+          root.add(im);
+          return im;
+        });
+        it.slabs.push({ list: list.map((q) => ({ m: q.m, tone: q.tone, c: new THREE.Vector3().setFromMatrixPosition(q.m) })), lods });
+        yield;
+      }
+      it.lodAt = null;
+    }
+
+    // --- the headwall as the water sees it: how far the rock stands out, by u and height
+    const cell = clamp(H / 170, 0.13, 0.3), uw = W * 0.62, nu = Math.ceil(uw * 2 / cell), nv = Math.ceil((H + 4) / cell), yTop = it.h0 + 1.5;
+    const front = new Float32Array(nu * nv).fill(-1e3);
+    for (let v = 0; v < nv; v++) {
+      const y = yTop - v * cell;
+      for (let i = 0; i < nu; i++) {
+        const u = -uw + i * cell;
+        let s = v ? Math.max(-4, front[(v - 1) * nu + i]) : -4;
+        while (s < it.run0 + 4 && hAt(it.x + dx * s + ux * u, it.z + dz * s + uz * u) > y) s += 0.2;
+        front[v * nu + i] = s;
+      }
+      if (v % 6 === 5) yield;
+    }
+    {
+      const va = new THREE.Vector3(), tri = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (const q of slabs) {
+        const c = new THREE.Vector3().setFromMatrixPosition(q.m), a = (c.x - it.x) * dx + (c.z - it.z) * dz, b = (c.x - it.x) * ux + (c.z - it.z) * uz;
+        if (Math.abs(b) > uw + 7 || a > it.run0 + 9) continue;
+        const src = q.p.lods[1], pa = src.attributes.position, I = src.index.array, pr = new Float32Array(pa.count * 3);
+        for (let i = 0; i < pa.count; i++) {
+          va.fromBufferAttribute(pa, i).applyMatrix4(q.m);
+          const rx = va.x - it.x, rz = va.z - it.z;
+          pr[i * 3] = (rx * ux + rz * uz + uw) / cell; pr[i * 3 + 1] = (yTop - va.y) / cell; pr[i * 3 + 2] = rx * dx + rz * dz;
+        }
+        for (let i = 0; i < I.length; i += 3) {
+          for (let c2 = 0; c2 < 3; c2++) for (let k2 = 0; k2 < 3; k2++) tri[c2][k2] = pr[I[i + c2] * 3 + k2];
+          const [A, B, C] = tri, den = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+          if (Math.abs(den) < 1e-6) continue;
+          const x0 = Math.max(0, Math.ceil(Math.min(A[0], B[0], C[0]))), x1 = Math.min(nu - 1, Math.floor(Math.max(A[0], B[0], C[0])));
+          const y0 = Math.max(0, Math.ceil(Math.min(A[1], B[1], C[1]))), y1 = Math.min(nv - 1, Math.floor(Math.max(A[1], B[1], C[1])));
+          for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+            const l1 = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / den, l2 = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / den, l3 = 1 - l1 - l2;
+            if (l1 < -0.01 || l2 < -0.01 || l3 < -0.01) continue;
+            const f = l1 * A[2] + l2 * B[2] + l3 * C[2], o2 = y * nu + x;
+            if (f > front[o2]) front[o2] = f;
+          }
+        }
+        yield;
+      }
+    }
+    const frontAt = (u, y) => {
+      const fx = clamp((u + uw) / cell, 0, nu - 1.001), fy = clamp((yTop - y) / cell, 0, nv - 1.001), i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j, q = j * nu + i;
+      return mix(mix(front[q], front[q + 1], a), mix(front[q + nu], front[q + nu + 1], a), b);
+    };
+
+    // --- water: each strand feels its way down the rock, leaping where it is undercut
+    const vp = [], vf = [], vi = [], strands = clamp(Math.round(W * 0.75), 7, 16), poolY = it.bottomH - 0.3;
+    for (let k = 0; k < strands; k++) {
+      const main = k < Math.ceil(strands * 0.4);
+      let u = (rnd() + rnd() - 1) * W * (main ? 0.2 : 0.36), vel = 0;
+      const wid = main ? 1.5 + rnd() * 1.3 * sc : 0.45 + rnd() * 0.7 * sc, ph = rnd() * 90, pts = [];
+      // over the bed above the lip
+      for (let s = main ? -7 : -2.5; s < 0.5; s += 0.3) {
+        const uu = u * mix(0.45, 1, smoothstep(-7, 0, s)), x = it.x + dx * s + ux * uu, z = it.z + dz * s + uz * uu, y = hAt(x, z);
+        if (y < it.h0 - 1.6) break;
+        pts.push([s, uu, y + 0.14]);
+      }
+      const last = pts[pts.length - 1] || [0, u, it.h0 - 0.8];
+      let a = last[0], out = 0.05;
+      const dy = Math.max(0.09, cell * 0.8);
+      for (let y = last[2] - dy; y > poolY; y -= dy) {
+        // slide toward the recesses, wander a little, stay on the headwall
+        const g = clamp(frontAt(u + 0.35, y - 0.25) - frontAt(u - 0.35, y - 0.25), -1, 1);
+        vel = vel * 0.8 - g * dy * 0.42 + (valueNoise(y * 0.8 + ph, k * 7.7) - 0.5) * dy * 0.34;
+        u = clamp(u + clamp(vel, -dy, dy), -W * 0.4, W * 0.4);
+        const f = frontAt(u, y);
+        // off a ledge it keeps its outward speed; the rock pushes it out again
+        out = f > a - 0.02 ? 0.05 : out * 0.9 - 0.004;
+        a = Math.max(f, a + out * dy * 1.5 - 0.018);
+        pts.push([a + 0.07, u, y]);
+      }
+      const np = pts.length, b0 = vp.length / 3;
+      // each edge rests on its own bit of rock, so the ribbon wraps the blocks
+      const wd = pts.map((p, i) => wid * (0.55 + 0.95 * valueNoise(i * dy * 0.4 + ph, 3.3)) * (1 + 0.6 * i / np));
+      const edges = [-1, 1].map((e) => {
+        let E = pts.map((p, i) => (p[2] < it.h0 - 1.2 ? clamp(frontAt(p[1] + e * wd[i] / 2, p[2]) + 0.06, p[0] - 0.12 * wd[i], p[0] + 0.45) : p[0]));
+        for (let pass = 0; pass < 3; pass++) E = E.map((v, i) => (E[Math.max(0, i - 1)] + v * 2 + E[Math.min(np - 1, i + 1)]) / 4);
+        return E;
+      });
+      let time = 0, speed = 1.3;
+      for (let i = 0; i < np; i++) {
+        const p = pts[i], q = pts[Math.max(0, i - 1)], r = pts[Math.min(np - 1, i + 1)];
+        const ta = r[0] - q[0], tu = r[1] - q[1], ty = r[2] - q[2], tl = Math.hypot(ta, tu, ty) || 1, fall = clamp(-ty / tl * 1.4 - 0.3, 0, 1);
+        const step = i ? Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) : 0;
+        speed = clamp(speed + (fall > 0.5 ? 4.2 * fall * step / speed : (1.6 - speed) * 0.35), 1.2, 9);
+        time += step / speed;
+        for (const e of [0, 1]) {
+          const ea = edges[e][i], eu = p[1] + (e * 2 - 1) * wd[i] / 2;
+          vp.push(it.x + dx * ea + ux * eu, p[2], it.z + dz * ea + uz * eu);
+          vf.push(e * 2 - 1, time, fall + 2 * k, wd[i]);
+        }
+        if (i) { const q2 = b0 + i * 2; vi.push(q2 - 2, q2 - 1, q2, q2 - 1, q2 + 1, q2); }
+      }
+      yield;
+    }
+    yield;
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3));
+    wg.setAttribute('aFlow', new THREE.Float32BufferAttribute(vf, 4));
+    wg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(vp.length).map((_, i) => (i % 3 === 0 ? dx * 0.75 : i % 3 === 1 ? 0.66 : dz * 0.75)), 3));
+    wg.setIndex(vi);
+    wg.computeBoundingSphere();
+    const water = new THREE.Mesh(wg, this.waterMat);
+    water.renderOrder = 7;
+    water.receiveShadow = true;
+    root.add(water);
+
+    // plunge pool: a level sheet filling the hollow at the foot
+    {
+      const pp = [], pa = [], pi = [], R = 9, A = 40, [fx, fz] = creek(it.run0);
+      for (let r = 0; r <= R; r++) for (let a = 0; a < A; a++) {
+        const th = (a / A) * Math.PI * 2, rr = (r / R) * it.poolR * 1.35;
+        const x = it.bottom[0] + Math.cos(th) * rr, z = it.bottom[2] + Math.sin(th) * rr;
+        pp.push(x, it.bottomH - 0.32, z);
+        pa.push(r / R, Math.hypot(x - fx, z - fz));
+        if (r < R) { const q = r * A + a, q1 = r * A + (a + 1) % A; pi.push(q, q1, q + A, q1, q1 + A, q + A); }
+      }
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+      pg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pp.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      pg.setAttribute('aPool', new THREE.Float32BufferAttribute(pa, 2));
+      pg.setIndex(pi);
+      const pool = new THREE.Mesh(pg, this.poolMat);
+      pool.renderOrder = 6;
+      pool.receiveShadow = true;
+      root.add(pool);
+    }
+
+    // --- fallen blocks along the foot, the creek bed and the lip -------------------
+    const by = this.props?.byAsset, fams = by ? [by.namaqualand_boulder_03, by.boulder_01, by.rock_moss_set_02, by.rock_moss_set_01] : [];
+    const parts = fams.filter(Boolean).flat();
+    if (parts.length) {
+      const put = new Map();
+      const place = (s, d, size) => {
+        const p = parts[Math.floor(rnd() * parts.length)], [x, z] = at(s, d);
+        surf(x, z, o);
+        if (o[4] < 0.55) return;
+        const k = size / Math.max(p.size[0], p.size[2]);
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(o[0], o[1] - p.size[1] * k * 0.28, o[2]),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.7, rnd() * 6.28, (rnd() - 0.5) * 0.7)), new THREE.Vector3(k, k * (0.8 + rnd() * 0.4), k));
+        const w = (1 - smoothstep(W * 0.2, W * 0.45, Math.abs(d))) * (s > -6 && s < it.poolS + it.poolR + 5 ? 1 : 0.5);
+        (put.get(p) || put.set(p, []).get(p)).push([m, mix(0.62 + rnd() * 0.24, 0.24, w)]);
+      };
+      const spread = (n, f) => { for (let i = 0; i < n; i++) f(); };
+      const big = () => (0.35 + Math.pow(rnd(), 2.4) * 2.6) * Math.sqrt(sc);
+      spread(Math.round(30 + W * 3), () => place(it.run0 * 0.9 + rnd() * rnd() * 26, (rnd() - 0.5) * 2 * (W * 0.62 + 3), big()));
+      spread(26, () => { const sd = rnd() < 0.5 ? -1 : 1; place(it.run0 + rnd() * Math.min(40, it.exit * 0.6), sd * (W * 0.38 + rnd() * W * 0.4), big()); });
+      spread(34, () => place(-rnd() * 22, (rnd() + rnd() - 1) * (W * 0.3 + 3), 0.3 + rnd() * rnd() * 1.5));
+      const col = new THREE.Color();
+      for (const [p, list] of put) {
+        const im = new THREE.InstancedMesh(p.lods[1] || p.lods[0], this.props.material(p.asset), list.length);
+        list.forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, col.setRGB(c, c * 0.99, c * 0.97)); });
+        im.castShadow = im.receiveShadow = true;
+        im.computeBoundingSphere();
+        root.add(im);
+      }
+    }
+    it.root = root;
+    this.group.add(root);
   }
 
   _bridge(trace, lx, lz, dx, dz, W, h0) {
@@ -320,16 +600,84 @@ export class Cascades {
     this.group.add(g);
   }
 
-  update(camera) {
-    for (const it of this.items) {
-      const d = Math.hypot(it.x - camera.position.x, it.z - camera.position.z);
-      const vis = d < 3000;
-      for (const o of it.objects) o.visible = vis;
+  /** Give every slab the detail its own distance calls for. */
+  _slabLod(it, eye) {
+    (it.lodAt ||= new THREE.Vector3()).copy(eye);
+    for (const { list, lods } of it.slabs) {
+      const n = [0, 0, 0];
+      for (const q of list) {
+        const d = q.c.distanceTo(eye), l = d < 42 ? 0 : d < 170 ? 1 : 2, im = lods[l];
+        im.setMatrixAt(n[l], q.m);
+        im.setColorAt(n[l]++, _c.setScalar(q.tone));
+      }
+      lods.forEach((im, l) => { im.count = n[l]; im.visible = n[l] > 0; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
     }
   }
-}
 
-function fract(v) { return v - Math.floor(v); }
+  /**
+   * Where to stand to look at a fall: on firm ground near the rim or down in the
+   * gorge, facing the headwall, with the mountain above it if it can be had.
+   * Returns [x, z, lookX, lookZ] or null.
+   */
+  viewpoint(fall, summit, paths) {
+    const it = this.items.find((q) => Math.hypot(q.x - fall.x, q.z - fall.z) < 30);
+    if (!it) return null;
+    const hf = this.hf, my = it.h0 - it.H * 0.45, [mx, mz] = [it.x + it.dir[0] * it.run0 * 0.5, it.z + it.dir[1] * it.run0 * 0.5];
+    const ideal = clamp(it.H * 1.15 + 14, 26, 85);
+    let best = null, bs = -Infinity;
+    for (let r = ideal * 0.6; r < ideal * 1.6; r += 3) {
+      for (let a = -1.25; a <= 1.25; a += 0.07) {
+        const c = Math.cos(a), sn = Math.sin(a), vx = it.dir[0] * c - it.dir[1] * sn, vz = it.dir[1] * c + it.dir[0] * sn;
+        const x = mx + vx * r, z = mz + vz * r, slope = hf.slopeAt(x, z);
+        if (slope > 0.2 || hf.waterAt(x, z) > 0.3) continue;
+        const ey = hf.heightAt(x, z) + 1.7;
+        let see = 0;
+        for (const ty of [it.h0 + 0.5, my, it.bottomH + it.H * 0.15]) {
+          let ok = 1;
+          for (let i = 1; i < 26 && ok; i++) { const t = i / 27; if (hf.heightAt(x + (mx - x) * t, z + (mz - z) * t) > ey + (ty - ey) * t + 0.4) ok = 0; }
+          see += ok;
+        }
+        const sx = summit.x - x, sz = summit.z - z, sl = Math.hypot(sx, sz), line = -(vx * sx + vz * sz) / sl;
+        const path = paths.trailDist ? Math.min(20, paths.trailDist(x, z)) : 10;
+        const score = see * 1.4 - Math.abs(a) * 0.9 - slope * 4 - Math.abs(r - ideal) / ideal + (line > 0.8 ? (line - 0.8) * 7 : 0) - path * 0.03 - Math.max(0, my - ey) / it.H * 1.2;
+        if (score > bs) { bs = score; best = [x, z, mx, mz]; }
+      }
+    }
+    return best;
+  }
+
+  /** The terrain was rebuilt (quality change): take its new material. */
+  rebind(terrain) {
+    this.terrain = terrain;
+    for (const it of this.items) if (it.root) it.root.children[0].material = terrain.patchMaterial();
+  }
+
+  /** Stream the detailed patches in around the hiker and hide the coarse terrain under them. */
+  update(camera, focus = camera.position) {
+    if (!this.terrain) return;
+    const live = [];
+    for (const it of this.items) {
+      const d = Math.hypot(it.x - focus.x, it.z - focus.z);
+      if (d < NEAR && !it.root) {
+        it.job ||= this._build(it);
+        // standing right at it (just arrived): finish now; otherwise a few milliseconds a frame
+        const t0 = performance.now(), budget = d < 260 ? 1e9 : 5;
+        while (performance.now() - t0 < budget) if (it.job.next().done) { it.job = null; break; }
+      } else if (d > DROP_AT && it.root) {
+        this.group.remove(it.root);
+        it.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); });
+        it.root = null;
+      }
+      if (it.root) live.push([d, it]);
+    }
+    live.sort((a, b) => a[0] - b[0]);
+    live.forEach(([d, it], i) => {
+      it.root.visible = i < 4;
+      if (it.slabs && i < 4 && !(it.lodAt?.distanceToSquared(camera.position) < Math.max(9, d * d * 0.003))) this._slabLod(it, camera.position);
+    });
+    this.terrain.setPatches(live.slice(0, 4).map(([, it]) => it.patch));
+  }
+}
 
 function segHit(ax, az, bx, bz, cx, cz, ex, ez) {
   const d = (bx - ax) * (ez - cz) - (bz - az) * (ex - cx);

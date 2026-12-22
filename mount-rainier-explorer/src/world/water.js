@@ -108,7 +108,8 @@ export class Lakes {
         varying vec3 vWorldPos;
         float waves(vec2 p) {
           float t = uTime;
-          return vnoise(p * 0.3 + vec2(t * 0.25, t * 0.15)) * 0.6 + vnoise(p * 1.1 - vec2(t * 0.35, -t * 0.3)) * 0.4;
+          return vnoise(p * 0.3 + vec2(t * 0.25, t * 0.15)) * 0.5 + vnoise(p * 1.1 - vec2(t * 0.35, -t * 0.3)) * 0.33
+               + vnoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 2.7 + vec2(t * 0.6, t * 0.2)) * 0.17;
         }
         void main() {
           #include <clipping_planes_fragment>
@@ -119,6 +120,9 @@ export class Lakes {
           float e = 0.4;
           float w0 = waves(wp.xz);
           float k = 0.1 * (1.0 - smoothstep(50.0, 1500.0, dist)) + 0.02;
+          // cat's paws: breezes ruffle parts of the lake and leave the rest a mirror
+          float breeze = smoothstep(0.42, 0.75, vnoise(wp.xz * vec2(0.012, 0.03) + vec2(uTime * 0.02, 0.0)));
+          k *= 0.45 + 1.9 * breeze;
           vec3 N = normalize(vec3((w0 - waves(wp.xz + vec2(e, 0.0))) * k, 1.0, (w0 - waves(wp.xz + vec2(0.0, e))) * k));
           float depth = wp.y - heightBilinear(wp.xz);
           float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
@@ -134,19 +138,19 @@ export class Lakes {
           refl = mix(refl, vec3(0.025, 0.045, 0.04) * (uAmbient + uLightColor * 0.3), treeline * 0.85);
           float sh = terrainShadowAt(wp);
           // mountain lakes are dark and clear: the shallows show green-brown only right at the shore
-          vec3 deep = vec3(0.008, 0.03, 0.035);
-          vec3 shallow = vec3(0.045, 0.09, 0.07);
-          vec3 body = mix(shallow, deep, smoothstep(0.15, 2.0, depth));
+          vec3 deep = vec3(0.0035, 0.0105, 0.012);
+          vec3 shallow = vec3(0.034, 0.036, 0.022);
+          vec3 body = mix(shallow, deep, smoothstep(0.1, 2.2, depth));
           body *= uAmbient + uLightColor * sh * 0.4;
           vec3 col = mix(body, refl, clamp(fres * 1.05 + 0.05, 0.0, 1.0));
           col += pow(max(dot(reflect(-uSunDir, N), V), 0.0), 350.0) * uLightColor * 2.5 * sh;
-          float shore = 1.0 - smoothstep(0.0, 0.45, depth);
-          col = mix(col, vec3(0.85) * (uAmbient + uLightColor * sh), shore * 0.25 * vnoise(wp.xz * 2.0 + uTime));
           if (uSeason > 1.5) {
             vec3 iceCol = mix(vec3(0.8, 0.85, 0.92), vec3(0.55, 0.65, 0.75), vnoise(wp.xz * 0.05));
             col = iceCol * (uAmbient + uLightColor * sh * 0.8);
           }
-          gl_FragColor = vec4(applyFog(col, wp), smoothstep(0.0, 0.25, depth));
+          // clear water: the bed shows through the shallows where the view is steep enough to see in
+          float clear_ = exp(-depth * 1.5 / max(V.y, 0.12)) * (1.0 - fres) * step(uSeason, 1.5);
+          gl_FragColor = vec4(applyFog(col, wp), (1.0 - clear_ * 0.92) * smoothstep(0.0, 0.05, depth));
           if (uDebug > 0.5) { vec4 c2 = uTexMat * vec4(wp, 1.0); gl_FragColor = vec4(texture2D(uRefl, c2.xy / c2.w).rgb, 1.0); }
         }`,
       transparent: true,

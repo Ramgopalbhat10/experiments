@@ -47,9 +47,11 @@ uniform sampler2D uNormalTex;
 uniform sampler2D uTrail;
 uniform vec2 uHFf;
 uniform vec4 uHole;
+uniform vec4 uPatch[4];   // areas drawn by finer meshes instead (waterfall gorges): xz min, xz max
 uniform float uSeason;
 uniform float uSnowline;
 uniform float uTreeFar;
+uniform vec3 uLightColor;
 
 vec3 srgb(vec3 c) { return pow(c, vec3(2.2)); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -65,6 +67,7 @@ uniform float uSatGain, uSatMix;
 
 // --- photo-scanned ground detail ---------------------------------------------
 vec3 gP = vec3(0.0);   // world-space normal perturbation from the detail maps
+float gRock = 0.0;     // bare rock here
 float gSnowSpec = 0.0; // how much of this ground is snow or ice (for the sun's sheen and glints)
 float gAO = 1.0;       // crevice shading that also dims the sky light
 // c = colour as a ratio to the layer's own mean, p = normal nudge, l = height-ish luminance ratio
@@ -203,6 +206,11 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float aVeg = veg * (1.0 - smoothstep(0.38, 0.56, slope + (n3 - 0.5) * 0.12));
   aRock = max(aRock * (1.0 - aVeg) * (1.0 - fst * 0.75), smoothstep(0.52, 0.7, slope) * (1.0 - fst * 0.6));
 
+#ifdef USE_PATCH
+  // gorge walls are rock whatever the 20 m land cover says
+  fst *= 1.0 - smoothstep(0.16, 0.34, slope);
+  aRock = max(aRock, smoothstep(0.24, 0.42, slope));
+#endif
   // --- the sky's view of it: rock ribs through the ice, moraines, stands -------
   vec3 sat = vec3(0.0);
   float satW = 0.0, sl = 0.5, satRock = 0.0;
@@ -323,7 +331,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
 #endif
 
   // River gravel bars (braided glacial rivers are wide and grey; in a canyon the river runs over rock)
-  c = mix(c, srgb(vec3(0.30, 0.27, 0.2)), smoothstep(0.15, 0.4, cov.a) * (1.0 - riv) * 0.6 * valley);
+  c = mix(c, srgb(vec3(0.30, 0.27, 0.2)), smoothstep(0.15, 0.4, cov.a) * (1.0 - riv) * 0.2 * valley);
   c = mix(c, gravel, riv * 0.85);
 
   // --- snow & ice -------------------------------------------------------------
@@ -421,6 +429,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   // the ledges catch light and shade even where the mesh is too coarse to have them
   float shelf = max(aRock, bare) * (1.0 - max(snow, glacier));
   c *= mix(1.0, 0.72 + 0.5 * st.y, shelf * 0.7);
+  gRock = max(aRock, bare);
   gP = P + vec3(gl.x, 0.0, gl.y) * mix(1.0, 0.45, max(snow, glacier)) * (1.0 - aVeg * 0.6);
   return c;
 }
@@ -450,6 +459,7 @@ export class Terrain {
       uTreeFar: this.treeFar,
       uTrail: { value: null },
       uMosaic: { value: mosaicTexture() },
+      uPatch: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(1e9, 1e9, 1e9, 1e9)) },
     };
     if (detail) {
       shared.uDetC = { value: detail.color };
@@ -465,17 +475,17 @@ export class Terrain {
       shared.uSatMix = { value: 1.0 };
     }
     this.shared = shared;
-    for (let i = 0; i < levels; i++) {
-      const hole = { value: new THREE.Vector4(1, 1, -1, -1) };
+    this._material = (hole, patch) => {
       const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
       mat.defines = {};
       if (detail) mat.defines.USE_DETAIL = '';
       if (satellite) mat.defines.USE_SAT = '';
       if (hf.detailTex) mat.defines.USE_RELIEF = '';
+      if (patch) mat.defines.USE_PATCH = '';
       stylize(mat, atmo, {
-        key: `terrain${detail ? '-detail' : ''}${satellite ? '-sat' : ''}${hf.detailTex ? '-relief' : ''}`,
+        key: `terrain${patch ? '-patch' : ''}${detail ? '-detail' : ''}${satellite ? '-sat' : ''}${hf.detailTex ? '-relief' : ''}`,
         uniforms: { ...shared, uHole: hole },
-        vertexPars: `${HEIGHT_GLSL}
+        vertexPars: `${patch ? 'attribute float aWet; varying float vWet; varying vec3 vPN;' : ''}${HEIGHT_GLSL}
           uniform vec3 uFocus; uniform float uHalfN; uniform float uMorphR;
           #ifdef USE_RELIEF
           uniform sampler2D uRelief; uniform float uReliefCell;
@@ -486,7 +496,8 @@ export class Terrain {
             return (textureLod(uRelief, uv, max(0.0, log2(spacing / uReliefCell))).r * 255.0 - 128.0) * 0.1;
           }
           #endif`,
-        vertexBegin: /* glsl */ `
+        vertexEnd: patch ? 'vPN = normalize(mat3(modelMatrix) * normal); vWet = aWet;' : '',
+        vertexBegin: patch ? '' : /* glsl */ `
           float sp = modelMatrix[0][0];
           vec2 ctr = vec2(modelMatrix[3][0], modelMatrix[3][2]);
           vec2 grid = position.xz;
@@ -501,7 +512,7 @@ export class Terrain {
           #endif
           transformed = vec3(grid.x, hgt + position.y * sp * 1.5, grid.y);
         `,
-        fragmentPars: TERRAIN_FRAG,
+        fragmentPars: (patch ? 'varying float vWet; varying vec3 vPN;\n' : '') + TERRAIN_FRAG,
         normalFragment: /* glsl */ `
           vec2 tuv = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
           vec3 tn = texture2D(uNormalTex, tuv).xyz * 2.0 - 1.0;
@@ -520,10 +531,29 @@ export class Terrain {
             tn = normalize(vec3(tn.x - hx * tn.y, tn.y, tn.z - hz * tn.y));
           }
           #endif
+          #ifdef USE_PATCH
+          {
+            // the wall's broken faces catch the light one by one
+            vec3 fN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+            if (dot(fN, vPN) < 0.0) fN = -fN;
+            tn = normalize(mix(normalize(vPN), fN, 0.6 * gRock));
+          }
+          #endif
           tn = normalize(tn + gP);
           normal = normalize((viewMatrix * vec4(tn, 0.0)).xyz);
         `,
         lightsEnd: /* glsl */ `
+          #ifdef USE_PATCH
+          if (vWet > 0.01) {
+            // wet stone: nearly black, with the sky and the sun sliding over it
+            vec3 Vw = normalize(cameraPosition - vWorldPos), Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz + vPN * 1.5);
+            vec3 R = reflect(-Vw, Nw);
+            float fr = 0.04 + 0.96 * pow(1.0 - max(dot(Nw, Vw), 0.0), 5.0);
+            vec3 sky = skyColor(normalize(vec3(R.x, abs(R.y) + 0.05, R.z))) * smoothstep(-0.15, 0.5, R.y);
+            sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.55, 0.15))), 0.65);
+            reflectedLight.indirectDiffuse += (sky * fr * 0.8 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.1) * vWet;
+          }
+          #endif
           if (gSnowSpec > 0.01) {
             // snow and ice: a soft sheen toward the sun and, close up, glints off single crystals
             vec3 Vw = normalize(cameraPosition - vWorldPos);
@@ -535,6 +565,9 @@ export class Terrain {
             reflectedLight.directDiffuse *= 1.0 + gSnowSpec * (sheen + glint) * 3.2;
           }`,
         colorFragment: /* glsl */ `
+          #ifndef USE_PATCH
+          for (int i = 0; i < 4; i++) if (all(greaterThan(vWorldPos.xz, uPatch[i].xy)) && all(lessThan(vWorldPos.xz, uPatch[i].zw))) discard;
+          #endif
           if (uHole.x < uHole.z && all(greaterThan(vWorldPos.xz, uHole.xy)) && all(lessThan(vWorldPos.xz, uHole.zw))) discard;
           {
             vec2 tuv2 = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
@@ -552,10 +585,22 @@ export class Terrain {
               tn2 = normalize(vec3(tn2.x - hx * tn2.y, tn2.y, tn2.z - hz * tn2.y));
             }
             #endif
+            #ifdef USE_PATCH
+              vec3 gfN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+              tn2 = normalize(normalize(vPN) + (dot(gfN, vPN) < 0.0 ? -gfN : gfN) * 0.8);
+            #endif
             diffuseColor.rgb = terrainAlbedo(vWorldPos, tn2, length(vWorldPos - cameraPosition));
+            #ifdef USE_PATCH
+              diffuseColor.rgb *= mix(vec3(1.0), vec3(0.3, 0.31, 0.32), vWet * (0.35 + 0.65 * gRock));
+            #endif
           }
         `,
       });
+      return mat;
+    };
+    for (let i = 0; i < levels; i++) {
+      const hole = { value: new THREE.Vector4(1, 1, -1, -1) };
+      const mat = this._material(hole, false);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
@@ -565,6 +610,19 @@ export class Terrain {
       this.meshes.push(mesh);
       this.group.add(mesh);
     }
+  }
+
+  /** The same ground material for a free-standing mesh (attributes: normal, aWet). */
+  patchMaterial() {
+    return (this._patchMat ||= this._material({ value: new THREE.Vector4(1, 1, -1, -1) }, true));
+  }
+
+  /** Cut these rectangles out of the clipmap: finer meshes stand there instead. */
+  setPatches(list) {
+    this.shared.uPatch.value.forEach((v, i) => {
+      const p = list[i];
+      if (p) v.set(p.x0 + 0.25, p.z0 + 0.25, p.x1 - 0.25, p.z1 - 0.25); else v.set(1e9, 1e9, 1e9, 1e9);
+    });
   }
 
   update(focus) {

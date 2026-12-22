@@ -14,13 +14,14 @@ import { lambert } from './materials.js';
  * two levels of detail as plain (dequantised, world-unit) geometries.
  */
 
-const PACKS = ['rocks', 'forest'];
+const PACKS = ['rocks', 'forest', 'cliffs'];
 
 // how each scan is shaded: rocks lean toward the grey andesite of the park and
 // take snow on top in winter; plants sway a little in the wind
 const KIND = {
   rock_moss_set_01: 'rock', rock_moss_set_02: 'rock', boulder_01: 'rock', rock_face_01: 'rock',
   rock_face_02: 'rock', namaqualand_boulder_03: 'rock',
+  mountainside: 'cliff', namaqualand_cliff_02: 'cliff',
   fern_02: 'plant', shrub_04: 'plant',
   tree_stump_01: 'wood', dead_tree_trunk: 'wood', dead_tree_trunk_02: 'wood', dry_branches_medium_01: 'wood',
 };
@@ -115,9 +116,53 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
     const params = {
       map: tex(`${assets}/models/tex/${asset}_c.webp`, true),
       normalMap: tex(`${assets}/models/tex/${asset}_n.webp`, false),
+      // glTF UVs run down the image, so without tangents the map's green flips (as GLTFLoader does)
+      normalScale: new THREE.Vector2(1, -1),
     };
     let opts;
-    if (kind === 'rock') {
+    if (kind === 'cliff') {
+      // gorge walls: jointed andesite, moss in the damp, black and shining under the falls.
+      // aFall = lip x, z and flow direction; aFallW = headwall width, lip height, drop
+      opts = {
+        key: `prop-cliff-${asset}`,
+        colorVertex: 'vTone = instanceColor.r; vColor.rgb = vec3(1.0);',
+        vertexPars: `attribute vec4 aFall; attribute vec3 aFallW; varying float vTone; varying vec3 vWetP; varying float vRun;`,
+        vertexEnd: `{ vRun = aFallW.z * 0.2; vec2 r = vWorldPos.xz - aFall.xy; vWetP = vec3(dot(r, vec2(-aFall.w, aFall.z)) / aFallW.x, dot(r, aFall.zw), (aFallW.y - vWorldPos.y) / aFallW.z); }`,
+        fragmentPars: `uniform float uSeason; uniform vec3 uLightColor; varying float vTone; varying vec3 vWetP; varying float vRun; float gWet = 0.0;`,
+        colorFragment: /* glsl */ `
+          float mossUp = 0.0;
+          {
+            float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+            float big = vnoise(vWorldPos.xz * 0.13 + vWorldPos.y * 0.21), sm = vnoise(vWorldPos.xz * 0.9 - vWorldPos.y * 0.7);
+            vec3 tone = mix(vec3(0.165, 0.15, 0.134), vec3(0.25, 0.205, 0.155), smoothstep(0.35, 0.75, big));
+            diffuseColor.rgb = tone * vTone * pow(l / 0.075, 0.82);
+            float u = abs(vWetP.x) + (sm - 0.5) * 0.16 + (big - 0.5) * 0.16;
+            gWet = (1.0 - smoothstep(0.27, 0.42, u)) * smoothstep(-1.5, 0.5, vWetP.y) * (1.0 - smoothstep(6.0, 10.0, vWetP.y - vRun));
+            // the damp fringe beside the water is where the moss is
+            float fringe = 1.0 - smoothstep(0.05, 0.45, abs(u - 0.42));
+            mossUp = smoothstep(0.6, 0.82, sm * 0.55 + big * 0.35 + fringe * 0.28) * (1.0 - gWet * 0.85);
+          }`,
+        normalFragment: /* glsl */ `
+          {
+            vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+            float up = smoothstep(0.3, 0.75, wn.y + (vnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3) - 0.5) * 0.5);
+            vec3 moss = mix(vec3(0.125, 0.105, 0.024), vec3(0.062, 0.072, 0.02), vnoise(vWorldPos.xz * 1.7)) * (0.7 + 0.6 * vnoise(vWorldPos.xz * 11.0 + vWorldPos.y * 9.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, moss, up * mossUp);
+            gWet *= 1.0 - up * mossUp;
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.2, 0.2, 0.205), gWet);
+            if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), smoothstep(0.3, 0.65, wn.y));
+          }`,
+        lightsEnd: /* glsl */ `
+          if (gWet > 0.01) {
+            vec3 Vw = normalize(cameraPosition - vWorldPos);
+            vec3 Nw = normalize((vec4(mix(normal, normalize(vNormal), smoothstep(4.0, 40.0, length(cameraPosition - vWorldPos)) * 0.8), 0.0) * viewMatrix).xyz), R = reflect(-Vw, Nw);
+            float fr = 0.035 + 0.965 * pow(1.0 - max(dot(Nw, Vw), 0.0), 5.0);
+            vec3 sky = skyColor(normalize(vec3(R.x, abs(R.y) + 0.05, R.z))) * smoothstep(-0.1, 0.7, R.y);
+            sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.55, 0.15))), 0.65);
+            reflectedLight.indirectDiffuse += (sky * fr * 0.7 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 24.0) * 0.06) * gWet;
+          }`,
+      };
+    } else if (kind === 'rock') {
       opts = {
         key: 'prop-rock',
         fragmentPars: 'uniform float uSeason;',
@@ -147,6 +192,8 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
     mats.set(asset, m);
     return m;
   };
+  // the gorges appear while walking: have their rock ready
+  for (const a of Object.keys(KIND)) if (KIND[a] === 'cliff') material(a);
   const cards = await loadCards(assets, { anisotropy });
   return { parts: [...parts.values()], byAsset, material, cards };
 }

@@ -66,6 +66,8 @@ export class Heightfield {
     this.cell = meta.cell;
     this.size = meta.size;
     this.half = meta.size / 2;
+    // finely shaped areas that override the survey: { x0, z0, x1, z1, height(x, z, base) } (cascades.js)
+    this.patches = [];
   }
 
   async load(base, progress = () => {}, { detail = true } = {}) {
@@ -183,7 +185,8 @@ export class Heightfield {
   _healMeadow() {
     const R = this.res, c = this.cover, r = 7, W = 2 * r + 1;
     const veg = new Float32Array(R * R), tmp = new Float32Array(R * R);
-    for (let i = 0; i < R * R; i++) veg[i] = Math.min(255, c[i * 4] + c[i * 4 + 1]);
+    // (a lake counts as whatever vegetation surrounds it, so its shores grow in)
+    for (let i = 0; i < R * R; i++) veg[i] = this.flags[i] & FLAG_LAKE ? 150 : Math.min(255, c[i * 4] + c[i * 4 + 1]);
     for (let z = 0; z < R; z++) {
       let a = 0;
       for (let x = -r; x <= r; x++) a += veg[z * R + clamp(x, 0, R - 1)];
@@ -195,7 +198,7 @@ export class Heightfield {
       for (let z = 0; z < R; z++) {
         const i = z * R + x, h = this.heights[i], around = a / W;
         a += tmp[Math.min(z + r + 1, R - 1) * R + x] - tmp[Math.max(z - r, 0) * R + x];
-        if (h < 1150 || h > 1950 || around < 95 || this.flags[i] & (FLAG_LAKE | FLAG_RIVER)) continue;
+        if (h < 1150 || h > 1950 || around < 95 || this.flags[i] & FLAG_RIVER) continue;
         const flat = smoothstep(0.86, 0.95, this.normals[i * 4 + 1] / 255);
         const want = 215 * smoothstep(95, 150, around) * flat * (1 - this.riparian[i] / 255) - c[i * 4];
         if (want > c[i * 4 + 1]) c[i * 4 + 1] = want;
@@ -272,6 +275,16 @@ export class Heightfield {
 
   /** Bicubic (Catmull-Rom) height plus fine relief; identical to the terrain shader. */
   heightAt(x, z) {
+    const h = this.baseHeightAt(x, z), L = this.patches;
+    for (let i = 0; i < L.length; i++) {
+      const p = L[i];
+      if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return p.height(x, z, h);
+    }
+    return h;
+  }
+
+  /** The surveyed surface alone, without the waterfall gorges cut into it. */
+  baseHeightAt(x, z) {
     const gx = (x + this.half) / this.cell - 0.5;
     const gz = (z + this.half) / this.cell - 0.5;
     const ix = Math.floor(gx), iz = Math.floor(gz);
@@ -317,6 +330,12 @@ export class Heightfield {
   riparianAt(x, z) { return this._bilinear(this.riparian, 1, 0, x, z); }
 
   normalAt(x, z, out = new THREE.Vector3()) {
+    for (const p of this.patches) {
+      if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) {
+        const e = 0.8;
+        return out.set(this.heightAt(x - e, z) - this.heightAt(x + e, z), 2 * e, this.heightAt(x, z - e) - this.heightAt(x, z + e)).normalize();
+      }
+    }
     const nx = this._bilinear(this.normals, 4, 0, x, z) * 2 - 1;
     const ny = this._bilinear(this.normals, 4, 1, x, z);
     const nz = this._bilinear(this.normals, 4, 2, x, z) * 2 - 1;

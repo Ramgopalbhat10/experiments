@@ -218,8 +218,9 @@ export class Post {
         void main() {
           float ao = texture2D(tAO, vUv).r;
           // cool, slightly blue occlusion like Firewatch's painted contact shadows
-          vec3 tint = mix(vec3(0.62, 0.66, 0.78), vec3(1.0), ao);
-          gl_FragColor = vec4(mix(vec3(1.0), tint * ao, uStrength), 1.0);
+          // occlusion dims the sky's share of the light, never all of it: crevices stay readable
+          vec3 tint = mix(vec3(0.34, 0.34, 0.36), vec3(1.0), ao);
+          gl_FragColor = vec4(mix(vec3(1.0), tint, uStrength), 1.0);
         }`,
       depthTest: false, depthWrite: false, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,

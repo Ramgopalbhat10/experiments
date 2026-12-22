@@ -9,6 +9,7 @@ multiplied in so crevices stay dark under our simple lighting) and
 """
 import glob
 import os
+import sys
 
 import numpy as np
 from PIL import Image
@@ -21,6 +22,7 @@ OUT = os.path.join(HERE, '..', '..', 'assets', 'models', 'tex')
 SETS = {
     'rock_moss_set_01': 1024, 'rock_moss_set_02': 1024, 'boulder_01': 1024,
     'rock_face_01': 1024, 'rock_face_02': 1024, 'namaqualand_boulder_03': 1024,
+    'mountainside': 2048, 'namaqualand_cliff_02': 2048,
     'fern_02': 1024, 'tree_stump_01': 1024, 'dead_tree_trunk': 1024,
     'dead_tree_trunk_02': 1024, 'dry_branches_medium_01': 512, 'shrub_04': 512,
     # buildings
@@ -37,6 +39,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     total = 0
     for asset_id, size in SETS.items():
+        if len(sys.argv) > 1 and asset_id not in sys.argv[1:]:
+            continue
         diff = Image.open(find(asset_id, 'diff')).convert('RGB').resize((size, size), Image.LANCZOS)
         arm = find(asset_id, 'arm')
         if arm:

@@ -21,6 +21,8 @@ ASSETS = {
     # rocks
     'rock_moss_set_01': '1k', 'rock_moss_set_02': '1k', 'boulder_01': '1k',
     'rock_face_01': '1k', 'rock_face_02': '1k', 'namaqualand_boulder_03': '1k',
+    # cliff panels for the waterfall gorges
+    'mountainside': '2k', 'namaqualand_cliff_02': '2k',
     # forest floor
     'fern_02': '1k', 'tree_stump_01': '1k', 'dead_tree_trunk': '1k',
     'dead_tree_trunk_02': '1k', 'dry_branches_medium_01': '1k',
@@ -60,7 +62,10 @@ def files(asset_id):
 
 
 def main():
+    only = set(sys.argv[1:])   # optional: just these ids
     for asset_id, res in ASSETS.items():
+        if only and asset_id not in only:
+            continue
         f = files(asset_id)
         if res == 'textures':
             # just the 2k bark maps of the big fir; its 480 MB mesh isn't needed

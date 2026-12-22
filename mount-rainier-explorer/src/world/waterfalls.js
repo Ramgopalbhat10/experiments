@@ -60,7 +60,7 @@ const MIST_VS = /* glsl */ `
   #include <logdepthbuf_pars_vertex>
   attribute float aSeed;
   uniform float uTime, uScale, uPx;
-  varying float vA;
+  varying float vA, vS;
   varying vec3 vWorldPos;
   void main() {
     float t = fract(uTime * (0.12 + 0.08 * fract(aSeed * 7.3)) + aSeed);
@@ -72,8 +72,9 @@ const MIST_VS = /* glsl */ `
     vWorldPos = wp.xyz;
     vec4 mv = viewMatrix * wp;
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = uPx * (5.0 + 12.0 * t) * uScale / -mv.z;
-    vA = sin(t * 3.14159) * 0.06;
+    gl_PointSize = uPx * (7.0 + 16.0 * t) * uScale / -mv.z;
+    vA = sin(t * 3.14159) * 0.05;
+    vS = aSeed;
     #include <logdepthbuf_vertex>
   }`;
 
@@ -83,12 +84,14 @@ const MIST_FS = /* glsl */ `
   ${NOISE_GLSL}
   ${ATMO_PARS}
   uniform vec3 uLightColor, uAmbient;
-  varying float vA;
+  varying float vA, vS;
   varying vec3 vWorldPos;
   void main() {
     #include <logdepthbuf_fragment>
     vec2 c = gl_PointCoord - 0.5;
-    float d = 1.0 - smoothstep(0.1, 0.5, length(c));
+    float d = 1.0 - smoothstep(0.0, 0.5, length(c));
+    // torn, drifting spray rather than round puffs
+    d *= d * smoothstep(0.25, 0.75, fbm3(c * 5.0 + vS * 40.0 + vec2(0.0, uTime * 0.25)) + d * 0.25);
     vec3 col = (uAmbient + uLightColor * 0.5) * 0.95;
     gl_FragColor = vec4(applyFog(col, vWorldPos), d * vA);
   }`;

@@ -177,8 +177,10 @@ async function boot() {
   setProgress(0.78, 'Filling alpine lakes…');
   await frame();
   const lakes = new Lakes(features, hf, atmo, renderer);
+  meadow.lakes = lakes;
   scene.add(lakes.mesh);
-  const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo));
+  const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, props));
+  falls.cascades.terrain = terrain;
   scene.add(falls.group);
   const structures = new Structures(features, hf, atmo, geo, { assets: props ? ASSETS : null });
   scene.add(structures.group);
@@ -265,6 +267,8 @@ async function boot() {
         const f = w.fall, b = f.bottom;
         fx = (f.x + b[0]) / 2; fz = (f.z + b[2]) / 2;
         const fy = (f.y + b[1]) / 2;
+        const v = falls.cascades.viewpoint(f, summit, paths);
+        if (v) return v;
         if (p.vx !== undefined) return [...dry(p.vx, p.vz), fx, fz];
         // pick a nearby, walkable spot with a clear view of the falls
         const off = p.standoff || 35;
@@ -351,6 +355,7 @@ async function boot() {
     terrain.update(camera.position);
     vegetation.update(controller.pos);
     meadow.update(controller.pos);
+    falls.update(camera, 0);
     for (let i = 0; i < 6; i++) paths.update(controller.pos, QUALITY[quality].paths);
     if (!instant) { await frame(); fade.classList.remove('on'); }
     hud.title(p.name, `${p.regionLabel} · ${p.ft.toLocaleString()} ft`);
@@ -386,6 +391,7 @@ async function boot() {
       terrain.treeFar.value = vegetation.farRadius;
       terrain.shared.uTrail.value = paths.trailTex;
       scene.add(terrain.group);
+      falls.cascades.rebind(terrain);
     }
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
   };

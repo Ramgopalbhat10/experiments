@@ -17,7 +17,7 @@ import { NodeIO, Document } from '@gltf-transform/core';
 import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { quantize, meshopt as meshoptCompress } from '@gltf-transform/functions';
 import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
-import { mat4, vec3 } from 'gl-matrix';
+import { mat4, quat, vec3 } from 'gl-matrix';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,11 @@ const PACKS = {
     { id: 'rock_face_01', lod: [4200, 700, 160] },
     { id: 'rock_face_02', lod: [4200, 700, 160] },
     { id: 'namaqualand_boulder_03', lod: [3000, 420, 120] },
+  ],
+  // cliff panels: one-sided slabs, turned to face +z with the origin on the rock face
+  cliffs: [
+    { id: 'mountainside', lod: [12000, 3000, 700], panel: true },
+    { id: 'namaqualand_cliff_02', lod: [9000, 2400, 600], panel: true, crop: (x) => x < 2.6 },
   ],
   forest: [
     { id: 'fern_02', lod: [1, 0.35] },
@@ -145,21 +150,63 @@ function recentre(g) {
   return [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
 }
 
+/** Turn a one-sided scan to face +z squarely, origin at the middle of its mean surface. */
+function facePanel(g, crop) {
+  if (crop) {
+    const I = [];
+    for (let i = 0; i < g.I.length; i += 3) {
+      const x = (g.P[g.I[i] * 3] + g.P[g.I[i + 1] * 3] + g.P[g.I[i + 2] * 3]) / 3;
+      if (crop(x)) I.push(g.I[i], g.I[i + 1], g.I[i + 2]);
+    }
+    g.I = Uint32Array.from(I);
+    const [remap, unique] = MeshoptSimplifier.compactMesh(g.I);
+    const pick = (A, k) => { const o = new Float32Array(unique * k); for (let v = 0; v < remap.length; v++) if (remap[v] !== 0xffffffff) for (let c = 0; c < k; c++) o[remap[v] * k + c] = A[v * k + c]; return o; };
+    g.P = pick(g.P, 3); g.N = pick(g.N, 3); g.U = pick(g.U, 2);
+  }
+  // area-weighted mean normal and centre
+  const n = [0, 0, 0], c = [0, 0, 0];
+  let w = 0;
+  for (let i = 0; i < g.I.length; i += 3) {
+    const [a, b, d] = [0, 1, 2].map((k) => g.P.subarray(g.I[i + k] * 3, g.I[i + k] * 3 + 3));
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    const x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], A = Math.hypot(...x);
+    w += A;
+    for (let k = 0; k < 3; k++) { n[k] += x[k]; c[k] += A * (a[k] + b[k] + d[k]) / 3; }
+  }
+  const l = Math.hypot(...n), q = quat.rotationTo(quat.create(), n.map((v) => v / l), [0, 0, 1]);
+  for (let i = 0; i < g.P.length; i += 3) {
+    g.P.set(vec3.transformQuat([], [0, 1, 2].map((k) => g.P[i + k] - c[k] / w), q), i);
+    g.N.set(vec3.transformQuat([], g.N.subarray(i, i + 3), q), i);
+  }
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < g.P.length; i += 3) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], g.P[i + k]); max[k] = Math.max(max[k], g.P[i + k]); }
+  for (let i = 0; i < g.P.length; i += 3) for (let k = 0; k < 2; k++) g.P[i + k] -= (min[k] + max[k]) / 2;
+  // fold the rim back so a slab set into a wall never shows its cut edge
+  const hx = (max[0] - min[0]) / 2, hy = (max[1] - min[1]) / 2;
+  for (let i = 0; i < g.P.length; i += 3) {
+    const x = Math.abs(g.P[i]) / hx, y = Math.abs(g.P[i + 1]) / hy, r = (x ** 4 + y ** 4) ** 0.25, t = Math.min(1, Math.max(0, (r - 0.8) / 0.2));
+    g.P[i + 2] -= t * t * (3 - 2 * t) * 2.6;
+  }
+  return [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+}
+
 async function main() {
+  const only = process.argv.slice(2);   // optional: just these packs
   await MeshoptSimplifier.ready;
   await MeshoptEncoder.ready;
   const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
   fs.mkdirSync(OUT, { recursive: true });
   for (const [pack, list] of Object.entries(PACKS)) {
+    if (only.length && !only.includes(pack)) continue;
     const doc = new Document();
     const buf = doc.createBuffer();
     const scene = doc.createScene(pack);
     let tris = 0;
-    for (const { id, lod } of list) {
+    for (const { id, lod, panel, crop } of list) {
       const parts = await readParts(new NodeIO(), sourceParts(id));
       for (const part of parts) {
         const g0 = mergePrims(part.prims);
-        const size = recentre(g0);
+        const size = panel ? facePanel(g0, crop) : recentre(g0);
         const pname = part.name.replace(new RegExp(`^${id}_?`), '') || 'main';
         lod.forEach((target, li) => {
           const g = simplify(g0, target);

@@ -183,7 +183,9 @@ export class MeadowCarpet {
   /** How much of the ground plants cover here (0..1); fills n with the slope normal. */
   _cover(x, z, n, y) {
     const hf = this.hf;
-    if (hf.flagsAt(x, z) & FLAG_LAKE || hf.waterAt(x, z) > 0.2) return 0;
+    // lakes have exact outlines, so sedge can crowd right up to the waterline; rivers are a coarse mask
+    if (this.lakes ? this.lakes.levelAt(x, z) !== null : hf.flagsAt(x, z) & FLAG_LAKE) return 0;
+    if (hf.waterAt(x, z) > (this.lakes?.nearestLake(x, z, 40) ? 0.45 : 0.2)) return 0;
     hf.normalAt(x, z, n);
     if (n.y < 0.58) return 0;
     const alpine = smoothstep(1900, 2250, y);
@@ -208,14 +210,16 @@ export class MeadowCarpet {
         const r1 = rnd(), r2 = rnd(), r3 = rnd();
         if (!hf.inside(x, z, 60)) continue;
         const y = hf.heightAt(x, z);
+        const lake = this.lakes?.nearestLake(x, z, 40), wet = lake ? 1 - smoothstep(0.25, 1.3, y - lake.level) : 0;
         const p = this._cover(x, z, n, y);
         if (r1 > p * 1.15) continue;
         mosaicAt(x, z, y, summer, mo);
         // shrubs hold to the snow-free band; below and above it their place is grass
         const band = smoothstep(1150, 1350, y) * (1 - smoothstep(1980, 2100, y));
-        const type = r2 < mo.huck * band ? SHRUB : r2 < (mo.huck + mo.heath) * band ? HEATH : GRASS;
-        const trail = this.paths.trailDist(x, z, 3), room = type === SHRUB ? 0.75 : type === HEATH ? 0.45 : 0.2;
-        if (trail < 0.55 + room + r3 * 0.35 || this.paths.clearance(x, z) < room) continue;
+        const dry = band * (1 - wet);
+        const type = r2 < mo.huck * dry ? SHRUB : r2 < (mo.huck + mo.heath) * dry ? HEATH : GRASS;
+        const trail = this.paths.trailDist(x, z, 3), room = type === SHRUB ? 0.6 : type === HEATH ? 0.4 : 0.06;
+        if (Math.min(trail, this.paths.clearance(x, z)) < room + r3 * r3 * 0.4) continue;
         // bushes are a metre across: they need fewer spots than the grass does
         const share = type === SHRUB ? 0.5 : type === HEATH ? 0.6 : 1;
         if (near && r1 > p * 1.15 * share) continue;
@@ -223,7 +227,12 @@ export class MeadowCarpet {
         const v = 0.86 + r3 * 0.28;
         let s = 0.72 + 0.56 * rnd();
         if (type === SHRUB) s *= 0.75 + 0.4 * fbm(x * 0.09, z * 0.09, 2) * 1.2;       // thickets rise and fall
-        else if (type === GRASS) s *= 0.7 + 0.6 * smoothstep(0.55, 2.2, trail);        // trodden short beside the trail
+        else if (type === GRASS) s *= 0.7 + 0.6 * smoothstep(0.0, 1.3, trail);        // trodden short beside the trail
+        if (wet > 0) {
+          // sedges and rushes stand taller and stay greener with their feet in the water
+          s *= 1 + wet * 0.45;
+          for (let i = 0; i < 3; i++) col[i] += ([0.13, 0.14, 0.038][i] - col[i]) * wet * 0.7;
+        }
         out.push(type, x, y - 0.03, z, s, r3 * 40, col[0] * v, col[1] * v, col[2] * v, -n.x / n.y, -n.z / n.y);
       }
     }
