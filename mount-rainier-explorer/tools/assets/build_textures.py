@@ -23,8 +23,8 @@ SETS = {
     'rock_moss_set_01': 1024, 'rock_moss_set_02': 1024, 'boulder_01': 1024,
     'rock_face_01': 1024, 'rock_face_02': 1024, 'namaqualand_boulder_03': 1024,
     'mountainside': 2048, 'namaqualand_cliff_02': 2048,
-    'fern_02': 1024, 'tree_stump_01': 1024, 'dead_tree_trunk': 1024,
-    'dead_tree_trunk_02': 1024, 'dry_branches_medium_01': 512, 'shrub_04': 512,
+    'tree_stump_01': 1024, 'dead_tree_trunk': 1024,
+    'dead_tree_trunk_02': 1024, 'dry_branches_medium_01': 512,
     # buildings
     'weathered_plank_siding': 1024, 'rustic_stone_wall_02': 1024, 'grey_roof_01': 1024,
 }

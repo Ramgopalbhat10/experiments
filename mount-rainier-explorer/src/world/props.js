@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { lambert } from './materials.js';
+import { MOSS_GLSL, loadForest } from './oldgrowth.js';
 
 /*
  * Photo-scanned props (Poly Haven, CC0): rocks, ferns, stumps, logs, fallen
@@ -22,7 +23,6 @@ const KIND = {
   rock_moss_set_01: 'rock', rock_moss_set_02: 'rock', boulder_01: 'rock', rock_face_01: 'rock',
   rock_face_02: 'rock', namaqualand_boulder_03: 'rock',
   mountainside: 'cliff', namaqualand_cliff_02: 'cliff',
-  fern_02: 'plant', shrub_04: 'plant',
   tree_stump_01: 'wood', dead_tree_trunk: 'wood', dead_tree_trunk_02: 'wood', dry_branches_medium_01: 'wood',
 };
 
@@ -48,13 +48,17 @@ function plainGeometry(mesh) {
   return g;
 }
 
-const SWAY = /* glsl */ `
-  #ifdef USE_INSTANCING
-    float ph = instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
-    float sw = (sin(uTime * 1.7 + ph) * 0.6 + sin(uTime * 3.1 + ph * 1.9) * 0.25) * 0.05 * max(position.y, 0.0);
-    transformed.x += sw; transformed.z += sw * 0.6;
-    transformed += plantPush(transformed, 0.4);
-  #endif`;
+// in damp forest moss lies on everything that lies still
+const MOSSY = (at) => /* glsl */ `{
+  vec3 mn_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  float mk_ = dampAt(vWorldPos);
+  if (mk_ > 0.01) {
+    float mv_ = vnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3) * 0.6 + vnoise(vWorldPos.xz * 7.0 - vWorldPos.y * 5.0) * 0.4;
+    float mo_ = smoothstep(${at.toFixed(2)}, ${(at + 0.3).toFixed(2)}, mn_.y * 0.62 + mv_ * 0.6 - 0.12) * mk_;
+    diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.72, mk_), mossCol(vWorldPos, mn_), mo_ * 0.95);
+    normal = normalize(mix(normal, normalize(vNormal), mo_ * 0.5));
+  }
+}`;
 
 /**
  * The packs are glTF JSON with the buffer embedded as base64. Decode it here
@@ -168,7 +172,7 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
     } else if (kind === 'rock') {
       opts = {
         key: 'prop-rock',
-        fragmentPars: 'uniform float uSeason;',
+        fragmentPars: `uniform float uSeason; ${MOSS_GLSL}`,
         colorFragment: /* glsl */ `
           {
             // scans from elsewhere, toned toward Rainier's grey andesite
@@ -176,6 +180,7 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
             diffuseColor.rgb = mix(vec3(l) * vec3(1.02, 1.0, 0.97), diffuseColor.rgb, 0.45);
           }`,
         normalFragment: /* glsl */ `
+          ${MOSSY(0.42)}
           if (uSeason > 1.5 && vWorldPos.y > 480.0) {
             // winter: snow settles on the upward faces
             vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
@@ -183,11 +188,8 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), snow);
           }`,
       };
-    } else if (kind === 'plant') {
-      params.side = THREE.DoubleSide;
-      opts = { key: 'prop-plant', vertexBegin: SWAY };
     } else {
-      opts = { key: 'prop-wood' };
+      opts = { key: 'prop-wood', fragmentPars: MOSS_GLSL, normalFragment: MOSSY(0.3) };
     }
     const m = lambert(atmo, params, opts);
     mats.set(asset, m);
@@ -195,8 +197,9 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
   };
   // the gorges appear while walking: have their rock ready
   for (const a of Object.keys(KIND)) if (KIND[a] === 'cliff') material(a);
-  const cards = await loadCards(assets, { anisotropy });
-  return { parts: [...parts.values()], byAsset, material, cards };
+  const [cards, forest] = await Promise.all([loadCards(assets, { anisotropy }), loadForest(assets)]);
+  atmo.uniforms.uMossC = { value: forest.moss };
+  return { forest, parts: [...parts.values()], byAsset, material, cards };
 }
 
 /**

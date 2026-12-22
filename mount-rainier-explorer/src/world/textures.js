@@ -5,7 +5,7 @@ import * as THREE from 'three';
  * each ground type, packed into two texture arrays so the terrain shader
  * needs just two samplers. Layer order matches TERRAIN_LAYERS below.
  */
-export const TERRAIN_LAYERS = ['meadow', 'forest', 'cliff', 'talus', 'trail', 'snow', 'river'];
+export const TERRAIN_LAYERS = ['meadow', 'forest', 'cliff', 'talus', 'trail', 'snow', 'river', 'moss'];
 
 async function decode(url, size) {
   const blob = await (await fetch(url)).blob();

@@ -10,6 +10,7 @@ import {
 } from './foliage.js';
 import { work } from '../core/work.js';
 import { plantGeometry, plantMaterial, TWIG } from './meadow.js';
+import { barkMaterial, trunkGeometry, withTrunk, woodsAt } from './oldgrowth.js';
 import { leafyTree, boughConifer, bakeViews, FarTrees, SNOW_LOAD } from './conifers.js';
 
 const CELL = 100;
@@ -23,7 +24,7 @@ const PAL = {
   subalpine: [C('#2f5a3e'), C('#386443'), C('#2a5239'), C('#41693f')],
   decid: {
     summer: [C('#5f8040'), C('#6c8a48')],
-    autumn: [C('#8a8430'), C('#b0852c'), C('#a8601f'), C('#b07428'), C('#74803a'), C('#98411c')],
+    autumn: [C('#7d8038'), C('#8f8238'), C('#9a7a36'), C('#6f7c3c'), C('#66763c'), C('#94603a')],
     winter: [C('#7a7066')],
   },
   shrubMeadow: {
@@ -61,7 +62,7 @@ const STRIDE = 8; // type, x, y, z, scale, rot, role, rand
 // rock roles: which family of scanned rocks suits the spot
 const R_GREY = 0, R_MOSS = 1, R_BIG = 2, R_FACE = 3;
 // forest-floor props near the camera (scanned ferns, branches, stumps, pebbles, small plants)
-const F_FERN = 0, F_BRANCH = 1, F_STUMP = 2, F_PEBBLE = 3, F_PLANT = 4;
+const F_BRANCH = 1, F_STUMP = 2, F_PEBBLE = 3;
 const FCELL = 16, FSTRIDE = 6; // type, x, y, z, scale, rot
 
 export class Vegetation {
@@ -108,7 +109,7 @@ export class Vegetation {
         float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 3.0);
         reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * mix(0.22, 1.0, min(sunSeen, 1.0)) * (vec3(0.19, 0.18, 0.06) * back + 0.024);
         // and the green light other crowns pass on: shade in a forest is never grey
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmbient * vec3(0.012, 0.026, 0.004);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmbient * vec3(0.03, 0.05, 0.012);
       }`;
     const keepAlpha = `
       {
@@ -252,6 +253,13 @@ export class Vegetation {
         vec2 ddx = dFdx(vMapUv * ${fir.size.toFixed(1)}), ddy = dFdy(vMapUv * ${fir.size.toFixed(1)});
         float lod = max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy))));
         diffuseColor.a *= 1.0 + lod * 0.22;
+        // a flat spray seen along its own plane is a line, not a bough; and none hang in the walker's face
+        float cd_ = distance(vWorldPos, cameraPosition);
+        if (cd_ < 40.0) {
+          vec3 gn_ = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+          float on_ = abs(dot(gn_, vWorldPos - cameraPosition)) / cd_;
+          diffuseColor.a *= mix(smoothstep(0.02, 0.24, on_), 1.0, smoothstep(22.0, 40.0, cd_)) * smoothstep(0.7, 2.2, cd_);
+        }
         ${NEEDLE}
       }`;
     const needles = lambert(atmo, {
@@ -271,27 +279,48 @@ export class Vegetation {
     const S = {
       spire: { whorls: 27, perWhorl: 6, crownBase: 0.015, radius: 0.165, profile: candle, droop: 0.42, upturn: 0.4, width: 1.25, seed: 71, leaderH: 0.12, ragged: 0.35, fill: 1 },
       spire2: { whorls: 23, perWhorl: 6, crownBase: 0.03, radius: 0.205, profile: cone, droop: 0.34, upturn: 0.42, width: 1.15, seed: 204, leaderH: 0.13, ragged: 0.5, gaps: 0.14, fill: 1 },
-      hemlock: { whorls: 24, perWhorl: 6, crownBase: 0.1, radius: 0.215, profile: cone, droop: 0.62, upturn: 0.12, width: 1.15, seed: 29, leaderH: 0.1, ragged: 0.45, gaps: 0.12, stubs: 4, trunkR: 0.012, split: true, fill: 1 },
+      hemlock: { whorls: 21, perWhorl: 6, crownBase: 0.27, radius: 0.215, profile: cone, droop: 0.62, upturn: 0.12, width: 1.15, seed: 29, leaderH: 0.1, ragged: 0.45, gaps: 0.12, stubs: 4, trunkR: 0.012, split: true, fill: 1 },
       sapling: { whorls: 13, perWhorl: 5, crownBase: 0.06, radius: 0.33, profile: cone, droop: 0.3, upturn: 0.05, width: 1.1, seed: 77, leaderH: 0.16, ragged: 0.5, gaps: 0.12, trunkR: 0.011 },
       douglas: { whorls: 27, perWhorl: 6, crownBase: 0.3, radius: 0.165, profile: old, droop: 0.42, upturn: 0.3, width: 1.2, seed: 11, leaderH: 0.075, ragged: 0.6, gaps: 0.2, stubs: 14, trunkR: 0.0135, split: true, fill: 1 },
       // a thousand years old: a column of bark to well above the canopy's floor, then a broken, flat-topped crown
       giant: { whorls: 21, perWhorl: 6, crownBase: 0.44, radius: 0.13, profile: (t) => Math.pow(1 - t, 0.5) * (0.55 + 0.45 * Math.min(1, t * 2.6)), droop: 0.5, upturn: 0.25, width: 1.25, seed: 313, leaderH: 0.05, ragged: 0.8, gaps: 0.26, stubs: 22, trunkR: 0.0205, split: true, fill: 1 },
+      // western redcedar: a tapering fluted column, drooping sprays, usually a dead top
+      cedar: { whorls: 24, perWhorl: 6, crownBase: 0.3, radius: 0.15, profile: (t) => Math.pow(Math.max(0, 1 - t), 0.72) * (0.5 + 0.5 * Math.min(1, t * 3)), droop: 0.75, upturn: 0.45, width: 1.2, seed: 87, leaderH: 0.06, ragged: 0.6, gaps: 0.2, stubs: 8, trunkR: 0.026, split: true, fill: 1, barkColor: [0.105, 0.066, 0.045] },
     };
     // the mid level keeps the crown's outline and layering with a third of the triangles
     const mid = (o) => boughConifer(fir, { ...o, whorls: Math.round(o.whorls * 0.62), perWhorl: 5, segs: 2, width: o.width * 1.45, sides: 0.55, stubs: 0, split: false });
     const G = {};
     for (const k of Object.keys(S)) { G[k] = boughConifer(fir, S[k]); G[k + 'Mid'] = mid(S[k]); }
+    // real boles for the lowland trees: flared, buttressed, furrowed
+    const trunks = {}, F = this.props.forest;
+    if (F) {
+      const fb = [0.115, 0.088, 0.07], cb = S.cedar.barkColor;
+      const T = {
+        giant: { r: S.giant.trunkR, tall: 56, lobes: 7, flare: 0.5, butt: 0.55, tile: 1.7, color: fb, seed: 3 },
+        douglas: { r: S.douglas.trunkR, tall: 40, lobes: 6, flare: 0.45, butt: 0.45, tile: 1.2, color: fb, seed: 8 },
+        hemlock: { r: S.hemlock.trunkR, tall: 30, lobes: 5, flare: 0.5, butt: 0.6, tile: 0.9, color: fb, seed: 21, seg: 20 },
+        cedar: { r: S.cedar.trunkR, tall: 52, lobes: 8, flare: 0.75, butt: 0.85, flute: 0.16, tile: 1.1, tall2: 2, color: cb, seed: 14 },
+      };
+      const fm = barkMaterial(atmo, F.bark.fir, 'fir', [1.0, 0.93, 0.86], fb), hm = barkMaterial(atmo, F.bark.fir, 'hem', [0.8, 0.74, 0.7], fb), cm = barkMaterial(atmo, F.bark.cedar, 'cedar', [1.55, 1.42, 1.35], cb, { keep: 0.42 });
+      for (const k of Object.keys(T)) {
+        const o = { ...T[k], crownBase: S[k].crownBase };
+        // the pole comes first in the wood group (seg * 4 rows * 6 vertices), then the stubs
+        G[k] = withTrunk(G[k], trunkGeometry(o), 9 * 4 * 6);
+        G[k + 'Mid'] = withTrunk(G[k + 'Mid'], trunkGeometry({ ...o, seg: 12, fine: false }), 1e9);
+        trunks[k] = k === 'cedar' ? cm : k === 'hemlock' ? hm : fm;
+      }
+    }
     const P = this.pools;
     const drop = (key) => { const m = P[key]; this.group.remove(m); m.dispose(); delete P[key]; };
     const swap = (key, mesh) => { drop(key); P[key] = mesh; };
     for (const k of ['firNear', 'firNear2', 'spireNear', 'firMid', 'spireMid', 'firFar', 'spireFar']) drop(k);
     this.kinds = {};
     for (const k of Object.keys(S)) {
-      const views = bakeViews(this.renderer, G[k], fir.map);
+      const views = bakeViews(this.renderer, G[k], fir.map), wood = trunks[k] ? [trunks[k], needles] : mats;
       const fine = k.startsWith('spire') ? q.nearCap : q.nearCap / 2;
       this.kinds[k] = {
-        near: mk(G[k], Math.round(fine * 0.4), mats),
-        mid: mk(G[k + 'Mid'], Math.round(fine), mats, this.farShadows),
+        near: mk(G[k], Math.round(fine * 0.4), wood),
+        mid: mk(G[k + 'Mid'], Math.round(fine), wood, this.farShadows),
         far: new FarTrees(atmo, views, q.farCap * (k.startsWith('spire') ? 1 : 0.7), { shadow: this.farShadows, tint: NEEDLE }),
       };
       this.group.add(this.kinds[k].far.mesh);
@@ -304,7 +333,8 @@ export class Vegetation {
     const capSpray = new THREE.MeshLambertMaterial({ map: cards.maple.map, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(6, 6, 6) });
     // like the near tree, the far one takes only light and shade from the leaves; the season colours it
     capSpray.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)));'); };
-    swap('decid', mk(decid, q.nearCap / 2, [bark, spray]));
+    const F_ = this.props?.forest, limbs = F_ ? barkMaterial(atmo, F_.bark.fir, 'limb', [0.62, 0.58, 0.52], [0.115, 0.088, 0.07], { keep: 0.6 }) : bark;
+    swap('decid', mk(decid, q.nearCap / 2, [limbs, spray]));
     swap('decidFar', imp(decid, [capBark, capSpray], 0.8, q.farCap / 4));
     // understory and meadow bushes: vine maple, mountain ash, tall huckleberry
     const bush = plantMaterial(atmo, cards.meadow.map, 'bush', TWIG, 0.03, 0.5);
@@ -374,16 +404,14 @@ export class Vegetation {
         pool([...B.rock_face_01, ...B.rock_face_02], [rc * 0.01, rc * 0.04, rc * 0.06]),
       ],
       log: pool([...B.dead_tree_trunk_02, ...B.dead_tree_trunk], [60, 300]),
-      fern: pool(B.fern_02, [gc * 0.008, gc * 0.03]),
       branch: pool(B.dry_branches_medium_01, [100, 260]),
       stump: pool(B.tree_stump_01, [30, 60]),
       pebble: pool(B.rock_moss_set_02, [gc * 0.002, gc * 0.004, gc * 0.012]),
-      plant: pool(B.shrub_04, [gc * 0.005, gc * 0.014]),
     });
     // the procedural boulders and logs stand down
     for (const m of [...this.pools.rock, this.pools.log]) { m.visible = false; m.count = 0; }
     // too small to matter in the far shadow map (big boulders and logs stay in it)
-    for (const v of [S.rock[0], S.rock[1], S.fern, S.branch, S.stump, S.pebble, S.plant].flat()) for (const m of v.lod) m.userData.small = true;
+    for (const v of [S.rock[0], S.rock[1], S.branch, S.stump, S.pebble].flat()) for (const m of v.lod) m.userData.small = true;
   }
 
   setQuality(q) {
@@ -516,7 +544,7 @@ export class Vegetation {
           continue;
         }
         // understory / meadow shrubs (vine maple, huckleberry, mountain ash)
-        const pShrub = (m * 0.08 + f * 0.3 * (1 - smoothstep(1300, 1600, y)) + hf.riparianAt(x, z) * 0.3) * (1 - s);
+        const pShrub = (m * 0.08 + f * 0.3 * (1 - smoothstep(1300, 1600, y)) + hf.riparianAt(x, z) * 0.3) * (1 - s) * (this.props ? 1 - 0.92 * woodsAt(hf, x, z, y) : 1);
         if (r2 < pShrub * 1.6 && y < 2150) {
           if (paths.clearance(x, z) < 1) continue;
           const role = m > f ? 1 : 2;
@@ -678,9 +706,8 @@ export class Vegetation {
   }
 
   /**
-   * Forest-floor and meadow props for one 16 m cell: sword ferns carpeting the
-   * low forest, fallen branches and the odd stump under the trees, pebbles
-   * scattered everywhere above the snow, small leafy plants in the meadows.
+   * Loose things for one 16 m cell: fallen branches and the odd stump under the
+   * trees, pebbles everywhere above the snow. (oldgrowth.js grows the ferns.)
    */
   _genFloorCell(cx, cz) {
     const k = `${cx},${cz}`;
@@ -700,23 +727,14 @@ export class Vegetation {
       if (s > 0.5) continue;
       const clear = paths.clearance(x, z);
       if (clear < 0.4) continue;
-      const f = hf.forestAt(x, z), m = hf.meadowAt(x, z);
+      const f = hf.forestAt(x, z);
       const y = hf.heightAt(x, z);
       hf.normalAt(x, z, n);
-      const low = 1 - smoothstep(1250, 1700, y);
-      // ferns love the shaded, damp low forest; thicker in patches
-      const patch = fbm(x * 0.045 + 7.1, z * 0.045 - 3.3, 2);
-      const pFern = f * low * smoothstep(0.3, 0.6, patch) * 0.8;
-      if (r1 < pFern && n.y > 0.6 && clear > 0.9) {
-        out.push(F_FERN, x, y - 0.03, z, 0.8 + r2 * 0.9, r3 * 6.283);
-        continue;
-      }
-      if (r1 < pFern + f * 0.05 && clear > 1) { out.push(F_BRANCH, x, y + 0.02, z, 0.7 + r2 * 0.8, r3 * 6.283); continue; }
-      if (r1 < pFern + f * 0.05 + f * 0.006 && clear > 2.5) { out.push(F_STUMP, x, y - 0.12, z, 0.7 + r2 * 0.7, r3 * 6.283); continue; }
+      if (r1 < f * 0.05 && clear > 1) { out.push(F_BRANCH, x, y + 0.02, z, 0.7 + r2 * 0.8, r3 * 6.283); continue; }
+      if (r1 < f * 0.056 && clear > 2.5) { out.push(F_STUMP, x, y - 0.12, z, 0.7 + r2 * 0.7, r3 * 6.283); continue; }
       // pebbles and cobbles, most common on thin alpine soils and stream banks
       const pPeb = (0.03 + (1 - f) * 0.06 + smoothstep(1700, 2100, y) * 0.12 + (1 - n.y) * 0.3) * (1 - s);
-      if (r2 < pPeb) { out.push(F_PEBBLE, x, y - 0.02, z, 0.08 + r3 * r3 * 0.45, r1 * 40); continue; }
-      if (r3 < m * 0.12 * (1 - f) && y < 1300) out.push(F_PLANT, x, y - 0.02, z, 1.4 + r2 * 1.8, r1 * 6.283);
+      if (r2 < pPeb) { out.push(F_PEBBLE, x, y - 0.02, z, 0.08 + r3 * r3 * 0.45, r1 * 40); }
     }
     c = Float32Array.from(out);
     if (this.fcache.size > (this.cacheLimit || 5000)) this.fcache.clear();
@@ -755,14 +773,7 @@ export class Vegetation {
           if (dist > R) continue;
           const h = (rot * 13.7) % 1;
           const near = dist < 24 ? 0 : 1;
-          if (t === F_FERN) {
-            if (dist > R * 0.8) continue;
-            if (winter) continue;
-            col.setRGB(0.85 + h * 0.25, 0.9 + h * 0.2, 0.8 + h * 0.2);
-            if (autumn && h > 0.8) col.setRGB(1.3, 1.05, 0.55);   // the odd bracken turning
-            const v = SC.fern[Math.floor(h * 997) % SC.fern.length];
-            put(v, near, x, y, z, s, s * (0.85 + h * 0.3), rot);
-          } else if (t === F_BRANCH) {
+          if (t === F_BRANCH) {
             col.setRGB(0.85 + h * 0.2, 0.85 + h * 0.2, 0.85 + h * 0.2);
             put(SC.branch[Math.floor(h * 997) % SC.branch.length], near, x, y, z, s, s, rot);
           } else if (t === F_STUMP) {
@@ -774,16 +785,11 @@ export class Vegetation {
             const g = 0.82 + h * 0.3;
             col.setRGB(g, g, g * 0.98);
             put(v, dist < 8 ? 0 : dist < 22 ? 1 : 2, x, y - v.size[1] * k * 0.2, z, k, k * (0.7 + h * 0.5), rot);
-          } else if (t === F_PLANT) {
-            if (winter || dist > R * 0.7) continue;
-            if (autumn) col.setRGB(1.25 + h * 0.3, 0.72 + h * 0.2, 0.4);
-            else col.setRGB(0.85 + h * 0.2, 1, 0.8);
-            put(SC.plant[0], near, x, y, z, s, s, rot);
           }
         }
       }
     }
-    for (const v of [SC.fern, SC.branch, SC.stump, SC.pebble, SC.plant].flat()) {
+    for (const v of [SC.branch, SC.stump, SC.pebble].flat()) {
       for (const mesh of v.lod) this._commit(mesh, counts.get(mesh) || 0);
     }
   }
@@ -920,12 +926,12 @@ export class Vegetation {
           const fade = t === T_SAPLING ? smoothstep(R * 0.3, R * 0.24, dist) : smoothstep(R, R * 0.82, dist);
           s *= 0.35 + 0.65 * fade;
           const near = dist < q.near, full = dist < q.lod0;
-          if (dist < 60 && s > 6) colliders.push(x, z, t === T_FIR && y < 1050 && rr > 0.74 ? s * 0.021 : clamp(s * 0.012, 0.2, 0.7));
+          if (dist < 60 && s > 6) colliders.push(x, z, t === T_FIR && y < 1050 && rr > 0.74 ? s * (rr > 0.88 ? 0.03 : 0.024) : clamp(s * 0.012, 0.2, 0.7));
           if (t === T_FIR || t === T_SPIRE || t === T_SAPLING) {
             const fir = t !== T_SPIRE, young = t === T_SAPLING;
             if (this.kinds) {
               // neighbouring stands lean to one species; single trees vary
-              const k = young ? 'sapling' : fir ? (y < 1050 ? (rr > 0.74 ? 'giant' : rr > 0.3 ? 'douglas' : 'hemlock') : 'hemlock') : (rr * 7.31) % 1 < 0.6 ? 'spire' : 'spire2';
+              const k = young ? 'sapling' : fir ? (y < 1050 ? (rr > 0.88 ? 'cedar' : rr > 0.74 ? 'giant' : rr > 0.3 ? 'douglas' : 'hemlock') : 'hemlock') : (rr * 7.31) % 1 < 0.6 ? 'spire' : 'spire2';
               const v = (rr * 13.7) % 1;
               col.copy(this._pick(fir ? (y < 1050 ? PAL.photo.douglas : PAL.photo.hemlock) : PAL.photo.subalpine, v)).multiplyScalar(0.78 + ((rr * 31.3) % 1) * 0.4);
               if (young) col.setRGB(col.r * 1.25, col.g * 1.5, col.b * 0.95);   // new growth is a fresh yellow-green
@@ -939,7 +945,7 @@ export class Vegetation {
               put(full ? (fir ? P.firNear : P.spireNear) : near ? (fir ? P.firMid : P.spireMid) : (fir ? P.firFar : P.spireFar), x, y, z, s, s, rot, col);
             }
           } else if (t === T_DECID) {
-            col.copy(this._pick(PAL.decid[season], rr)).multiplyScalar(0.62);
+            col.copy(this._pick(PAL.decid[season], rr)).multiplyScalar(0.5);
             if (season === 'autumn') col.r *= 0.8 + ((rr * 17.7) % 1) * 0.3;
             if (winter && !near) continue;    // bare twigs are lost in the distance
             put(near ? P.decid : P.decidFar, x, y, z, s, s, rot, col);
@@ -1003,7 +1009,11 @@ export class Vegetation {
 
   /** Push a circle (player) out of nearby trunks and boulders. */
   collide(pos, radius) {
-    const c = this.colliders;
+    this._push(pos, radius, this.colliders);
+    if (this.understory) this._push(pos, radius, this.understory.colliders);
+  }
+
+  _push(pos, radius, c) {
     for (let i = 0; i < c.length; i += 3) {
       const dx = pos.x - c[i], dz = pos.z - c[i + 1];
       const r = c[i + 2] + radius;

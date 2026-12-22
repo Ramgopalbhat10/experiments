@@ -275,7 +275,17 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec3 canopy = mix(srgb(vec3(0.075, 0.15, 0.10)), srgb(vec3(0.12, 0.20, 0.12)), n1);
   canopy = mix(canopy, srgb(vec3(0.13, 0.19, 0.12)), smoothstep(1300.0, 1800.0, h) * 0.6);
   // needle duff and moss under the conifers
-  vec3 duff = mix(srgb(vec3(0.31, 0.24, 0.17)), srgb(vec3(0.25, 0.265, 0.14)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
+  vec3 duff = mix(srgb(vec3(0.27, 0.205, 0.145)), srgb(vec3(0.225, 0.2, 0.12)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
+  // the low woods are damp: moss takes the floor
+  float damp = fst * (1.0 - smoothstep(1150.0, 1500.0, h));
+  if (damp > 0.0 && camDist > 5.0) {
+    // seen from a way off it is fern and sorrel: lit crowns with dark between them
+    float fv = 1.0 - smoothstep(0.35, 1.0, fmin * 1.15);
+    vec2 fc = fv > 0.0 ? cells(wp.xz * 1.15) : vec2(0.5);
+    float fa = mix(0.62, (1.25 - fc.x) * (0.7 + 0.5 * fc.y), fv);
+    vec3 fern = mix(vec3(0.022, 0.04, 0.011), vec3(0.04, 0.056, 0.014), n1) * fa * 1.25;
+    duff = mix(duff, fern, damp * mix(0.35, 0.92, smoothstep(8.0, 40.0, camDist)));
+  }
   vec3 forest = mix(duff, canopy, smoothstep(uTreeFar * 0.55, uTreeFar * 0.95, camDist));
 
   vec3 gravel = mix(srgb(vec3(0.44, 0.42, 0.39)), srgb(vec3(0.33, 0.33, 0.32)), n2) * (0.85 + 0.3 * n3);
@@ -317,9 +327,26 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
       P = mix(P, m.p * near, aVeg);
     }
     if (fst > 0.02) {
-      Det f = detPlanar(wp, 1.0, 2.6, 0.9, 0.22);
-      forest *= mix(vec3(1.0), f.c, near);
-      P = mix(P, f.p * near, fst);
+      // moss where it is damp, needles in the hollows between its cushions; one hides the other, so
+      // only what shows is read
+      float mw = 0.0;
+      vec3 mc = vec3(0.0), mp = vec3(0.0);
+      if (damp > 0.02 && camDist < 60.0) {
+        mw = smoothstep(0.75, 0.9, n.y) * damp * smoothstep(0.38, 0.6, vnoise(wp.xz * 0.55) * 0.5 + vnoise(wp.xz * 1.9) * 0.3 + 0.2) * (1.0 - smoothstep(18.0, 60.0, camDist));
+        if (mw > 0.01) {
+          Det ms = detPlanar(wp, 7.0, 0.85, 1.1, 1.0);
+          mw = clamp(mw + (ms.l - 1.0) * 0.5 * mw * (1.0 - mw), 0.0, 1.0);
+          mc = mix(vec3(0.022, 0.034, 0.009), vec3(0.044, 0.05, 0.012), vnoise(wp.xz * 0.8 + 5.0)) * ms.c;
+          mp = ms.p;
+        }
+      }
+      if (mw < 0.97) {
+        Det f = detPlanar(wp, 1.0, 2.6, 0.9, 0.22);
+        forest *= mix(vec3(1.0), f.c, near);
+        P = mix(P, f.p * near, fst);
+      }
+      forest = mix(forest, mc, mw);
+      P = mix(P, mp * near, mw * fst);
     }
     if (riv > 0.02) {
       Det g = detPlanar(wp, 6.0, 2.2, 0.9, 0.4);

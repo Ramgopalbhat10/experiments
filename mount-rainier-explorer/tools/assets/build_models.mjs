@@ -43,12 +43,10 @@ const PACKS = {
     { id: 'namaqualand_cliff_02', lod: [9000, 2400, 600], panel: true, crop: (x) => x < 2.6 },
   ],
   forest: [
-    { id: 'fern_02', lod: [1, 0.35] },
     { id: 'tree_stump_01', lod: [3200, 500] },
     { id: 'dead_tree_trunk', lod: [2600, 420] },
     { id: 'dead_tree_trunk_02', lod: [3600, 520] },
     { id: 'dry_branches_medium_01', lod: [1600, 360] },
-    { id: 'shrub_04', lod: [1400, 420] },
   ],
 };
 

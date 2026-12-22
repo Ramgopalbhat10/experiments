@@ -159,25 +159,40 @@ export function boughConifer(cards, {
  */
 export function leafyTree(cards, seed = 5) {
   const rnd = mulberry32(seed), wood = [], tips = [];
-  const UP = new THREE.Vector3(0, 1, 0), stick = (a, b, r0, r1) => {
-    const d = b.clone().sub(a), L = d.length();
-    wood.push(bark(r0, r1, L, 6, [0.12, 0.108, 0.09]).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())).translate(a.x, a.y, a.z));
+  // a limb: a tapering tube along a curve through its joints
+  const limb = (pts, r0, r1, seg, col = [0.115, 0.088, 0.07]) => {
+    const c = new THREE.CatmullRomCurve3(pts), n = (pts.length - 1) * (seg > 5 ? 3 : 2), P = [], N = [], T = [], I = [];
+    const t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), p = new THREE.Vector3();
+    for (let k = 0; k <= n; k++) {
+      const q = k / n, r = r0 + (r1 - r0) * Math.pow(q, 0.8); c.getPoint(q, p); c.getTangent(q, t);
+      a.set(0.3, 0.1, 1).cross(t).normalize(); b.crossVectors(t, a);
+      for (let i = 0; i <= seg; i++) {
+        const w = i / seg * 6.2832, x = Math.cos(w), y = Math.sin(w), nx = a.x * x + b.x * y, ny = a.y * x + b.y * y, nz = a.z * x + b.z * y;
+        P.push(p.x + nx * r, p.y + ny * r, p.z + nz * r); N.push(nx, ny, nz); T.push(i / seg * 0.5, q * 9 * (pts.length > 3 ? 1 : 0.3));
+        if (k < n && i < seg) { const o = k * (seg + 1) + i; I.push(o, o + 1, o + seg + 1, o + 1, o + seg + 2, o + seg + 1); }
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setIndex(I);
+    for (const [k, v, s] of [['position', P, 3], ['normal', N, 3], ['uv', T, 2], ['color', P.map((_, i) => col[i % 3]), 3], ['aFoliage', new Array(P.length / 3).fill(0), 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, s));
+    wood.push(g.toNonIndexed());
   };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   for (let s = 0; s < 3; s++) {
     const az = s * 2.1 + rnd() * 0.8, lean = 0.05 + rnd() * 0.1;
     let p = V(Math.cos(az) * 0.012, -0.01, Math.sin(az) * 0.012), r = 0.013 - s * 0.002;
-    const n = 5, topY = 0.86 - s * 0.12;
+    const n = 5, topY = 0.86 - s * 0.12, stem = [p];
     for (let k = 1; k <= n; k++) {
       const q = k / n, w = lean + q * 0.12, b = V(Math.cos(az) * w + (rnd() - 0.5) * 0.03, topY * q, Math.sin(az) * w + (rnd() - 0.5) * 0.03);
-      stick(p, b, r, r * 0.8);
+      stem.push(b);
       if (q > 0.3) for (let j = 0; j < 4; j++) {
         const a = rnd() * 6.283, l = (0.12 + rnd() * 0.17) * (1.25 - q * 0.6), e = b.clone().add(V(Math.cos(a) * l, l * (0.25 + rnd() * 0.5), Math.sin(a) * l));
-        stick(b, e, r * 0.4, r * 0.12);
+        const m = b.clone().lerp(e, 0.5); m.y += l * 0.1;
+        limb([b, m, e], r * 0.42, r * 0.1, 4);
         tips.push(e, b.clone().lerp(e, 0.6));
       }
       p = b; r *= 0.8;
     }
+    limb(stem, 0.013 - s * 0.002, r, 7);
     tips.push(p);
   }
   const P = [], N = [], U = [], I = [], top = cards.by('maple');

@@ -5,6 +5,7 @@ import { mosaicAt } from './mosaic.js';
 import { FLAG_LAKE } from './heightfield.js';
 import { leafyGeometry, leafyMaterial, LEAFY_REACH } from './leafy.js';
 import { TileSet, reachGLSL } from './tiles.js';
+import { woodsAt } from './oldgrowth.js';
 
 /*
  * The subalpine meadow: huckleberry and mountain ash thickets, heather mats and
@@ -289,6 +290,7 @@ export class MeadowCarpet {
         const y = hf.heightAt(x, z);
         const lake = this.lakes?.nearestLake(x, z, 40), wet = lake ? 1 - smoothstep(0.25, 1.3, y - lake.level) : 0;
         let p = this._cover(x, z, n, y);
+        if (this.woods && rnd() < woodsAt(hf, x, z, y) * (1 - wet) * 1.25) continue;   // the ferns have that floor (oldgrowth.js)
         // under the conifers: salal, huckleberry and vine maple, thick in the light gaps, thin in deep shade
         let under = 0;
         if (p < 0.25 && y < 1560) {
@@ -303,8 +305,8 @@ export class MeadowCarpet {
           const tall = fbm(x * 0.02 + 9.1, z * 0.02, 2), type = r2 < 0.62 ? SHRUB : HEATH;
           if (r1 > under * (type === SHRUB ? 0.55 : 0.8)) continue;
           if (Math.min(this.paths.trailDist(x, z, 3), this.paths.clearance(x, z)) < 0.45 + r3 * 0.3) continue;
-          const v = 0.75 + r3 * 0.5, turn = !summer && r3 > 0.86;
-          const c = turn ? [0.2, 0.13, 0.025] : type === SHRUB ? [0.045, 0.074, 0.02] : [0.042, 0.058, 0.019];
+          const v = 0.75 + r3 * 0.5, turn = !summer && rnd() > 0.93;
+          const c = turn ? [0.13, 0.095, 0.022] : type === SHRUB ? [0.045, 0.074, 0.02] : [0.042, 0.058, 0.019];
           out.push(type, x, y - 0.04, z, (0.55 + 0.7 * rnd()) * (0.7 + tall * 0.8), r3 * 40, c[0] * v, c[1] * v, c[2] * v, -n.x / n.y, -n.z / n.y);
           continue;
         }

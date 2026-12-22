@@ -12,10 +12,11 @@ export class TileSet {
    * size    tile edge (m)
    * reach   build tiles this close to the hiker (m)
    * kinds   [{ geo, mat, lods?: [{ at, geo }] }]: from `at` metres on, a tile switches to that geometry
+   * shadow  these cast one (and may be long: they get a wider cull margin)
    * build   function*(tx, tz): yields between slices, returns per kind { m, c, n } (matrices, colours, count) or null
    */
-  constructor(group, { size, reach, kinds, build, height = 1.5 }) {
-    Object.assign(this, { group, size, reach, kinds, build, height });
+  constructor(group, { size, reach, kinds, build, height = 1.5, shadow = false }) {
+    Object.assign(this, { group, size, reach, kinds, build, height, shadow });
     this.tiles = new Map();
     this.last = new THREE.Vector2(1e9, 1e9);
     this.queue = [];
@@ -74,6 +75,8 @@ export class TileSet {
   _lod(t, d) {
     t.meshes.forEach((m, i) => {
       if (!m) return;
+      // nearest first, and before the trees and the ground: what they hide is never shaded
+      m.renderOrder = Math.min(-1, Math.floor(d / 6) - 20);
       const k = this.kinds[i];
       let g = k.geo;
       if (k.lods) for (const l of k.lods) if (d >= l.at) g = l.geo;
@@ -93,8 +96,9 @@ export class TileSet {
       let y0 = Infinity, y1 = -Infinity;
       for (let o = 13; o < p.n * 16; o += 16) { const y = p.m[o]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       y1 += this.height;
-      m.boundingSphere = new THREE.Sphere(new THREE.Vector3((tx + 0.5) * s, (y0 + y1) / 2, (tz + 0.5) * s), Math.hypot(s * 0.7072 + 0.8, (y1 - y0) / 2));
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3((tx + 0.5) * s, (y0 + y1) / 2, (tz + 0.5) * s), Math.hypot(s * 0.7072 + (this.shadow ? 10 : 0.8), (y1 - y0) / 2));
       m.receiveShadow = true;
+      m.castShadow = this.shadow;
       m.matrixAutoUpdate = false;
       this.group.add(m);
       return m;

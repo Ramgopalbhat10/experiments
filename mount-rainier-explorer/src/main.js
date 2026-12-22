@@ -14,6 +14,7 @@ import { Lakes } from './world/water.js';
 import { Waterfalls } from './world/waterfalls.js';
 import { Cascades } from './world/cascades.js';
 import { MeadowCarpet } from './world/meadow.js';
+import { Understory } from './world/oldgrowth.js';
 import { Wildflowers } from './world/flowers.js';
 import { Clouds } from './world/clouds.js';
 import { VolumetricClouds } from './world/volclouds.js';
@@ -69,7 +70,7 @@ async function boot() {
   const prog = [0, 0];
   // photo-scanned ground textures load alongside the heightfield (?detail=0 skips them)
   const detailLoad = params.get('detail') === '0' ? Promise.resolve(null)
-    : loadDetailTextures(ASSETS, quality === 'low' ? 512 : 1024, { low: 2, medium: 4, high: 8 }[quality]).catch((e) => { console.warn('ground textures', e); return null; });
+    : loadDetailTextures(ASSETS, quality === 'low' ? 512 : 1024, { low: 2, medium: 3, high: 4 }[quality]).catch((e) => { console.warn('ground textures', e); return null; });
   // ?relief=0 leaves out the 10 m lidar relief
   await hf.load(ASSETS, (i, p) => {
     prog[i] = p;
@@ -111,6 +112,7 @@ async function boot() {
   atmo.uniforms.uSkyInfo.value.x = hf.half;
   atmo.uniforms.uHeightF.value = hf.heightTex;
   atmo.uniforms.uLightColor = { value: new THREE.Color() };
+  atmo.uniforms.uWoodAir = { value: new THREE.Vector4() };
   atmo.uniforms.uAmbient = { value: new THREE.Color() };
   const season = params.get('season');
   if (season) atmo.setSeason(season);
@@ -184,6 +186,8 @@ async function boot() {
   scene.add(vegetation.group);
   const meadow = new MeadowCarpet(hf, paths, atmo, quality, props?.cards);
   scene.add(meadow.group);
+  const understory = props?.forest ? new Understory(hf, paths, atmo, quality, props.forest) : null;
+  if (understory) { scene.add(understory.group); meadow.woods = true; vegetation.understory = understory; }
   const flowers = new Wildflowers(hf, paths, atmo, meadow, quality);
   scene.add(flowers.group);
 
@@ -191,6 +195,7 @@ async function boot() {
   await frame();
   const lakes = new Lakes(features, hf, atmo, renderer);
   meadow.lakes = lakes;
+  if (understory) understory.lakes = lakes;
   scene.add(lakes.mesh);
   const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, props));
   falls.cascades.terrain = terrain;
@@ -429,6 +434,7 @@ async function boot() {
     terrain.update(camera.position);
     vegetation.update(controller.pos);
     meadow.update(controller.pos);
+    understory?.update(controller.pos);
     flowers.update(controller.pos);
     falls.update(camera, 0);
     paths.update(controller.pos, QUALITY[quality].paths);
@@ -468,6 +474,7 @@ async function boot() {
     shadows.touch();
     vegetation.setQuality(q);
     meadow.setQuality(q);
+    understory?.setQuality(q);
     flowers.setQuality(q);
     falls.cascades.detail = rockReach(); falls.cascades.drops = { low: 0.35, medium: 0.7, high: 1 }[quality];
     terrain.treeFar.value = vegetation.farRadius;
@@ -583,6 +590,7 @@ async function boot() {
     reflEvery = live ? (l ? 3 : 2) : 1;
     vclouds?.setEffort(l ? 0.65 : 1, live ? (l ? 8 : 4) : 1);
     meadow.setReach(l >= 3 ? 0.6 : 1);
+    understory?.setReach(l >= 3 ? 0.6 : 1);
   };
   if (live && !fixedScale && params.get('governor') !== '0') governor = new Governor({ set: (k) => sceneScale(k), thrift, start: 0.9 });
   resize();
@@ -623,7 +631,7 @@ async function boot() {
   // the sky's light also stands in for light bounced around by the terrain and trees
   const SKY_BOOST = 1.9;
   // the look of the light: how far shade is filled, how much darker it gets under trees, light in the air, glare
-  const LOOK = { fill: 0.72, forest: 0, open: 1.05, shafts: 0.85, stop: 0.42 };
+  const LOOK = { fill: 0.72, forest: 0, open: 1.15, air: 0.005, shafts: 0.85, stop: 0.42 };
   // daylight white balance: the sun high in the sky reads white
   const wb = (() => {
     const T = phys.transAt(6361.6, 0.75, [0, 0, 0]);
@@ -687,6 +695,8 @@ async function boot() {
     const now = performance.now() / 1000, dtE = Math.min(4, now - (adapt.t || 0));
     adapt.v = Math.hypot(cp.x - adapt.x, cp.z - adapt.z) > 60 ? shade : adapt.v + (shade - adapt.v) * (1 - Math.exp(-dtE * 0.9));
     adapt.x = cp.x; adapt.z = cp.z; adapt.t = now;
+    // the light in that air is what the sky and sunlit crowns let through
+    { const A = u.uAmbient.value, k = 0.022, s = u.uLightColor.value; u.uWoodAir.value.set(A.r * k + s.r * 0.0022, A.g * k * 1.03 + s.g * 0.0024, A.b * k * 0.86 + s.b * 0.0014, LOOK.air * adapt.v); }
     u.uSkyInfo.value.y = hf.heightAt(cp.x, cp.z);
     u.uSkyInfo.value.z = 1 - n;
     u.uDamp.value *= 1 - n;   // set afresh each frame; at night there is no bright sky for wet ground to mirror
@@ -796,6 +806,7 @@ async function boot() {
     bake.update();
     vegetation.update(focus);
     meadow.update(focus);
+    understory?.update(focus);
     flowers.update(focus);
     paths.update(focus, QUALITY[quality].paths);
     bridges.update(focus);
@@ -810,7 +821,7 @@ async function boot() {
     ranger.update(dt);
 
     post.mark('reflection');
-    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, flowers.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection, reflEvery);
+    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, understory?.group, flowers.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection, reflEvery);
     // god rays when looking toward a low sun
     camera.getWorldDirection(camDir);
     const sd = atmo.sunDir;
