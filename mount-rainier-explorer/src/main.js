@@ -632,7 +632,7 @@ async function boot() {
     const view = game.update(dt, { camera, time: t });
     ranger.update(dt);
 
-    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.near, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection);
+    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection);
     // god rays when looking toward a low sun
     camera.getWorldDirection(camDir);
     const sd = atmo.sunDir;

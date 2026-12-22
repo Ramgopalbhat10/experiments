@@ -1,173 +1,69 @@
 import * as THREE from 'three';
 import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
+import { mosaicAt } from './mosaic.js';
 import { FLAG_LAKE, FLAG_ROAD } from './heightfield.js';
 
 /*
- * The subalpine shrub carpet: huckleberry, heather and mountain ash packed
- * shoulder to shoulder across the meadows, as at Paradise in September.
- * Near the hiker it is individual leafy shrubs; further out, lumpy mounds;
- * beyond that the terrain paints the same mosaic. All three read their colour
- * from the same meadowPatch() GLSL function so the hand-off is invisible.
+ * The subalpine meadow: huckleberry and mountain ash thickets, heather mats and
+ * cured sedge between them, as at Paradise in September. Close in, every plant
+ * is a handful of crossed cards rendered from scanned shrubs and grasses
+ * (tools/assets/bake); further out the same plants are simpler and larger, and
+ * past that the terrain shader paints them. Placement and colour both come from
+ * mosaic.js, which the terrain shader shares, so each plant stands on ground of
+ * its own colour and the hand-offs do not show.
  */
 
-const NEAR_CELL = 8, MID_CELL = 32;
+const NEAR_CELL = 8, MID_CELL = 32, REC = 11;
+const SHRUB = 0, HEATH = 1, GRASS = 2;
 
-// JS twin of MEADOW_GLSL (common.glsl.js): the same hashes and clumps, so each
-// shrub takes the colour of the ground patch it stands on.
-const fract = (v) => v - Math.floor(v);
-function h12(x, y) {
-  let a = fract(x * 0.1031), b = fract(y * 0.1031), c = a;
-  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
-  a += d; b += d; c += d;
-  return fract((a + b) * c);
-}
-function vn(x, y) {
-  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-  const a = h12(ix, iy), b = h12(ix + 1, iy), c = h12(ix, iy + 1), d = h12(ix + 1, iy + 1);
-  return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
-}
-function fbm3(x, y) {
-  let s = 0, a = 0.5;
-  for (let i = 0; i < 3; i++) { s += a * vn(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 17.1; a *= 0.5; }
-  return s;
-}
-function mCell(x, y, out) {
-  const cx = Math.floor(x), cy = Math.floor(y);
-  let bd = 9, bd2 = 9;
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    const X = cx + i, Y = cy + j;
-    const d = Math.hypot(x - X - (h12(X, Y) * 0.8 + 0.1), y - Y - (h12(X + 17.3, Y + 17.3) * 0.8 + 0.1));
-    if (d < bd) { bd2 = bd; bd = d; out[1] = h12(X * 1.37 + 5.1, Y * 1.37 + 5.1); out[2] = h12(X * 0.71 + 11.9, Y * 0.71 + 11.9); }
-    else if (d < bd2) bd2 = d;
-  }
-  out[0] = bd;
-  out[3] = bd2;
-  return out;
-}
-const M = {
-  wine: [0.2, 0.012, 0.02], crimson: [0.42, 0.02, 0.025], orange: [0.5, 0.12, 0.02], gold: [0.46, 0.28, 0.04],
-  tan: [0.3, 0.2, 0.085], olive: [0.16, 0.16, 0.03], green: [0.045, 0.085, 0.02],
-};
-const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-function mPalette(id, id2, reg, summer) {
-  if (summer) return id < 0.5 ? lerp3(M.green, [0.1, 0.17, 0.03], id2) : lerp3([0.07, 0.14, 0.03], [0.16, 0.2, 0.05], id2);
-  const wr = 0.38 + 0.26 * reg;
-  if (id < wr) return lerp3(M.wine, M.crimson, id2);
-  if (id < wr + 0.3) return lerp3(M.orange, M.gold, id2);
-  if (id < wr + 0.34) return M.tan;
-  return lerp3(M.green, M.olive, id2);
-}
-const _big = [0, 0, 0, 0], _sm = [0, 0, 0, 0];
-/** The clump colour (linear RGB) of the meadow mosaic at x, z, altitude h. */
-export function mosaicColor(x, z, h, summer) {
-  const reg = smoothstep(0.28, 0.72, fbm3(x * 0.005 + 3.7, z * 0.005 + 1.3));
-  const wx = fbm3(x * 0.07, z * 0.07) - 0.5, wz = fbm3(x * 0.07 + 7.7, z * 0.07 + 7.7) - 0.5;
-  const qx = x + (vn(x * 0.3, z * 0.3) - 0.5) * 2.2 + (vn(x * 1.3, z * 1.3) - 0.5) * 0.8;
-  const qz = z + (vn(x * 0.3 + 7.7, z * 0.3 + 7.7) - 0.5) * 2.2 + (vn(x * 1.3 + 3.3, z * 1.3 + 3.3) - 0.5) * 0.8;
-  mCell((qx + wx * 9) / 5.5, (qz + wz * 9) / 5.5, _big);
-  mCell(qx / 1.9 + 3.1, qz / 1.9 + 3.1, _sm);
-  let col = _sm[2] < 0.32 && _sm[3] - _sm[0] > 0.15 ? mPalette(_sm[1], fract(_sm[2] * 3.3), reg, summer) : mPalette(_big[1], _big[2], reg, summer);
-  col = col.map((v) => v * (0.8 + 0.4 * fract(_sm[2] * 7.1)));
-  if (summer) return col;
-  const grass = vn(x * 0.05 + 9.1, z * 0.05 + 9.1);
-  const hi = smoothstep(1820, 2020, h + (vn(x * 0.01, z * 0.01) - 0.5) * 160) * 0.7;
-  const lo = (1 - smoothstep(1250, 1400, h)) * 0.55;
-  const tan = lerp3([0.3, 0.19, 0.08], [0.19, 0.18, 0.07], grass);
-  col = lerp3(col, lerp3(tan, col, 0.4), hi);
-  return lerp3(col, lerp3([0.36, 0.26, 0.05], [0.14, 0.2, 0.05], grass), lo);
-}
-
-function huckleberryTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  const r = mulberry32(21);
-  // twiggy stems
-  g.strokeStyle = 'rgb(60,40,35)';
-  g.lineWidth = 2;
-  for (let i = 0; i < 6; i++) {
-    g.beginPath();
-    g.moveTo(128 + (r() - 0.5) * 120, 128 + (r() - 0.5) * 120);
-    g.lineTo(128 + (r() - 0.5) * 220, 128 + (r() - 0.5) * 220);
-    g.stroke();
-  }
-  // a few hundred oval leaves in a ragged round clump, lighter on the upper side
-  for (let i = 0; i < 520; i++) {
-    const a = r() * Math.PI * 2, d = Math.pow(r(), 0.6) * 120;
-    const x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d;
-    const top = 1 - y / 256;
-    const v = Math.floor(120 + top * 90 + (r() - 0.5) * 70);
-    g.fillStyle = `rgb(${v},${v},${v})`;
-    g.beginPath();
-    g.ellipse(x, y, 6 + r() * 6, 3.5 + r() * 2.5, r() * Math.PI, 0, Math.PI * 2);
-    g.fill();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
+// mean linear luminance of each card family in the atlas: colours are applied
+// as a ratio to it, so the plants average exactly to the mosaic's colour
+const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top: 0.031, grass: 0.058 };
 
 /**
- * A low, dome-shaped huckleberry bush: small leafy cards laid over a dome,
- * each facing outward, the top ones lying almost flat so the bush is covered
- * from above too. Unit radius ~0.55, height ~0.6. With `rects` (leaf clumps
- * baked from a real shrub scan) each card shows one clump of the atlas.
+ * Crossed cards standing on the ground plus tilted ones laid over the top.
+ * Unit footprint (about 1 m across) and unit height; aInfo = (gain, height).
  */
-function shrubGeometry(rects = null, count = 34, sizeK = 1) {
-  const P = [], N = [], U = [], V = [];
-  const r = mulberry32(77);
-  let rect = null;
-  const push = (p, n, uv, vary) => {
-    P.push(...p); N.push(...n);
-    U.push(...(rect ? [rect.uv[0] + uv[0] * rect.uv[2], rect.uv[1] + uv[1] * rect.uv[3]] : uv));
-    V.push(vary);
+function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, spread = 0.14, width = 1, seed = 5 }) {
+  const P = [], NR = [], U = [], I = [], idx = [];
+  const r = mulberry32(seed);
+  const quad = (pts, uv, gain) => {
+    const b = P.length / 3;
+    for (let k = 0; k < 4; k++) {
+      const p = pts[k];
+      P.push(...p);
+      // round the plant off: normals fan outward from below its middle
+      const nx = p[0] * 1.1, ny = p[1] * 0.7 + 0.55, nz = p[2] * 1.1, l = Math.hypot(nx, ny, nz);
+      NR.push(nx / l, ny / l, nz / l);
+      I.push(gain, p[1]);
+    }
+    U.push(uv[0], uv[1], uv[0] + uv[2], uv[1], uv[0] + uv[2], uv[1] + uv[3], uv[0], uv[1] + uv[3]);
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
-  for (let i = 0; i < count; i++) {
-    rect = rects ? rects[Math.floor(r() * rects.length)] : null;
-    // point on the dome
-    const az = r() * Math.PI * 2, el = Math.acos(1 - r() * 0.95);
-    const nx = Math.sin(el) * Math.cos(az), ny = Math.cos(el), nz = Math.sin(el) * Math.sin(az);
-    const cx = nx * 0.5, cy = ny * 0.5 + 0.05, cz = nz * 0.5;
-    const size = (0.26 + r() * 0.2) * sizeK;
-    // card basis: tangent around the dome and a "bitangent" leaning outward+up
-    let tx = -Math.sin(az), tz = Math.cos(az);
-    const roll = (r() - 0.5) * 1.4;
-    const bx0 = nx * ny, by0 = -(nx * nx + nz * nz), bz0 = nz * ny; // down the dome
-    const cr = Math.cos(roll), sr = Math.sin(roll);
-    const ax = tx * cr + bx0 * sr, ay = by0 * sr, az2 = tz * cr + bz0 * sr;
-    const bx = -tx * sr + bx0 * cr, by = by0 * cr, bz = -tz * sr + bz0 * cr;
-    const vary = r();
-    const corner = (u, v) => [cx + (ax * (u - 0.5) + bx * (v - 0.5)) * size, Math.max(0, cy + (ay * (u - 0.5) + by * (v - 0.5)) * size), cz + (az2 * (u - 0.5) + bz * (v - 0.5)) * size];
-    const nrm = [nx, ny * 0.8 + 0.3, nz];
-    const l = Math.hypot(...nrm);
-    const n = nrm.map((c) => c / l);
-    const q = [[0, 0], [1, 0], [1, 1], [0, 1]];
-    for (const k of [0, 1, 2, 0, 2, 3]) push(corner(q[k][0], q[k][1]), n, q[k], vary);
+  const gainOf = (c) => 1 / MEAN[Object.keys(MEAN).find((k) => c.card.startsWith(k))];
+  const inset = (uv) => [uv[0] + 0.0012, uv[1] + 0.0012, uv[2] - 0.0024, uv[3] - 0.0024];
+  const sc = cards.by(side), tc = top ? cards.by(top) : [];
+  for (let i = 0; i < sides; i++) {
+    const c = sc[i % sc.length], a = ((i + (r() - 0.5) * 0.35) / sides) * Math.PI;
+    const ca = Math.cos(a), sa = Math.sin(a), off = sides > 1 ? (r() - 0.5) * 2 * spread : 0;
+    const w = 0.5 * width * (0.9 + r() * 0.2), h = 0.9 + r() * 0.2, lean = (r() - 0.5) * 0.12;
+    const at = (u, y) => [ca * u - sa * (off + lean * y), y, sa * u + ca * (off + lean * y)];
+    quad([at(-w, 0), at(w, 0), at(w, h), at(-w, h)], inset(c.uv), gainOf(c));
+  }
+  for (let i = 0; i < tops; i++) {
+    const c = tc[i % tc.length], a = r() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    const w = 0.44 * width * (0.9 + r() * 0.2), y0 = topAt * (0.82 + 0.36 * i / Math.max(1, tops - 1)), tilt = (0.1 + r() * 0.16) * (i % 2 ? -1 : 1);
+    const ox = (r() - 0.5) * spread, oz = (r() - 0.5) * spread;
+    const at = (u, v) => [ca * u - sa * v + ox, y0 + u * tilt, sa * u + ca * v + oz];
+    quad([at(-w, w), at(w, w), at(w, -w), at(-w, -w)], inset(c.uv), gainOf(c));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(NR, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  g.setAttribute('aVary', new THREE.Float32BufferAttribute(V, 1));
-  return g;
-}
-
-function moundGeometry() {
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const p = g.attributes.position;
-  const r = mulberry32(5);
-  const seen = new Map();
-  for (let i = 0; i < p.count; i++) {
-    const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-    let s = seen.get(k);
-    if (s === undefined) seen.set(k, (s = 0.8 + r() * 0.4));
-    p.setXYZ(i, p.getX(i) * s, Math.max(-0.2, p.getY(i)) * 0.5 * s, p.getZ(i) * s);
-  }
-  g.computeVertexNormals();
-  g.deleteAttribute('uv');
+  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(I, 2));
+  g.setIndex(idx);
   return g;
 }
 
@@ -183,124 +79,112 @@ export class MeadowCarpet {
     this.lastN = new THREE.Vector3(1e9, 0, 1e9);
     this.lastM = new THREE.Vector3(1e9, 0, 1e9);
     this.setQuality(quality);
+    const M = cards.meadow;
 
-    const patch = `
-      attribute float aVary;
-      varying float vShade;`;
-    const colorVertex = `
-      #ifdef USE_INSTANCING
-        // the bush's colour (instanceColor, from mosaicColor) varies a little leaf clump to leaf clump
-        vColor.rgb *= 0.8 + 0.4 * fract(aVary * 13.7);
-        vShade = 0.5 + 0.5 * clamp(position.y * 1.6, 0.0, 1.0);
-      #endif`;
-    const sway = `
-      #ifdef USE_INSTANCING
-        float ph = instanceMatrix[3][0] * 0.3 + instanceMatrix[3][2] * 0.23;
-        transformed.x += sin(uTime * 1.7 + ph) * 0.04 * position.y;
-      #endif`;
-    const leaf = cards?.leaf;
-    // with the photo leaf atlas the leaves keep their own light and shade and
-    // take the mosaic's colour (reds, golds, greens) from the patch
-    const photoColor = `
-      {
-        vec3 tx = texture2D(map, vMapUv).rgb;
-        float l = dot(tx, vec3(0.3, 0.59, 0.11));
-        diffuseColor.rgb = vColor.rgb * mix(vec3(l), tx, 0.12) * 3.6 * vShade;
-      }`;
-    const near = lambert(atmo, leaf
-      ? { map: leaf.map, normalMap: leaf.normalMap, normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide }
-      : { map: huckleberryTexture(), vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide }, {
-      key: leaf ? 'meadow-near-photo' : 'meadow-near',
-      vertexPars: patch, colorVertex, vertexBegin: sway,
-      fragmentPars: 'varying float vShade;',
-      colorFragment: leaf ? photoColor : 'diffuseColor.rgb *= vShade;',
-      normalFragment: 'normal = normalize(vNormal);',
-    });
-    near.alphaToCoverage = true;
-    // mid distance: the same leafy shrubs with fewer, bigger cards instead of smooth mounds
-    const midPhoto = leaf ? lambert(atmo, { map: leaf.map, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide }, {
-      key: 'meadow-mid-photo',
-      vertexPars: patch, colorVertex,
-      fragmentPars: 'varying float vShade;',
-      colorFragment: photoColor,
-      normalFragment: 'normal = normalize(vNormal);',
-    }) : null;
-    if (midPhoto) midPhoto.alphaToCoverage = true;
-    const mid = lambert(atmo, { vertexColors: true }, {
-      key: 'meadow-mid',
-      vertexPars: patch, colorVertex,
-      fragmentPars: 'varying float vShade;',
-      colorFragment: `diffuseColor.rgb *= vShade * (0.7 + 0.6 * vnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 5.0));`,
-    });
-    const mk = (geo, mat, cap, shadow) => {
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(1), 3));
-      if (!geo.attributes.aVary) geo.setAttribute('aVary', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).map((_, i) => ((i * 0.618) % 1)), 1));
+    const material = (key, stem, sway, foot) => {
+      const m = lambert(atmo, { map: M.map, alphaTest: 0.38, side: THREE.DoubleSide }, {
+        key: `meadow-${key}`,
+        vertexPars: 'attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;',
+        colorVertex: 'vColor.rgb = vec3(1.0);',
+        vertexBegin: /* glsl */ `
+          vInfo = aInfo;
+          vTint = instanceColor;
+          {
+            // gusts roll across the meadow; each plant also trembles on its own
+            vec2 ip = instanceMatrix[3].xz;
+            float gust = sin(uTime * 0.9 - dot(ip, vec2(0.11, 0.07)) + 2.0 * vnoise(ip * 0.05 + uTime * 0.12));
+            float tremble = sin(uTime * 3.1 + ip.x * 2.3 + ip.y * 1.7);
+            float k = position.y * position.y * ${sway.toFixed(3)};
+            transformed.x += (gust * 0.75 + tremble * 0.25 + 0.4) * k;
+            transformed.z += (gust * 0.4 - tremble * 0.2) * k;
+          }`,
+        fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;',
+        colorFragment: /* glsl */ `
+          {
+            vec3 tx = diffuseColor.rgb;
+            // the scan gives leaf shapes, light and shade; the mosaic gives the colour.
+            // Woody stems and dry seed heads (redder than green) keep their own.
+            float l = dot(tx, vec3(0.3, 0.59, 0.11)) * vInfo.x;
+            float leaf = smoothstep(-0.012, 0.008, tx.g - tx.r);
+            vec3 stem = ${stem} * l;
+            // leaves in the sun at the top turn first and stay lighter than those underneath
+            vec3 tint = vTint * (0.35 + 0.65 * l) * mix(vec3(1.0), vec3(1.06, 1.0, 0.94), vInfo.y);
+            float foot = mix(${foot.toFixed(2)}, 1.12, smoothstep(0.0, 0.75, vInfo.y));
+            diffuseColor.rgb = mix(stem, tint, leaf) * foot;
+            // hold the cut-out's coverage as it shrinks into the mip chain
+            vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
+            diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))) * 0.3;
+          }`,
+        normalFragment: 'normal = normalize(vNormal);',
+        lightsEnd: /* glsl */ `{
+          float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 2.0);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.16 * back + 0.03) * vInfo.y;
+        }`,
+      });
+      m.alphaToCoverage = true;
+      return m;
+    };
+    const twig = 'vec3(0.1, 0.075, 0.06)', straw = 'vec3(0.34, 0.25, 0.13)';
+    const shrubMat = material('shrub', twig, 0.05, 0.5), heathMat = material('heath', 'vTint', 0.015, 0.55), grassMat = material('grass', straw, 0.13, 0.5);
+
+    const mk = (type, geo, mat, cap, sw, sh) => {
       const m = new THREE.InstancedMesh(geo, mat, cap);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       m.instanceColor.setUsage(THREE.DynamicDrawUsage);
       m.count = 0;
       m.frustumCulled = false;
-      m.castShadow = shadow;
+      m.castShadow = false;
       m.receiveShadow = true;
+      m.userData = { type, sw, sh };
       this.group.add(m);
       return m;
     };
-    // knee-high shrubs: contact darkening comes from the AO pass; their own
-    // shadow-map shadows only speckle the whole meadow dark
-    const clumps = leaf ? leaf.rects.slice(0, 8) : null;
-    this.near = mk(shrubGeometry(clumps, leaf ? this.q.cards : 34, leaf ? 0.85 * Math.sqrt(44 / this.q.cards) : 1), near, this.q.nearCap, false);
-    this.mid = leaf ? mk(shrubGeometry(clumps, 12, 1.45), midPhoto, this.q.midCap, false) : mk(moundGeometry(), mid, this.q.midCap, false);
+    const nc = this.q.nearCap, mc = this.q.midCap;
+    const heathCards = { sides: 3, tops: 2, topAt: 0.62, spread: 0.2 };
+    this.near = [
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 2, topAt: 0.5, seed: 3 }), shrubMat, nc, 1.35, 0.72),
+      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 1.0, 0.42),
+      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.3, seed: 11 }), grassMat, nc, 0.95, 0.42),
+    ];
+    this.mid = [
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 1, topAt: 0.62, seed: 4 }), shrubMat, mc, 2.3, 0.82),
+      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 1, topAt: 0.7, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
+      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 2, tops: 0, spread: 0.3, seed: 12 }), grassMat, mc, 2.0, 0.5),
+    ];
+    this.meshes = [...this.near, ...this.mid];
   }
 
   setQuality(q) {
     const P = {
-      low: { nearR: 45, midR: 170, nearCap: 7000, midCap: 8000, step: 1.1, midStep: 3.4, cards: 30 },
-      medium: { nearR: 60, midR: 240, nearCap: 16000, midCap: 18000, step: 0.95, midStep: 3.0, cards: 40 },
-      high: { nearR: 80, midR: 320, nearCap: 30000, midCap: 36000, step: 0.85, midStep: 2.8, cards: 44 },
+      low: { nearR: 20, midR: 90, step: 0.68, midStep: 2.0, nearCap: 6000, midCap: 9000 },
+      medium: { nearR: 28, midR: 140, step: 0.58, midStep: 1.8, nearCap: 12000, midCap: 22000 },
+      high: { nearR: 36, midR: 200, step: 0.5, midStep: 1.65, nearCap: 20000, midCap: 42000 },
     };
     this.q = { ...(P[q] || P.medium), ...(this.q ? { nearCap: this.q.nearCap, midCap: this.q.midCap } : {}) };
-    this.cacheN?.clear();
-    this.lastN?.set(1e9, 0, 1e9);
-    this.lastM?.set(1e9, 0, 1e9);
+    this.setSeason();
   }
 
   setSeason() {
-    // instance colours depend on the season
+    // the cached plants carry the season's colours
     this.cacheN.clear();
     this.cacheM.clear();
     this.lastN.set(1e9, 0, 1e9);
     this.lastM.set(1e9, 0, 1e9);
   }
 
-  /**
-   * Density of shrub cover at a point (0..1) and how close it is to a trail.
-   * Huckleberry, heather and mountain ash carpet whole slopes of the
-   * subalpine band (a little lusher along the trails); above ~1,950 m, and
-   * in the odd grassy opening, they thin out.
-   */
-  _cover(x, z, n, out) {
+  /** How much of the ground plants cover here (0..1); fills n with the slope normal. */
+  _cover(x, z, n, y) {
     const hf = this.hf;
-    out.near = 0;
-    if (!hf.inside(x, z, 60)) return 0;
     if (hf.flagsAt(x, z) & (FLAG_LAKE | FLAG_ROAD) || hf.waterAt(x, z) > 0.2) return 0;
-    const y = hf.heightAt(x, z);
-    const band = smoothstep(1180, 1380, y) * (1 - smoothstep(1900, 2060, y));
-    if (band <= 0) return 0;
-    // up in the parkland the "forest" is fir clumps with shrubs between them
-    const park = smoothstep(1420, 1580, y) * (1 - smoothstep(1900, 2250, y));
-    const f0 = hf.forestAt(x, z), s = hf.snowAt(x, z), f = f0 * (1 - park * 0.8);
-    const near = 1 - smoothstep(3, 38, this.paths.trailDist(x, z, 40));
-    out.near = near;
-    const m = Math.max(hf.meadowAt(x, z), near * 0.75 * (1 - f), f0 * park * 0.9);
-    if (m < 0.08) return 0;
     hf.normalAt(x, z, n);
-    if (n.y < 0.6) return 0;
-    const along = Math.max(near, this.paths.trailNear(x, z) * 0.45);
-    // grassy openings and drier, sparser cover up high break up the carpet
-    const open = smoothstep(0.24, 0.36, fbm(x * 0.016 + 7.3, z * 0.016 - 2.9, 2) + near * 0.05);
-    const dry = 1 - smoothstep(1820, 2020, y) * 0.6;
-    return smoothstep(0.08, 0.35, m) * (1 - f * 0.7) * (1 - smoothstep(0.3, 0.55, s)) * band * (0.8 + 0.2 * along) * open * dry;
+    if (n.y < 0.58) return 0;
+    const alpine = smoothstep(1900, 2250, y);
+    const park = smoothstep(1420, 1580, y) * (1 - alpine);
+    const f0 = smoothstep(0.12, 0.5, hf.forestAt(x, z)), f = f0 * (1 - park * 0.85);
+    const m = Math.max(smoothstep(0.08, 0.55, hf.meadowAt(x, z)) * (1 - alpine * 0.75), f0 * park * 0.95);
+    const s = hf.snowAt(x, z) * smoothstep(1950, 2150, y);
+    return m * (1 - f * 0.85) * (1 - smoothstep(0.3, 0.55, s)) * smoothstep(0.58, 0.7, n.y);
   }
 
   _cell(cache, size, step, cx, cz) {
@@ -308,21 +192,32 @@ export class MeadowCarpet {
     let c = cache.get(k);
     if (c) return c;
     const rnd = mulberry32(hash2(cx * 11 + size, cz * 5 + 3));
-    const out = [];
-    const n = new THREE.Vector3(), info = { near: 0 };
-    const summer = this.atmo.season === 'summer';
-    const D = Math.round(size / step);
+    const out = [], n = new THREE.Vector3(), mo = {};
+    const summer = this.atmo.season === 'summer', hf = this.hf;
+    const D = Math.round(size / step), g = size / D, near = size === NEAR_CELL;
     for (let i = 0; i < D; i++) {
       for (let j = 0; j < D; j++) {
-        const x = cx * size + (i + rnd()) * step, z = cz * size + (j + rnd()) * step;
-        const r1 = rnd(), r2 = rnd();
-        const p = Math.min(1, this._cover(x, z, n, info) * 1.8);
-        if (r1 > p) continue;
-        if (this.paths.trailDist(x, z, 2) < 0.8 + r2 * 0.5 || this.paths.clearance(x, z) < 0.8) continue;
-        // lush and knee-high along the trail, a little lower further out
-        const y = this.hf.heightAt(x, z);
-        const col = mosaicColor(x, z, y, summer);
-        out.push(x, y - 0.08, z, (0.75 + r2 * 0.5) * (1 + info.near * 0.25), r1 * 40, col[0], col[1], col[2]);
+        const x = cx * size + (i + rnd()) * g, z = cz * size + (j + rnd()) * g;
+        const r1 = rnd(), r2 = rnd(), r3 = rnd();
+        if (!hf.inside(x, z, 60)) continue;
+        const y = hf.heightAt(x, z);
+        const p = this._cover(x, z, n, y);
+        if (r1 > p * 1.15) continue;
+        mosaicAt(x, z, y, summer, mo);
+        // shrubs hold to the snow-free band; below and above it their place is grass
+        const band = smoothstep(1150, 1350, y) * (1 - smoothstep(1980, 2100, y));
+        const type = r2 < mo.huck * band ? SHRUB : r2 < (mo.huck + mo.heath) * band ? HEATH : GRASS;
+        const trail = this.paths.trailDist(x, z, 3), room = type === SHRUB ? 0.75 : type === HEATH ? 0.45 : 0.2;
+        if (trail < 0.55 + room + r3 * 0.35 || this.paths.clearance(x, z) < room) continue;
+        // bushes are a metre across: they need fewer spots than the grass does
+        const share = type === SHRUB ? 0.5 : type === HEATH ? 0.6 : 1;
+        if (near && r1 > p * 1.15 * share) continue;
+        const col = type === SHRUB ? mo.bush : type === HEATH ? mo.heathCol : mo.grass;
+        const v = 0.86 + r3 * 0.28;
+        let s = 0.72 + 0.56 * rnd();
+        if (type === SHRUB) s *= 0.75 + 0.4 * fbm(x * 0.09, z * 0.09, 2) * 1.2;       // thickets rise and fall
+        else if (type === GRASS) s *= 0.7 + 0.6 * smoothstep(0.55, 2.2, trail);        // trodden short beside the trail
+        out.push(type, x, y - 0.03, z, s, r3 * 40, col[0] * v, col[1] * v, col[2] * v, -n.x / n.y, -n.z / n.y);
       }
     }
     c = Float32Array.from(out);
@@ -331,35 +226,37 @@ export class MeadowCarpet {
     return c;
   }
 
-  _fill(mesh, cache, size, step, focus, r0, r1, sw, sh) {
-    const a = mesh.instanceMatrix.array, cap = mesh.instanceMatrix.count, ca = mesh.instanceColor.array;
-    let i = 0;
-    const cr = Math.ceil(r1 / size);
+  _fill(meshes, cache, size, step, focus, r0, r1) {
+    const cr = Math.ceil(r1 / size), n = [0, 0, 0];
     const fx = Math.floor(focus.x / size), fz = Math.floor(focus.z / size);
-    outer: for (let dz = -cr; dz <= cr; dz++) {
+    for (let dz = -cr; dz <= cr; dz++) {
       for (let dx = -cr; dx <= cr; dx++) {
         const d = this._cell(cache, size, step, fx + dx, fz + dz);
-        for (let o = 0; o < d.length; o += 8) {
-          const x = d[o], z = d[o + 2];
-          const dist = Math.hypot(x - focus.x, z - focus.z);
+        for (let o = 0; o < d.length; o += REC) {
+          const x = d[o + 1], z = d[o + 3], dist = Math.hypot(x - focus.x, z - focus.z);
           if (dist > r1 || dist < r0) continue;
-          if (i >= cap) break outer;
-          let s = d[o + 3];
-          s *= smoothstep(r1, r1 * 0.85, dist) * (r0 > 0 ? smoothstep(r0 * 0.9, r0 * 1.1, dist) * 0.5 + 0.5 : 1);
-          const rot = d[o + 4], c = Math.cos(rot), sn = Math.sin(rot), off = i * 16;
-          const w = s * sw, h = s * sh;
-          a[off] = c * w; a[off + 1] = 0; a[off + 2] = -sn * w; a[off + 3] = 0;
+          const mesh = meshes[d[o]], i = n[d[o]];
+          if (i >= mesh.instanceMatrix.count) continue;
+          n[d[o]]++;
+          // plants shrink into the ground at the outer edge rather than pop
+          const s = d[o + 4] * smoothstep(r1, r1 * 0.82, dist) * (r0 > 0 ? smoothstep(r0, r0 * 1.2, dist) * 0.6 + 0.4 : 1);
+          const a = mesh.instanceMatrix.array, off = i * 16, rot = d[o + 5], c = Math.cos(rot), sn = Math.sin(rot);
+          const w = s * mesh.userData.sw, h = s * mesh.userData.sh, gx = d[o + 9], gz = d[o + 10];
+          // sheared so the foot of each plant follows the slope while its stems stay upright
+          a[off] = c * w; a[off + 1] = (c * gx - sn * gz) * w; a[off + 2] = -sn * w; a[off + 3] = 0;
           a[off + 4] = 0; a[off + 5] = h; a[off + 6] = 0; a[off + 7] = 0;
-          a[off + 8] = sn * w; a[off + 9] = 0; a[off + 10] = c * w; a[off + 11] = 0;
-          a[off + 12] = x; a[off + 13] = d[o + 1]; a[off + 14] = z; a[off + 15] = 1;
-          ca[i * 3] = d[o + 5]; ca[i * 3 + 1] = d[o + 6]; ca[i * 3 + 2] = d[o + 7];
-          i++;
+          a[off + 8] = sn * w; a[off + 9] = (sn * gx + c * gz) * w; a[off + 10] = c * w; a[off + 11] = 0;
+          a[off + 12] = x; a[off + 13] = d[o + 2]; a[off + 14] = z; a[off + 15] = 1;
+          mesh.instanceColor.array.set(d.subarray(o + 6, o + 9), i * 3);
         }
       }
     }
-    mesh.count = i;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor.needsUpdate = true;
+    meshes.forEach((m, t) => {
+      m.count = n[t];
+      m.visible = n[t] > 0;
+      m.instanceMatrix.needsUpdate = true;
+      m.instanceColor.needsUpdate = true;
+    });
   }
 
   update(focus) {
@@ -367,13 +264,13 @@ export class MeadowCarpet {
     this.group.visible = !winter;
     if (winter) return;
     const q = this.q;
-    if (Math.hypot(focus.x - this.lastN.x, focus.z - this.lastN.z) > 5) {
+    if (Math.hypot(focus.x - this.lastN.x, focus.z - this.lastN.z) > 3) {
       this.lastN.copy(focus);
-      this._fill(this.near, this.cacheN, NEAR_CELL, q.step, focus, 0, q.nearR, 1.55, 0.95);
+      this._fill(this.near, this.cacheN, NEAR_CELL, q.step, focus, 0, q.nearR);
     }
-    if (Math.hypot(focus.x - this.lastM.x, focus.z - this.lastM.z) > 18) {
+    if (Math.hypot(focus.x - this.lastM.x, focus.z - this.lastM.z) > 8) {
       this.lastM.copy(focus);
-      this._fill(this.mid, this.cacheM, MID_CELL, q.midStep, focus, q.nearR * 0.8, q.midR, 1.7, 0.95);
+      this._fill(this.mid, this.cacheM, MID_CELL, q.midStep, focus, q.nearR * 0.72, q.midR);
     }
   }
 }

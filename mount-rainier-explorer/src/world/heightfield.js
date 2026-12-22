@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp } from '../core/noise.js';
+import { clamp, smoothstep } from '../core/noise.js';
 
 export const FLAG_LAKE = 1;
 export const FLAG_RIVER = 2;
@@ -88,6 +88,7 @@ export class Heightfield {
     }
     this._buildNormals();
     this._buildRiparian();
+    this._healMeadow();
     this._buildTextures();
     if (dt) this._buildDetail(dt);
   }
@@ -169,6 +170,35 @@ export class Heightfield {
       for (let z = 0; z < R; z++) {
         out[z * R + x] = Math.min(255, (acc / (2 * r + 1)) * 600);
         acc += tmp[Math.min(z + r + 1, R - 1) * R + x] - tmp[Math.max(z - r, 0) * R + x];
+      }
+    }
+  }
+
+  /**
+   * Land cover comes from 10 m imagery that reads lodge roofs, car parks and
+   * worn lawns as bare rock. In the subalpine band, small bare gaps on gentle
+   * ground that sits in the middle of vegetation become meadow again; big bare
+   * areas (moraines, river bars, talus) keep their own surroundings and stay.
+   */
+  _healMeadow() {
+    const R = this.res, c = this.cover, r = 7, W = 2 * r + 1;
+    const veg = new Float32Array(R * R), tmp = new Float32Array(R * R);
+    for (let i = 0; i < R * R; i++) veg[i] = Math.min(255, c[i * 4] + c[i * 4 + 1]);
+    for (let z = 0; z < R; z++) {
+      let a = 0;
+      for (let x = -r; x <= r; x++) a += veg[z * R + clamp(x, 0, R - 1)];
+      for (let x = 0; x < R; x++) { tmp[z * R + x] = a / W; a += veg[z * R + Math.min(x + r + 1, R - 1)] - veg[z * R + Math.max(x - r, 0)]; }
+    }
+    for (let x = 0; x < R; x++) {
+      let a = 0;
+      for (let z = -r; z <= r; z++) a += tmp[clamp(z, 0, R - 1) * R + x];
+      for (let z = 0; z < R; z++) {
+        const i = z * R + x, h = this.heights[i], around = a / W;
+        a += tmp[Math.min(z + r + 1, R - 1) * R + x] - tmp[Math.max(z - r, 0) * R + x];
+        if (h < 1150 || h > 1950 || around < 95 || this.flags[i] & (FLAG_LAKE | FLAG_RIVER)) continue;
+        const flat = smoothstep(0.86, 0.95, this.normals[i * 4 + 1] / 255);
+        const want = 215 * smoothstep(95, 150, around) * flat * (1 - this.riparian[i] / 255) - c[i * 4];
+        if (want > c[i * 4 + 1]) c[i * 4 + 1] = want;
       }
     }
   }

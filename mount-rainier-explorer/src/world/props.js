@@ -169,6 +169,6 @@ export async function loadCards(assets, { anisotropy = 8 } = {}) {
     const by = (prefix) => list.filter((r) => r.card.startsWith(prefix));
     return { map, normalMap, rects: list, by, size: map.image.width };
   };
-  const [fir, leaf, grass] = await Promise.all([atlas('fir_cards'), atlas('leaf_cards'), atlas('grass_cards')]);
-  return { fir, leaf, grass };
+  const [bough, leaf, grass, meadow] = await Promise.all([atlas('bough_cards'), atlas('leaf_cards'), atlas('grass_cards'), atlas('meadow_cards')]);
+  return { bough, leaf, grass, meadow };
 }

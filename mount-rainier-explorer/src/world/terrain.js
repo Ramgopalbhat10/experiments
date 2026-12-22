@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { stylize } from './materials.js';
-import { HEIGHT_GLSL, NOISE_GLSL, MEADOW_GLSL } from '../shaders/common.glsl.js';
+import { HEIGHT_GLSL, NOISE_GLSL } from '../shaders/common.glsl.js';
+import { MOSAIC_GLSL, mosaicTexture } from './mosaic.js';
 
 /**
  * Geometry-clipmap terrain: nested square grids centred on the camera, each
@@ -62,43 +63,54 @@ uniform sampler2D uSat;
 uniform float uSatGain, uSatMix;
 #endif
 
-// --- photo-scanned ground detail (near the camera) ---------------------------
-float gNear = 0.0;     // how much scanned detail is visible here (0 far away)
+// --- photo-scanned ground detail ---------------------------------------------
 vec3 gP = vec3(0.0);   // world-space normal perturbation from the detail maps
 float gSnowSpec = 0.0; // how much of this ground is snow or ice (for the sun's sheen and glints)
-struct Det { vec3 c; vec3 p; };
+float gAO = 1.0;       // crevice shading that also dims the sky light
+// c = colour as a ratio to the layer's own mean, p = normal nudge, l = height-ish luminance ratio
+struct Det { vec3 c; vec3 p; float l; };
+const Det DET0 = Det(vec3(1.0), vec3(0.0), 1.0);
 #ifdef USE_DETAIL
 uniform highp sampler2DArray uDetC;
 uniform highp sampler2DArray uDetN;
-// the layer's own average colour (its smallest mip), so detail keeps our palette
+// layers are sampled inside branches, so the footprint is passed in explicitly
+vec3 gDx, gDy;
 vec3 detMean(float layer) { return max(textureLod(uDetC, vec3(0.5, 0.5, layer), 12.0).rgb, vec3(0.015)); }
-Det detPlanar(vec3 wp, float layer, float scale, float bump, float far) {
-  vec2 uv = wp.xz / scale;
-  vec3 a = texture(uDetC, vec3(uv, layer)).rgb;
-  vec3 nn = texture(uDetN, vec3(uv, layer)).xyz;
-  if (far > 0.05) {
-    // a second, rotated and larger sample hides the tiling further out
-    vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.27 + 0.37;
-    a = mix(a, texture(uDetC, vec3(uv2, layer)).rgb, far * 0.55);
-    nn = mix(nn, texture(uDetN, vec3(uv2, layer)).xyz, far * 0.55);
-  }
-  vec2 t = nn.xy * 2.0 - 1.0;
-  return Det(a / detMean(layer), vec3(t.x, 0.0, -t.y) * bump);
+Det detOut(vec3 a, vec3 p, float layer, float keep) {
+  vec3 k = a / detMean(layer);
+  float l = dot(k, vec3(0.3, 0.59, 0.11));
+  return Det(mix(vec3(l), k, keep), p, l);   // the scans' own tints stay out of Rainier's palette
 }
-Det detTri(vec3 wp, vec3 n, float layer, float scale, float bump) {
-  vec3 bw = pow(abs(n), vec3(4.0));
+Det detPlanar(vec3 wp, float layer, float scale, float bump, float keep) {
+  vec2 uv = wp.xz / scale, dx = gDx.xz / scale, dy = gDy.xz / scale;
+  // two copies, rotated and scaled against each other and swapped by a slow
+  // noise, so the tiling never lines up
+  mat2 r = mat2(0.8, -0.6, 0.6, 0.8) * 0.63;
+  float m = smoothstep(0.35, 0.65, vnoise(wp.xz * 1.3 / scale + layer * 7.0));
+  vec3 a = vec3(0.0), n = vec3(0.0);
+  if (m < 0.99) { a += textureGrad(uDetC, vec3(uv, layer), dx, dy).rgb * (1.0 - m); n += textureGrad(uDetN, vec3(uv, layer), dx, dy).xyz * (1.0 - m); }
+  if (m > 0.01) {
+    a += textureGrad(uDetC, vec3(r * uv + 0.37, layer), r * dx, r * dy).rgb * m;
+    vec3 q = textureGrad(uDetN, vec3(r * uv + 0.37, layer), r * dx, r * dy).xyz * 2.0 - 1.0;
+    q.xy = q.xy * mat2(0.8, -0.6, 0.6, 0.8);
+    n += (q * 0.5 + 0.5) * m;
+  }
+  vec2 t = n.xy * 2.0 - 1.0;
+  return detOut(a, vec3(t.x, 0.0, -t.y) * bump, layer, keep);
+}
+Det detTri(vec3 wp, vec3 n, float layer, float scale, float bump, float keep) {
+  vec3 bw = pow(abs(n), vec3(5.0));
   bw /= (bw.x + bw.y + bw.z);
-  vec2 ux = wp.zy / scale, uy = wp.xz / scale, uz = wp.xy / scale;
-  vec3 a = texture(uDetC, vec3(ux, layer)).rgb * bw.x + texture(uDetC, vec3(uy, layer)).rgb * bw.y + texture(uDetC, vec3(uz, layer)).rgb * bw.z;
-  vec2 tx = texture(uDetN, vec3(ux, layer)).xy * 2.0 - 1.0;
-  vec2 ty = texture(uDetN, vec3(uy, layer)).xy * 2.0 - 1.0;
-  vec2 tz = texture(uDetN, vec3(uz, layer)).xy * 2.0 - 1.0;
-  vec3 p = vec3(0.0, tx.y, tx.x) * bw.x + vec3(ty.x, 0.0, ty.y) * bw.y + vec3(tz.x, tz.y, 0.0) * bw.z;
-  return Det(a / detMean(layer), p * bump);
+  vec3 a = vec3(0.0), p = vec3(0.0);
+  vec3 q = wp / scale, dx = gDx / scale, dy = gDy / scale;
+  if (bw.x > 0.03) { a += textureGrad(uDetC, vec3(q.zy, layer), dx.zy, dy.zy).rgb * bw.x; vec2 t = textureGrad(uDetN, vec3(q.zy, layer), dx.zy, dy.zy).xy * 2.0 - 1.0; p += vec3(0.0, t.y, t.x) * bw.x; }
+  if (bw.y > 0.03) { a += textureGrad(uDetC, vec3(q.xz, layer), dx.xz, dy.xz).rgb * bw.y; vec2 t = textureGrad(uDetN, vec3(q.xz, layer), dx.xz, dy.xz).xy * 2.0 - 1.0; p += vec3(t.x, 0.0, -t.y) * bw.y; }
+  if (bw.z > 0.03) { a += textureGrad(uDetC, vec3(q.xy, layer), dx.xy, dy.xy).rgb * bw.z; vec2 t = textureGrad(uDetN, vec3(q.xy, layer), dx.xy, dy.xy).xy * 2.0 - 1.0; p += vec3(t.x, t.y, 0.0) * bw.z; }
+  return detOut(a / max(step(0.03, bw.x) * bw.x + step(0.03, bw.y) * bw.y + step(0.03, bw.z) * bw.z, 0.01), p * bump, layer, keep);
 }
 #endif
 
-${MEADOW_GLSL}
+${MOSAIC_GLSL}
 
 // 2D cellular noise: x = distance to nearest feature, y = its random id
 vec2 cells(vec2 p) {
@@ -113,95 +125,42 @@ vec2 cells(vec2 p) {
   return vec2(bd, id);
 }
 
-// Subalpine meadow: the autumn mosaic across whole slopes of the subalpine
-// band, as at Paradise, fading to its regional average once the clumps are
-// smaller than a pixel. Far slopes stay red and gold, only a little muted by
-// the haze (the fog pass does the rest).
-vec3 meadowColor(vec2 p, float h, float detail, float camDist, float fall, float fw) {
-  vec3 mosaic = meadowPatchHF(p, h, uSeason, fw) * 0.8;
-  float far = smoothstep(1500.0, 9000.0, camDist);
-  mosaic = mix(vec3(luma(mosaic)), mosaic, 1.0 - 0.25 * far);
-  // outside the fall band: cured grass, heather and bare pumice soil
-  vec3 tundra = mix(srgb(vec3(0.40, 0.35, 0.23)), srgb(vec3(0.30, 0.31, 0.19)), vnoise(p * 0.05));
-  vec3 c = mix(tundra * 0.85, mosaic, fall);
-  if (uSeason < 0.5) {
-    float fl = smoothstep(0.66, 0.82, vnoise(p * 0.09)) * detail * fall;
-    vec3 flower = mix(srgb(vec3(0.85, 0.28, 0.5)), srgb(vec3(0.5, 0.42, 0.85)), step(0.5, vnoise(p * 0.02 + 4.0)));
-    c = mix(c, flower, fl * 0.5);
+// Rainier's rock: stacked andesite flows. Bands follow the contour with a slow
+// dip, broken up along their length; x = tone (0 dark .. 1 pale), y = ledge
+// (1 on the treads where snow and rubble lie, 0 on the risers).
+vec2 strata(vec3 wp, float fw) {
+  float dip = wp.y + 42.0 * (vnoise(wp.xz * 0.0021) + 0.5 * vnoise(wp.xz * 0.0067)) + dot(wp.xz, vec2(0.018, -0.011));
+  float s = 0.0, l = 0.0, w = 0.0;
+  // three bed thicknesses, each dropped once it is thinner than a pixel
+  for (int i = 0; i < 3; i++) {
+    float T = i == 0 ? 58.0 : i == 1 ? 21.0 : 7.0;
+    float k = (i == 0 ? 0.45 : i == 1 ? 0.33 : 0.22) * (1.0 - smoothstep(0.22, 0.6, fw / T));
+    if (k <= 0.0) continue;
+    float u = dip / T + float(i) * 3.7, id = floor(u), f = u - id;
+    float along = vnoise(vec2(dot(wp.xz, vec2(0.7, 0.7)) / (T * 5.0) + id * 13.1, id * 7.7));
+    s += k * mix(hash12(vec2(id, float(i))), along, 0.55);
+    l += k * smoothstep(0.45, 0.95, f + (along - 0.5) * 0.5);
+    w += k;
   }
-  // near the hiker this is the ground between the shrubs: leaf litter in their shade
-  float under = (1.0 - smoothstep(40.0, 180.0, camDist)) * fall;
-  c = mix(c, mix(vec3(luma(c)), c, 0.7) * 0.72, under);
-  // speckle: leaves and twigs within a bush
-  c *= mix(1.0, 0.8 + 0.26 * vnoise(p * 3.1) + 0.16 * vnoise(p * 8.3), 1.0 - smoothstep(0.08, 0.35, fw));
-  return c;
-}
-
-// Talus and rubble: grey-brown andesite blocks, streaked down the fall line
-vec3 talusColor(vec3 wp, vec3 n, float h, float detail) {
-  vec2 dir = normalize(n.xz + 1e-4);
-  vec2 perp = vec2(-dir.y, dir.x);
-  // fall-line streaks are a distance cue; up close they would read as planks
-  float gully = mix(0.5 + 0.3 * (vnoise(wp.xz * 0.08) - 0.5), fbm3(vec2(dot(wp.xz, perp) * 0.035, dot(wp.xz, dir) * 0.004)),
-                    smoothstep(40.0, 250.0, length(wp - cameraPosition)));
-  vec3 a = srgb(vec3(0.50, 0.45, 0.39)), b = srgb(vec3(0.38, 0.32, 0.27)), rust = srgb(vec3(0.47, 0.33, 0.24));
-  vec3 c = mix(a, b, smoothstep(0.3, 0.7, gully));
-  c = mix(c, rust, smoothstep(0.55, 0.8, fbm3(wp.xz * 0.002 + h * 0.004)) * 0.6);
-  c *= 0.78 + 0.4 * gully;
-  if (detail > 0.01) {
-    // individual stones near the camera
-    vec2 st = cells(wp.xz * 1.6);
-    vec2 big = cells(wp.xz * 0.35 + 3.3);
-    float stone = 0.75 + 0.5 * st.y;
-    float gap = 1.0 - 0.4 * smoothstep(0.5, 0.8, st.x);   // cracks toward the cell edges
-    float boulder = smoothstep(0.55, 0.2, big.x) * step(0.6, big.y);
-    vec3 near = c * stone * gap;
-    near = mix(near, c * (0.9 + 0.35 * big.y) * (1.1 - big.x * 0.6), boulder);
-    c = mix(c, near, detail);
-  }
-  return c;
+  return w > 0.0 ? vec2(mix(0.5, s / w, min(1.0, w * 1.6)), mix(0.4, l / w, min(1.0, w * 1.6))) : vec2(0.5, 0.4);
 }
 
 vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec2 uv = (wp.xz + uHFf.x) / (2.0 * uHFf.x);
   vec4 cov = texture2D(uCover, uv);
   float glacier = texture2D(uNormalTex, uv).a;
-  float trail = texture2D(uTrail, uv).r;
   float slope = 1.0 - n.y;
   float h = wp.y;
-  float detail = 1.0 - smoothstep(120.0, 700.0, camDist);
+  vec3 ddx = dFdx(wp), ddy = dFdy(wp);
+  float lx = length(ddx), ly = length(ddy);
+  float fw = sqrt(lx * ly), fmin = min(lx, ly);
   float n1 = fbm3(wp.xz * 0.004);
   float n2 = vnoise(wp.xz * 0.03);
-  float n3 = mix(0.5, vnoise(wp.xz * 0.35), 1.0 - smoothstep(300.0, 2500.0, camDist));
+  float n3 = mix(0.5, vnoise(wp.xz * 0.35), 1.0 - smoothstep(0.6, 2.0, fw));
   float hj = h + (n1 - 0.5) * 220.0;
+  float autumn = step(0.5, uSeason) * step(uSeason, 1.5);
 
-  // Rainier's andesite: grey-brown low down, dark rust and purple-brown on the cone
-  vec3 rock = mix(srgb(vec3(0.42, 0.37, 0.33)), srgb(vec3(0.53, 0.43, 0.35)), smoothstep(0.35, 0.75, fbm3(vec2(wp.x * 0.002, h * 0.02))));
-  vec3 cone = mix(srgb(vec3(0.30, 0.22, 0.20)), srgb(vec3(0.46, 0.28, 0.22)), smoothstep(0.3, 0.8, fbm3(vec2(wp.x * 0.003 + h * 0.01, wp.z * 0.003))));
-  rock = mix(rock, cone, smoothstep(1900.0, 2500.0, h));
-  // horizontal lava-flow bands on cliffs
-  rock *= 0.82 + 0.3 * n3 + 0.07 * sin(h * 0.09 + fbm3(wp.xz * 0.01) * 9.0) * (1.0 - smoothstep(800.0, 4000.0, camDist));
-  vec3 talus = talusColor(wp, n, h, detail);
-  vec3 soil = srgb(vec3(0.36, 0.28, 0.19));
-
-  // autumn colour covers the subalpine band wherever shrubs can hold on
-  float band = smoothstep(1250.0, 1420.0, hj) * (1.0 - smoothstep(1860.0, 2020.0, hj));
-  float fall = band * (1.0 - smoothstep(0.4, 0.6, slope));
-  // lowland openings (avalanche chutes, clearings): vine maple gold and bracken
-  float low = 1.0 - smoothstep(1100.0, 1350.0, hj);
-  // pixel footprint on the ground, for filtering the clump mosaic
-  float fwm = sqrt(length(dFdx(wp)) * length(dFdy(wp)));
-  vec3 meadow = meadowColor(wp.xz, h, detail, camDist, fall, fwm);
-  vec3 lowland = uSeason < 0.5 ? srgb(vec3(0.2, 0.3, 0.1)) : mix(srgb(vec3(0.42, 0.34, 0.12)), srgb(vec3(0.3, 0.3, 0.12)), n2);
-  meadow = mix(meadow, lowland * (0.85 + 0.3 * n3), low * 0.8);
-
-  vec3 canopy = mix(srgb(vec3(0.075, 0.17, 0.12)), srgb(vec3(0.12, 0.22, 0.13)), n1);
-  canopy = mix(canopy, srgb(vec3(0.14, 0.22, 0.13)), smoothstep(1300.0, 1800.0, h) * 0.6);
-  // needle duff and moss under the conifers
-  vec3 floorCol = mix(srgb(vec3(0.30, 0.22, 0.14)), srgb(vec3(0.20, 0.26, 0.11)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
-  vec3 forest = mix(floorCol, canopy, smoothstep(uTreeFar * 0.55, uTreeFar * 0.95, camDist));
-
-  // vegetation cover thins out with altitude however green the satellite says it is
+  // --- what grows or lies here ------------------------------------------------
   float alpine = smoothstep(1900.0, 2250.0, hj);
   float veg = smoothstep(0.08, 0.55, cov.g) * (1.0 - alpine * 0.75);
   float fst = smoothstep(0.12, 0.5, cov.r);
@@ -210,162 +169,229 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float park = smoothstep(1420.0, 1580.0, hj) * (1.0 - alpine);
   veg = max(veg, fst * park * 0.95);
   fst *= 1.0 - park * 0.85;
-
-  // scanned detail: each ground type is modulated by its own photo texture
-  gNear = 1.0 - smoothstep(110.0, 240.0, camDist);
-  Det dMeadow = Det(vec3(1.0), vec3(0.0)), dForest = dMeadow, dCliff = dMeadow, dTalus = dMeadow, dSoil = dMeadow, dSnow = dMeadow, dRiver = dMeadow;
-#ifdef USE_DETAIL
-  if (gNear > 0.0) {
-    float far = smoothstep(12.0, 70.0, camDist);
-    dMeadow = detPlanar(wp, 0.0, 2.4, 0.55, far);
-    dForest = detPlanar(wp, 1.0, 2.8, 0.6, far);
-    dCliff = detTri(wp, n, 2.0, 7.0, 0.9);
-    dTalus = detPlanar(wp, 3.0, 3.6, 0.9, far);
-    dSoil = detPlanar(wp, 4.0, 3.0, 0.8, far);
-    dSnow = detPlanar(wp, 5.0, 4.5, 0.35, far);
-    dRiver = detPlanar(wp, 6.0, 2.2, 0.8, far);
-    // the rock scans' own tints (a violet cast in the talus) stay out of Rainier's andesite
-    dTalus.c = mix(vec3(dot(dTalus.c, vec3(0.3, 0.59, 0.11))), dTalus.c, 0.3);
-    dCliff.c = mix(vec3(dot(dCliff.c, vec3(0.3, 0.59, 0.11))), dCliff.c, 0.35);
-    // the grass scan lends its texture, not its green, to the shrub mosaic
-    dMeadow.c = mix(vec3(dot(dMeadow.c, vec3(0.3, 0.59, 0.11))), dMeadow.c, uSeason < 0.5 ? 1.0 : 0.15);
-  }
-#endif
-  #define DET(col, d, k) (col * mix(vec3(1.0), d.c, gNear * k))
-  talus = DET(talus, dTalus, 0.9);
-  soil = DET(soil, dSoil, 0.9);
-  rock = DET(rock, dCliff, 0.85);
-  meadow = DET(meadow, dMeadow, 0.8);
-  forest = DET(forest, dForest, 0.85);
-
-  float a1 = smoothstep(1700.0, 1150.0, h) * 0.7;
-  float a2 = smoothstep(0.42, 0.65, slope + (n1 - 0.5) * 0.25);
-  float a3 = veg * (1.0 - smoothstep(0.42, 0.62, slope));
-  float a5 = smoothstep(0.58, 0.78, slope) * (1.0 - fst * 0.6);
-  vec3 c = mix(talus, soil, a1);
-  vec3 P = mix(dTalus.p, dSoil.p, a1);
-  c = mix(c, rock, a2);        P = mix(P, dCliff.p, a2);
-  c = mix(c, meadow, a3);      P = mix(P, dMeadow.p, a3);
-  c = mix(c, forest, fst);     P = mix(P, dForest.p, fst);
-  c = mix(c, rock, a5);        P = mix(P, dCliff.p, a5);
-
-  // River gravel bars (braided glacial rivers are wide and grey)
-  // (only on flat valley floors: in a canyon the river runs over rock)
   float valley = 1.0 - smoothstep(0.12, 0.3, slope);
   float riv = smoothstep(0.55, 0.85, cov.a) * valley;
-  c = mix(c, srgb(vec3(0.30, 0.27, 0.2)), smoothstep(0.15, 0.4, cov.a) * (1.0 - riv) * 0.6 * valley);
-  vec3 gravel = mix(srgb(vec3(0.5, 0.48, 0.44)), srgb(vec3(0.4, 0.41, 0.4)), n2) * (0.85 + 0.3 * n3);
-  gravel = DET(gravel, dRiver, 0.9);
-  c = mix(c, gravel, riv * 0.85);
-  P = mix(P, dRiver.p, riv * 0.85);
+  float aSoil = smoothstep(1700.0, 1150.0, h) * 0.7;
+  float aRock = smoothstep(0.36, 0.56, slope + (n1 - 0.5) * 0.25 + (n3 - 0.5) * 0.12);
+  float aVeg = veg * (1.0 - smoothstep(0.38, 0.56, slope + (n3 - 0.5) * 0.12));
+  aRock = max(aRock * (1.0 - aVeg) * (1.0 - fst * 0.75), smoothstep(0.52, 0.7, slope) * (1.0 - fst * 0.6));
 
-  // the satellite knows where rock breaks through the ice (cleavers, ridges,
-  // nunataks, bare moraine): in late summer, as in September, that's where it's dark
-  float satRock = 0.0;
+  // --- the sky's view of it: rock ribs through the ice, moraines, stands -------
+  vec3 sat = vec3(0.0);
+  float satW = 0.0, sl = 0.5, satRock = 0.0;
 #ifdef USE_SAT
   if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) {
-    vec3 s0 = texture2D(uSat, uv).rgb;
-    float sl0 = dot(s0, vec3(0.2126, 0.7152, 0.0722));
-    // dark rock, or warm brown rock (cleavers, moraine) short of snow-white;
-    // blue-grey shadowed snow stays snow
-    satRock = max(1.0 - smoothstep(0.3, 0.5, sl0), (1.0 - smoothstep(0.6, 0.82, sl0)) * smoothstep(0.0, 0.06, s0.r - s0.b));
+    sat = texture2D(uSat, uv).rgb * uSatGain;
+    satW = 1.0;
+    sl = luma(sat);
+    // dark, or warm-toned short of snow-white: rock. Blue-grey shadowed snow stays snow.
+    satRock = max(1.0 - smoothstep(0.32, 0.56, sl), (1.0 - smoothstep(0.7, 0.93, sl)) * smoothstep(0.02, 0.09, sat.r - sat.b));
   }
 #endif
-  // Snow & ice
-  vec3 snowCol = srgb(vec3(0.93, 0.95, 0.99));
+
+  // --- rock -------------------------------------------------------------------
+  vec2 st = strata(wp, fmin * 0.7 + fw * 0.3);
+  float cone = smoothstep(1850.0, 2350.0, h);
+  float patchy = smoothstep(0.3, 0.75, fbm3(vec2(wp.x * 0.003 + h * 0.004, wp.z * 0.003)));
+  // grey and tan andesite low down; purple-brown, rust and charcoal on the volcano
+  vec3 rock = mix(srgb(vec3(0.34, 0.32, 0.30)), srgb(vec3(0.60, 0.55, 0.48)), st.x * 0.75 + patchy * 0.25);
+  vec3 coneRock = mix(srgb(vec3(0.21, 0.175, 0.185)), srgb(vec3(0.45, 0.35, 0.33)), st.x);
+  coneRock = mix(coneRock, coneRock * vec3(1.18, 0.92, 0.82), patchy * 0.7);
+  rock = mix(rock, coneRock, cone);
+  // rubble and scree: the same stone broken up, paler, sorted into fall-line streaks
+  vec2 fall2 = normalize(n.xz + 1e-4);
+  float gully = fbm3(vec2(dot(wp.xz, vec2(-fall2.y, fall2.x)) * 0.05, dot(wp.xz, fall2) * 0.007));
+  vec3 talus = mix(srgb(vec3(0.46, 0.43, 0.39)), srgb(vec3(0.56, 0.51, 0.45)), n2);
+  talus = mix(talus, srgb(vec3(0.42, 0.33, 0.29)), smoothstep(0.35, 0.7, patchy) * (0.35 + 0.4 * cone));
+  talus *= mix(1.0, 0.72 + 0.56 * gully, smoothstep(0.05, 0.25, slope) * smoothstep(30.0, 200.0, camDist));
+  vec3 soil = srgb(vec3(0.36, 0.29, 0.21)) * (0.85 + 0.3 * n3);
+
+  // --- plants -----------------------------------------------------------------
+  Mosaic mo = mosaicAt(wp.xz, h, uSeason, fw);
+  float band = smoothstep(1150.0, 1350.0, hj) * (1.0 - smoothstep(1880.0, 2080.0, hj));
+  vec3 meadow = mo.col;
+  // outside the shrub band: cured grass, heather and bare pumice
+  vec3 tundra = mix(srgb(vec3(0.46, 0.41, 0.30)), srgb(vec3(0.33, 0.34, 0.22)), mo.heath * 0.7 + 0.3 * n2);
+  vec3 lowland = uSeason < 0.5 ? srgb(vec3(0.24, 0.33, 0.12)) : mix(srgb(vec3(0.44, 0.38, 0.19)), srgb(vec3(0.31, 0.33, 0.15)), n2);
+  meadow = mix(meadow, hj > 1600.0 ? tundra : lowland, (1.0 - band) * 0.8);
+  if (uSeason < 0.5) {
+    float fl = smoothstep(0.66, 0.82, vnoise(wp.xz * 0.09)) * (1.0 - smoothstep(0.5, 4.0, fw)) * band;
+    meadow = mix(meadow, mix(srgb(vec3(0.85, 0.28, 0.5)), srgb(vec3(0.5, 0.42, 0.85)), step(0.5, vnoise(wp.xz * 0.02 + 4.0))), fl * 0.4);
+  }
+  // under the plants near the hiker: thatch and leaf litter in their shade;
+  // from afar the slope is plant tops and the shadows between them
+  float under = 1.0 - smoothstep(25.0, 160.0, camDist);
+  vec3 litter = mix(srgb(vec3(0.33, 0.27, 0.18)), srgb(vec3(0.27, 0.17, 0.13)), mo.huck);
+  float clump = mix(1.0, 0.55 + 0.75 * smoothstep(0.25, 0.7, vnoise(wp.xz * 0.9)), (1.0 - smoothstep(0.25, 0.9, fmin)) * (0.35 + 0.4 * mo.huck));
+  meadow = mix(meadow * clump * 0.86, mix(litter, meadow, 0.42) * 0.8, under);
+
+  vec3 canopy = mix(srgb(vec3(0.075, 0.15, 0.10)), srgb(vec3(0.12, 0.20, 0.12)), n1);
+  canopy = mix(canopy, srgb(vec3(0.13, 0.19, 0.12)), smoothstep(1300.0, 1800.0, h) * 0.6);
+  // needle duff and moss under the conifers
+  vec3 duff = mix(srgb(vec3(0.31, 0.24, 0.17)), srgb(vec3(0.22, 0.27, 0.12)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
+  vec3 forest = mix(duff, canopy, smoothstep(uTreeFar * 0.55, uTreeFar * 0.95, camDist));
+
+  vec3 gravel = mix(srgb(vec3(0.53, 0.51, 0.47)), srgb(vec3(0.42, 0.42, 0.41)), n2) * (0.85 + 0.3 * n3);
+
+  // --- scanned detail, only for what is actually here ---------------------------
+  vec3 P = vec3(0.0);
+  float near = 1.0 - smoothstep(110.0, 240.0, camDist);
+#ifdef USE_DETAIL
+  gDx = ddx; gDy = ddy;
+  float wRock = aRock;
+  Det dRock = DET0;
+  if (wRock > 0.02 && camDist < 2600.0) {
+    // cliffs keep their joints and ledges far longer than turf does: a big copy
+    // of the scan carries them out to a couple of kilometres
+    float kn = 1.0 - smoothstep(90.0, 260.0, camDist), kf = 1.0 - smoothstep(1300.0, 2600.0, camDist);
+    Det big = detTri(wp, n, 2.0, 27.0, 1.1, 0.12);
+    dRock = big;
+    dRock.c = mix(vec3(1.0), big.c, 0.8 * kf); dRock.p *= kf;
+    if (kn > 0.0) {
+      Det sm = detTri(wp, n, 2.0, 5.3, 1.0, 0.12);
+      dRock.c *= mix(vec3(1.0), sm.c, kn * 0.85);
+      dRock.p = dRock.p * 0.7 + sm.p * kn;
+      dRock.l = mix(big.l, sm.l, kn * 0.6);
+    }
+    rock *= dRock.c;
+  }
+  float talusW = (1.0 - aRock) * (1.0 - aVeg) * (1.0 - fst);
+  if (near > 0.0) {
+    if (talusW > 0.02) {
+      Det t = detPlanar(wp, 3.0, 3.4, 1.0, 0.35), so = detPlanar(wp, 4.0, 2.6, 0.8, 0.5);
+      talus *= mix(vec3(1.0), t.c, near); soil *= mix(vec3(1.0), so.c, near);
+      // stones stand proud of the soil that fills between them
+      aSoil = mix(aSoil, smoothstep(0.35, 0.65, aSoil + (1.0 - t.l) * 0.45), near);
+      P = mix(t.p, so.p, aSoil) * near;
+    }
+    if (aVeg > 0.02) {
+      Det m = detPlanar(wp, 0.0, 2.1, 0.8, 0.25);
+      meadow *= mix(vec3(1.0), m.c * (0.55 + 0.45 * m.l), near);
+      P = mix(P, m.p * near, aVeg);
+    }
+    if (fst > 0.02) {
+      Det f = detPlanar(wp, 1.0, 2.6, 0.9, 0.6);
+      forest *= mix(vec3(1.0), f.c, near);
+      P = mix(P, f.p * near, fst);
+    }
+    if (riv > 0.02) {
+      Det g = detPlanar(wp, 6.0, 2.2, 0.9, 0.4);
+      gravel *= mix(vec3(1.0), g.c, near);
+      P = mix(P, g.p * near, riv);
+    }
+  }
+#endif
+  vec3 c = mix(talus, soil, aSoil);
+  // moss and turf catch on ledges and in the joints of the lower cliffs
+  float moss = (1.0 - cone) * smoothstep(0.42, 0.75, st.y * 0.5 + n2 * 0.4 + (n.y - 0.45) * 0.6) * (0.35 + 0.65 * veg);
+  rock = mix(rock, mix(srgb(vec3(0.42, 0.37, 0.13)), srgb(vec3(0.27, 0.32, 0.11)), n3), moss * 0.75);
+  c = mix(c, meadow, aVeg);
+  c = mix(c, forest, fst);
+  c = mix(c, rock, aRock);
+#ifdef USE_DETAIL
+  P = mix(P, dRock.p, aRock);
+#endif
+
+  // River gravel bars (braided glacial rivers are wide and grey; in a canyon the river runs over rock)
+  c = mix(c, srgb(vec3(0.30, 0.27, 0.2)), smoothstep(0.15, 0.4, cov.a) * (1.0 - riv) * 0.6 * valley);
+  c = mix(c, gravel, riv * 0.85);
+
+  // --- snow & ice -------------------------------------------------------------
+  vec3 snowCol = srgb(vec3(0.93, 0.95, 0.985));
   float seasonal = smoothstep(uSnowline - 120.0 + (n1 - 0.5) * 400.0, uSnowline + 150.0, h);
   // satellite snow patches survive the summer only up high (perennial snowfields)
   float perennial = uSeason < 0.5 ? smoothstep(1500.0, 1750.0, hj) : smoothstep(2000.0, 2300.0, hj);
   float snow = max(smoothstep(0.3, 0.75, cov.b + (n2 - 0.5) * 0.35) * perennial, seasonal);
   if (uSeason > 1.5) snow = max(snow, smoothstep(0.45, 0.25, slope) * smoothstep(uSnowline - 200.0, uSnowline + 200.0, h));
-  snow *= 1.0 - smoothstep(0.62, 0.85, slope) * 0.8;
-  // perennial snow and glacier ice give way to the rock the satellite saw (winter snow still covers it)
-  float bare = satRock * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? 0.0 : 0.92);
+  float white = max(snow, glacier);
+  // Rock shows where the imagery saw it, where it is too steep to hold snow, and
+  // the snowline between them follows the ledges: white on the treads, dark on
+  // the risers. That banding is what makes the mountain read as Rainier.
+  float ledge = st.y - 0.45;
+  float bareAt = satRock * 1.05 + smoothstep(0.2, 0.52, slope) * 0.75 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 - ledge * 0.62;
+  float bare = smoothstep(0.52, 0.72, bareAt) * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? smoothstep(0.35, 0.6, slope) * 0.6 : 1.0);
+  bare *= 1.0 - 0.8 * smoothstep(4050.0, 4250.0, h);
+  vec3 bareRock = mix(rock, talus * mix(1.0, 0.8, cone), (1.0 - smoothstep(0.12, 0.35, slope)) * 0.7);
+  c = mix(c, bareRock, bare * white * smoothstep(1500.0, 1900.0, h));
   snow *= 1.0 - bare;
   glacier *= 1.0 - bare;
   // Glaciers: late-season firn up high, bare grey-blue ice lower down, and
   // crevasse fields wherever the ice steepens (icefalls, the Nisqually and
   // Cowlitz headwalls) as long cracks across the flow, blue in their depths.
-  // Beyond the resolution of single cracks they average to a blue-grey tone.
-  vec2 flow = normalize(n.xz + 1e-4);
-  float steep = smoothstep(0.035, 0.13, slope);
-  float field = steep * (0.35 + 0.65 * smoothstep(0.3, 0.6, fbm3(wp.xz * 0.003 + 4.1)));
-  float along = dot(wp.xz, flow), across = dot(wp.xz, vec2(-flow.y, flow.x));
-  // cracks across the flow, staggered en echelon: one per 16 x 36 m cell,
-  // each a slightly bowed slot a few metres wide
-  vec2 cc = vec2(along / 16.0, across / 36.0);
+  float steep = smoothstep(0.03, 0.12, slope);
+  float field = steep * smoothstep(0.32, 0.56, fbm3(wp.xz * 0.004 + 4.1));
+  float along = dot(wp.xz, fall2), across = dot(wp.xz, vec2(-fall2.y, fall2.x));
+  // one crack per 14 x 60 m cell, staggered en echelon, each a slightly bowed slot a few metres wide
+  vec2 cc = vec2(along / 14.0 + 0.6 * vnoise(wp.xz * 0.02), across / 60.0);
+  cc.y += 0.5 * mod(floor(cc.x), 2.0);
   vec2 ci = floor(cc), cf = fract(cc);
   float r1 = hash12(ci), r2 = hash12(ci + 3.7), r3 = hash12(ci + 9.1);
-  float du = abs(cf.x - (0.25 + 0.5 * r1) - sin(cf.y * 3.1416 + r2 * 6.0) * 0.12);
-  float len = 0.3 + 0.2 * r3;
-  float crack = (1.0 - smoothstep(0.04, 0.1, du)) * (1.0 - smoothstep(len - 0.12, len, abs(cf.y - 0.5))) * step(0.2, r3);
-  float crev = field * mix(0.22, crack, 1.0 - smoothstep(2.0, 9.0, fwm));
+  float du = abs(cf.x - (0.3 + 0.4 * r1) - sin(cf.y * 3.1416 + r2 * 6.0) * 0.14);
+  float len = 0.34 + 0.16 * r3, wide = (0.05 + 0.09 * r2) * (1.0 - smoothstep(len - 0.2, len, abs(cf.y - 0.5)));
+  float aa = clamp(fw / 14.0, 0.02, 0.4);
+  float crack = (1.0 - smoothstep(wide - aa * 0.5, wide + aa, du)) * step(0.12, r3) * step(0.001, wide);
+  float crev = field * mix(0.16, crack, 1.0 - smoothstep(3.0, 11.0, fw));
   float lowIce = 1.0 - smoothstep(2100.0, 2700.0, hj);
-  vec3 firn = mix(snowCol, srgb(vec3(0.86, 0.88, 0.9)), 0.4 * (1.0 - smoothstep(3200.0, 3800.0, h)));
-  // wind and melt texture on the firn
-  firn *= 0.92 + 0.08 * fbm3(wp.xz * 0.01);
-  vec3 bareIce = mix(srgb(vec3(0.63, 0.69, 0.74)), srgb(vec3(0.52, 0.52, 0.5)), smoothstep(0.4, 0.7, n2) * 0.7);
-  field = max(field, glacier * lowIce * 0.4);
+  // wind and melt texture on the firn, and dust in late summer
+  float sast = fbm3(vec2(along * 0.012, across * 0.05));
+  vec3 firn = mix(snowCol, srgb(vec3(0.82, 0.83, 0.83)), (1.0 - smoothstep(2700.0, 3700.0, h)) * smoothstep(0.35, 0.65, sast) * autumn * 0.8);
+  firn *= 0.9 + 0.12 * sast;
+  vec3 bareIce = mix(srgb(vec3(0.66, 0.71, 0.75)), srgb(vec3(0.50, 0.49, 0.47)), smoothstep(0.4, 0.7, n2) * 0.7);
   vec3 ice = mix(firn, bareIce, lowIce);
-  ice = mix(ice, srgb(vec3(0.24, 0.38, 0.52)), crev * 0.85);
-  float debris = smoothstep(1900.0, 1500.0, h) * smoothstep(0.35, 0.6, n1 + 0.2);
-  ice = mix(ice, srgb(vec3(0.36, 0.34, 0.33)), debris * 0.85);
-  c = mix(c, DET(snowCol, dSnow, 0.6), snow);
-  P = mix(P, dSnow.p, snow);
-  c = mix(c, DET(ice, dSnow, 0.4), glacier * 0.85);
-  gSnowSpec = clamp(max(snow, glacier * 0.85 * (1.0 - debris)), 0.0, 1.0);
-  P = mix(P, dSnow.p * 0.6, glacier * 0.85);
-#ifdef USE_SAT
-  {
-    // Beyond the scanned near field the ground takes its colour from the
-    // Sentinel-2 mosaic: real forest stands, moraines, rock bands, river bars.
-    float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-    float w = smoothstep(70.0, 420.0, camDist) * inside;
-    if (w > 0.0) {
-      vec3 sat = texture2D(uSat, uv).rgb * uSatGain;
-      // the imagery is 10 m a pixel: bare rock and scree get gullies and
-      // strata finer than that, streaked down the fall line
-      {
-        vec2 fd = normalize(n.xz + 1e-4);
-        float streak = fbm3(vec2(dot(wp.xz, vec2(-fd.y, fd.x)) * 0.06, dot(wp.xz, fd) * 0.012));
-        float rockish = (1.0 - a3) * (1.0 - fst) * (1.0 - max(snow, glacier));
-        sat *= mix(1.0, 0.7 + 0.6 * streak, rockish * 0.8 * (1.0 - smoothstep(1.0, 12.0, fwm)));
-      }
-      float sl = dot(sat, vec3(0.2126, 0.7152, 0.0722));
-      float cl = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      // the satellite saw summer: autumn meadows keep our reds and golds, shaded by its pattern
-      // (above the shrub band too: by late September the high meadows are cured tan, not summer green)
-      float keepHue = a3 * (1.0 - fst) * mix(0.8, 1.0, fall) * step(0.5, uSeason) * step(uSeason, 1.5);
-      vec3 target = mix(sat, c * clamp(sl / max(cl, 1e-3), 0.6, 1.6), keepHue);
-      // snow is blown out in the imagery: keep ours (and winter's snow cover)
-      // (where the satellite saw grey, the ice is dirty or debris-covered: let it show)
-      target = mix(target, c, max(snow, glacier * 0.85) * mix(0.15, 1.0, smoothstep(0.5, 0.78, sl)));
-      // the imagery's early-summer snowbanks have melted out by September: our ground instead
-      float melted = smoothstep(0.5, 0.75, sl) * (1.0 - max(snow, glacier)) * (1.0 - smoothstep(2000.0, 2300.0, hj)) * step(0.5, uSeason) * step(uSeason, 1.5);
-      target = mix(target, c, melted);
-      c = mix(c, target, w * uSatMix);
-    }
+  ice = mix(ice, srgb(vec3(0.27, 0.42, 0.55)), crev * 0.8);
+  // rubble-covered snouts
+  float debris = max(smoothstep(1900.0, 1500.0, h) * smoothstep(0.35, 0.6, n1 + 0.2), satW * (1.0 - smoothstep(0.35, 0.62, sl)) * lowIce);
+  ice = mix(ice, talus * 0.8, debris * 0.9);
+#ifdef USE_DETAIL
+  if (near > 0.0 && max(snow, glacier) > 0.02) {
+    Det s = detPlanar(wp, 5.0, 4.5, 0.35, 0.2);
+    snowCol *= mix(vec3(1.0), s.c, near * 0.35); ice *= mix(vec3(1.0), s.c, near * 0.35);
+    P = mix(P, s.p * near, max(snow, glacier));
   }
 #endif
-  // Distant forest: the speckle of individual crowns and the shadowed gaps
-  // between them (what makes far slopes read as forest rather than felt),
-  // faded out once a crown is smaller than a pixel.
+  c = mix(c, snowCol, snow);
+  c = mix(c, ice, glacier * 0.95);
+  gSnowSpec = clamp(max(snow, glacier * (1.0 - debris)), 0.0, 1.0);
+
+#ifdef USE_SAT
+  // Beyond the scanned near field the ground takes its broad colour from the
+  // Sentinel-2 mosaic (stands, moraines, river bars) while our own materials
+  // keep supplying everything finer than its 10 m pixels.
+  float w = smoothstep(70.0, 420.0, camDist) * satW;
+  if (w > 0.0) {
+    float cl = max(luma(c), 1e-3);
+    float white2 = max(snow, glacier);
+    // the satellite saw summer: autumn meadows keep our reds and golds, shaded by its pattern
+    float keep = aVeg * (1.0 - fst) * autumn;
+    vec3 target = mix(sat, c * clamp(sl / cl, 0.7, 1.35), keep);
+    // rock keeps its strata and joints, leaning toward the imagery's tone
+    target = mix(target, c * mix(1.0, clamp(sl / cl, 0.6, 1.5), 0.45), max(aRock, bare) * (1.0 - fst * 0.5));
+    // snow is blown out in the imagery: keep ours
+    target = mix(target, c, white2);
+    // its early-summer snowbanks have melted out by September: our ground instead
+    float melted = smoothstep(0.42, 0.65, sl) * (1.0 - white2) * autumn;
+    target = mix(target, c, melted);
+    c = mix(c, target, w * uSatMix);
+  }
+#endif
+  // Distant forest: the speckle of single crowns and the shadowed gaps between
+  // them, faded out once a crown is smaller than a pixel.
   {
-    // the pixel's shorter footprint axis, as anisotropic filtering would use
-    float fw = min(length(dFdx(wp)), length(dFdy(wp)));
     float crown = 7.0;
-    float vis = (1.0 - smoothstep(0.35, 0.9, fw / crown)) * smoothstep(uTreeFar * 0.45, uTreeFar * 0.9, camDist);
+    float vis = (1.0 - smoothstep(0.35, 0.9, fmin / crown)) * smoothstep(uTreeFar * 0.45, uTreeFar * 0.9, camDist);
     float cover = fst * (1.0 - snow) * (1.0 - glacier);
     if (vis * cover > 0.01) {
       vec2 cl = cells(wp.xz / crown);
       vec2 cl2 = cells(wp.xz / (crown * 2.3) + 5.7);
       float body = 1.0 - smoothstep(0.25, 0.75, cl.x);            // lit crown vs gap
       float big = 1.0 - smoothstep(0.35, 0.9, cl2.x);              // clumps of taller trees
-      float k = mix(0.42, 1.22, body) * mix(0.85, 1.12, big) * (0.9 + 0.2 * cl.y);
-      c *= mix(1.0, k, vis * cover * 0.85);
+      c *= mix(1.0, mix(0.42, 1.22, body) * mix(0.85, 1.12, big) * (0.9 + 0.2 * cl.y), vis * cover * 0.85);
     }
   }
-  gP = P * gNear;
+  // the ledges catch light and shade even where the mesh is too coarse to have them
+  float shelf = max(aRock, bare) * (1.0 - max(snow, glacier));
+  c *= mix(1.0, 0.72 + 0.5 * st.y, shelf * 0.7);
+  gP = P;
   return c;
 }
 `;
@@ -393,6 +419,7 @@ export class Terrain {
       uMorphR: { value: Math.floor(N * 0.12) },
       uTreeFar: this.treeFar,
       uTrail: { value: null },
+      uMosaic: { value: mosaicTexture() },
     };
     if (detail) {
       shared.uDetC = { value: detail.color };
@@ -446,11 +473,6 @@ export class Terrain {
         `,
         fragmentPars: TERRAIN_FRAG,
         normalFragment: /* glsl */ `
-          #ifdef USE_DETAIL
-            #define FACET 0.6
-          #else
-            #define FACET 1.1
-          #endif
           vec2 tuv = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
           vec3 tn = texture2D(uNormalTex, tuv).xyz * 2.0 - 1.0;
           tn.y = texture2D(uNormalTex, tuv).y;
@@ -468,34 +490,6 @@ export class Terrain {
             tn = normalize(vec3(tn.x - hx * tn.y, tn.y, tn.z - hz * tn.y));
           }
           #endif
-          float camD = length(vWorldPos - cameraPosition);
-          // painterly micro-relief near the camera
-          float dn = 1.0 - smoothstep(60.0, 400.0, camD);
-          vec2 e = vec2(1.6, 0.0);
-          float b0 = fbm3(vWorldPos.xz * 0.15);
-          float bx = fbm3((vWorldPos.xz + e.xy) * 0.15);
-          float bz = fbm3((vWorldPos.xz + e.yx) * 0.15);
-          #ifdef USE_DETAIL
-            dn *= 0.25;
-          #endif
-          tn = normalize(tn + vec3(b0 - bx, 0.0, b0 - bz) * 1.2 * dn);
-          // cliffs break into big flat facets, like painted rock planes
-          {
-            float rockAmt = smoothstep(0.28, 0.5, 1.0 - tn.y) * (1.0 - smoothstep(1500.0, 6000.0, camD));
-            if (rockAmt > 0.0) {
-              vec2 fp = vec2(vWorldPos.x + vWorldPos.y * 0.6, vWorldPos.z - vWorldPos.y * 0.4) / 14.0;
-              vec2 ci = floor(fp), best = vec2(0.0);
-              float bd = 9.0;
-              for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-                vec2 c = ci + vec2(float(i), float(j));
-                vec2 o = vec2(hash12(c), hash12(c + 17.3));
-                float d = length(fp - c - o);
-                if (d < bd) { bd = d; best = c; }
-              }
-              vec3 rn = vec3(hash12(best * 1.7) - 0.5, hash12(best + 3.1) * 0.4, hash12(best * 2.3 + 9.0) - 0.5);
-              tn = normalize(mix(tn, normalize(tn + rn * FACET), rockAmt));
-            }
-          }
           #ifdef USE_DETAIL
             tn = normalize(tn + gP);
           #endif
@@ -518,7 +512,19 @@ export class Terrain {
             vec2 tuv2 = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
             vec3 tn2 = texture2D(uNormalTex, tuv2).xyz * 2.0 - 1.0;
             tn2.y = texture2D(uNormalTex, tuv2).y;
-            diffuseColor.rgb = terrainAlbedo(vWorldPos, normalize(tn2), length(vWorldPos - cameraPosition));
+            tn2 = normalize(tn2);
+            #ifdef USE_RELIEF
+            {
+              // ledges and gullies the 20 m normals miss, so rock lands on the steep parts
+              float e = uReliefCell * max(1.0, length(vWorldPos - cameraPosition) * 0.0012);
+              float rl = log2(e / uReliefCell);
+              vec2 du = vec2(e / (2.0 * uHFf.x), 0.0);
+              float hx = (textureLod(uRelief, tuv2 + du.xy, rl).r - textureLod(uRelief, tuv2 - du.xy, rl).r) * 25.5 / (2.0 * e);
+              float hz = (textureLod(uRelief, tuv2 + du.yx, rl).r - textureLod(uRelief, tuv2 - du.yx, rl).r) * 25.5 / (2.0 * e);
+              tn2 = normalize(vec3(tn2.x - hx * tn2.y, tn2.y, tn2.z - hz * tn2.y));
+            }
+            #endif
+            diffuseColor.rgb = terrainAlbedo(vWorldPos, tn2, length(vWorldPos - cameraPosition));
           }
         `,
       });
