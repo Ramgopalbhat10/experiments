@@ -240,6 +240,7 @@ export class PaperMap {
     }
     // places
     this._hits = [];
+    const labels = [];
     for (const p of this.places) {
       const [sx, sy] = this._toScreen(p.x, p.z);
       if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
@@ -251,15 +252,25 @@ export class PaperMap {
       ctx.lineWidth = 2;
       ctx.strokeStyle = '#4a2d1c';
       ctx.stroke();
-      if (z > 1.6) {
-        ctx.font = '600 12px "Oswald", sans-serif';
+      labels.push([p, sx, sy, found]);
+      this._hits.push({ p, sx, sy });
+    }
+    // names, discovered places first; one that would run over another waits for a closer zoom
+    if (z > 1.6) {
+      ctx.font = '600 12px "Oswald", sans-serif';
+      const placed = [];
+      for (const [p, sx, sy] of labels.sort((a, b) => b[3] - a[3])) {
+        const name = p.name.toUpperCase(), hw = ctx.measureText(name).width / 2 + 4;
+        const spot = [[0, -11], [0, 21], [hw + 7, 4], [-hw - 7, 4]].find(([ox, oy]) => !placed.some((q) => Math.abs(q[0] - sx - ox) < q[2] + hw && Math.abs(q[1] - sy - oy) < 15));
+        if (!spot) continue;
+        const x = sx + spot[0], y = sy + spot[1];
+        placed.push([x, y, hw]);
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(245,235,212,0.9)';
-        ctx.strokeText(p.name.toUpperCase(), sx, sy - 11);
+        ctx.strokeText(name, x, y);
         ctx.fillStyle = '#3a2416';
-        ctx.fillText(p.name.toUpperCase(), sx, sy - 11);
+        ctx.fillText(name, x, y);
       }
-      this._hits.push({ p, sx, sy });
     }
     // player
     const pl = this.getPlayer();
