@@ -613,6 +613,7 @@ async function boot() {
     adapt.x = cp.x; adapt.z = cp.z; adapt.t = now;
     u.uSkyInfo.value.y = hf.heightAt(cp.x, cp.z);
     u.uSkyInfo.value.z = 1 - n;
+    u.uDamp.value *= 1 - n;   // set afresh each frame; at night there is no bright sky for wet ground to mirror
     // and looking into a low sun it stops down: silhouettes, glowing edges, a sky with colour in it
     camera.getWorldDirection(camDir);
     const into = Math.max(0, camDir.dot(atmo.sunDir)) ** 2 * (atmo.moon ? 0 : 1) * THREE.MathUtils.smoothstep(atmo.sunDir.y, -0.05, 0.04) * (1 - THREE.MathUtils.smoothstep(atmo.sunDir.y, 0.4, 0.75));
