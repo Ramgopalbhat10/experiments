@@ -424,33 +424,47 @@ export class PhysicalAtmosphere {
    * Per frame: the sky-view LUT and aerial-perspective volume for this camera,
    * and the sun and sky light for the scene's lights.
    */
-  update(camera) {
+  update(camera, lazy = false) {
     const r = this.renderer, u = this.atmo.uniforms;
     const alt = Math.max(0.02, camera.position.y / 1000);
     const R = RG + alt;
     u.uCamR.value = R;
     camera.updateMatrixWorld();
-    // frustum corner rays for the froxels
-    const ndc = this._ndc, cam = camera.position;
-    const corner = (x, y, v) => v.copy(ndc.set(x, y, 0.5).unproject(camera)).sub(cam).normalize();
-    corner(-1, -1, this.apMat.uniforms.uC00.value);
-    corner(1, -1, this.apMat.uniforms.uC10.value);
-    corner(-1, 1, this.apMat.uniforms.uC01.value);
-    corner(1, 1, this.apMat.uniforms.uC11.value);
-    u.uAPVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    u.uAPCam.value.copy(cam);
-
-    const prevRT = r.getRenderTarget();
-    this.quad.material = this.skyMat;
-    r.setRenderTarget(this.skyRT);
-    r.render(this.scene, this.quadCam);
-    this.quad.material = this.apMat;
-    for (let s = 0; s < this.apN; s++) {
-      this.apMat.uniforms.uSlice.value = s;
-      r.setRenderTarget(this.apRT, s);
+    // the sky itself changes with the sun and the height you see it from, not with where you look
+    const S = this.seen ||= { alt: -1, sun: new THREE.Vector3(), n: 0, lit: 0 }, sun0 = this.atmo.sunDir;
+    const fresh = !lazy || Math.abs(S.alt - alt) > 0.004 || S.sun.distanceToSquared(sun0) > 1e-10;
+    S.n++;
+    const prevRT = r.getRenderTarget(), cam = camera.position;
+    if (fresh) {
+      S.alt = alt; S.sun.copy(sun0);
+      this.quad.material = this.skyMat;
+      r.setRenderTarget(this.skyRT);
       r.render(this.scene, this.quadCam);
     }
+    // the haze volume is looked up through the camera it was made for, so one a frame old still
+    // sits where it should: every other frame is enough while the view turns slowly
+    if (fresh || S.n % 2 === 0 || !S.p || S.p.distanceToSquared(camera.position) > 1 || S.q.angleTo(camera.quaternion) > 0.04) {
+      (S.p ||= new THREE.Vector3()).copy(camera.position);
+      (S.q ||= new THREE.Quaternion()).copy(camera.quaternion);
+      // frustum corner rays for the froxels
+      const ndc = this._ndc;
+      const corner = (x, y, v) => v.copy(ndc.set(x, y, 0.5).unproject(camera)).sub(cam).normalize();
+      corner(-1, -1, this.apMat.uniforms.uC00.value);
+      corner(1, -1, this.apMat.uniforms.uC10.value);
+      corner(-1, 1, this.apMat.uniforms.uC01.value);
+      corner(1, 1, this.apMat.uniforms.uC11.value);
+      u.uAPVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      u.uAPCam.value.copy(cam);
+  
+      this.quad.material = this.apMat;
+      for (let s = 0; s < this.apN; s++) {
+        this.apMat.uniforms.uSlice.value = s;
+        r.setRenderTarget(this.apRT, s);
+        r.render(this.scene, this.quadCam);
+      }
+    }
     r.setRenderTarget(prevRT);
+    if (!fresh) return;
 
     // sun colour at the camera and the sky's light on level ground
     const sd = this.atmo.sunDir, sun = this._sun || (this._sun = [0, 0, 0]);

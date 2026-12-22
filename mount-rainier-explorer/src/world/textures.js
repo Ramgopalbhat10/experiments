@@ -56,5 +56,6 @@ export async function loadDetailTextures(assets, size = 1024) {
     barkNormal: tex2d('bark_n', false),
     trailColor: tex2d('trail_c', true),
     trailNormal: tex2d('trail_n', false),
+    riverColor: tex2d('river_c', true),
   };
 }

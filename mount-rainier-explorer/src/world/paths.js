@@ -1,3 +1,4 @@
+import { work } from '../core/work.js';
 import { WET_PARS, WET_LIGHT } from '../shaders/wet.glsl.js';
 import * as THREE from 'three';
 import { lambert } from './materials.js';
@@ -32,7 +33,7 @@ export class PathNetwork {
     const add = (list, type, widthOf) => {
       for (const f of list) {
         if (f.p.length < 4) continue;
-        const paved = type === 'trail' && /asphalt|paved|concrete/.test(f.s || '');
+        const paved = type === 'trail' && /^(asphalt|paved|concrete)/.test(f.s || '');
         this.lines.push({ type, name: f.n || '', kind: f.k || 0, paved, pts: Float32Array.from(f.p), w: paved ? 2.1 : widthOf(f) });
       }
     };
@@ -274,45 +275,64 @@ export class PathNetwork {
       pullToCamera: 0.9991,
       vertexPars: `${common.vertexPars} attribute float aKind; varying vec3 vRibN; varying float vRibW;`,
       vertexBegin: `${common.vertexBegin} vRibN = normal; vRibW = aKind;`,
-      fragmentPars: `${common.fragmentPars} varying vec3 vRibN; varying float vRibW; uniform vec3 uAmbient; vec2 gRip = vec2(0.0); vec3 gSky = vec3(0.0);`,
+      uniforms: { uRvC: { value: this.detail?.riverColor || null } },
+      fragmentPars: `${common.fragmentPars} varying vec3 vRibN; varying float vRibW; uniform vec3 uAmbient; uniform sampler2D uRvC; vec3 gSky = vec3(0.0);`,
       colorFragment: /* glsl */ `
-        float edge = min(vRib.x, 1.0 - vRib.x);
-        // the bank wanders in and out over stones
-        edge -= 0.12 * vnoise(vWorldPos.xz * 0.7) + 0.09 * vnoise(vWorldPos.xz * 2.3) + 0.04 * vnoise(vWorldPos.xz * 7.0);
-        float swift = clamp((1.0 - vRibN.y) * 14.0, 0.0, 1.0);          // steeper = whiter
-        vec2 q = vec2(vRib.x * vRibW, vRib.y);
-        float t = uTime * 1.5;
-        // ripples ride the current; the bigger standing waves behind stones stay put
-        float r1 = vnoise(vec2(q.x * 2.6, q.y * 1.1 - t)), r2 = vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 - t * 1.7));
-        float stand = vnoise(q * vec2(0.9, 0.55) + 31.0);
-        gRip = (vec2(vnoise(vec2(q.x * 2.6 + 0.4, q.y * 1.1 - t)), vnoise(vec2(q.x * 2.6, q.y * 1.1 + 0.4 - t))) - r1) * 0.24
-          + (vec2(vnoise(vec2(q.x * 15.0 + 0.5, q.y * 6.5 - t * 3.0)), vnoise(vec2(q.x * 15.0, q.y * 6.5 + 0.5 - t * 3.0))) - vnoise(vec2(q.x * 15.0, q.y * 6.5 - t * 3.0))) * 0.2 * (1.0 - smoothstep(5.0, 25.0, length(vWorldPos - cameraPosition)))
-          + (vec2(vnoise(vec2(q.x * 6.0 + 7.4, q.y * 2.4 - t * 1.7)), vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 + 0.4 - t * 1.7))) - r2) * 0.16;
-        float near = 1.0 - smoothstep(40.0, 220.0, length(vWorldPos - cameraPosition));
-        // white water trails off each standing wave in broken threads, and frets along the stones at the edge
-        float lace = vnoise(vec2(q.x * 9.0, q.y * 1.3 - t * 1.3)) * 0.55 + vnoise(vec2(q.x * 21.0 + 3.0, q.y * 4.0 - t * 2.6)) * 0.45;
-        float foam = smoothstep(0.7 - swift * 0.34, 0.95 - swift * 0.25, stand * 0.6 + lace * 0.34 + r1 * 0.16) * smoothstep(0.0, 0.06, edge);
-        foam = max(foam, (1.0 - smoothstep(0.02, 0.09, edge)) * smoothstep(0.55, 0.8, lace) * 0.6);
-        // clear snowmelt over dark cobbles, greener where it runs deep
-        float deep = smoothstep(0.02, 0.4, edge);
-        float stones = vnoise(q * 2.2 + 11.0) * 0.6 + vnoise(q * 5.1) * 0.4;
-        vec3 c = mix(vec3(0.05, 0.045, 0.034) * (0.5 + stones), vec3(0.012, 0.024, 0.021), deep * 0.8);
-        vec3 V = normalize(cameraPosition - vWorldPos), N = normalize(normalize(vRibN) + vec3(gRip.x * near, 0.0, gRip.y * near));
+        vec2 q = vec2((vRib.x - 0.5) * vRibW, vRib.y);     // metres: across, along the current
+        float t = uTime, camD = length(vWorldPos - cameraPosition), near = 1.0 - smoothstep(40.0, 200.0, camD);
+        float grade = clamp((1.0 - normalize(vRibN).y) * 9.0, 0.0, 1.0);
+        // the channel narrows, widens and swings from bank to bank
+        float hw = vRibW * ${(0.5 / 1.9).toFixed(4)} * (0.62 + 0.75 * vnoise(vec2(q.y * 0.21, 3.0)));
+        float mid_ = (vnoise(vec2(q.y * 0.13, 11.0)) - 0.5) * vRibW * 0.3;
+        float rag = (vnoise(vWorldPos.xz * 1.7) - 0.5) * 0.5 + (vnoise(vWorldPos.xz * 5.3) - 0.5) * 0.22 + (vnoise(vWorldPos.xz * 15.0) - 0.5) * 0.09 * near;
+        float ed = hw - abs(q.x - mid_) + rag;              // metres in from the waterline (negative: on the bank)
+        float dep = smoothstep(0.0, 0.75, ed) * mix(0.42, 0.16, grade);
+        // ripples: long ones that ride the current, a fine chop where it hurries
+        float sp = 0.9 + 1.5 * grade;
+        vec2 a1 = vec2(q.x * 2.2, q.y * 0.9 - t * sp), a2 = vec2(q.x * 5.5 + 7.0, q.y * 2.3 - t * sp * 1.9), a3 = vec2(q.x * 14.0, q.y * 6.0 - t * sp * 3.6);
+        float n1 = vnoise(a1), n2 = vnoise(a2), n3 = vnoise(a3);
+        vec2 rip = vec2(vnoise(a1 + vec2(0.35, 0.0)) - n1, vnoise(a1 + vec2(0.0, 0.35)) - n1) * 0.32
+          + vec2(vnoise(a2 + vec2(0.35, 0.0)) - n2, vnoise(a2 + vec2(0.0, 0.35)) - n2) * (0.2 + 0.3 * grade)
+          + vec2(vnoise(a3 + vec2(0.35, 0.0)) - n3, vnoise(a3 + vec2(0.0, 0.35)) - n3) * 0.22 * (1.0 - smoothstep(4.0, 22.0, camD));
+        // the bed: river gravel, bent by the ripples above it, sunlight netted across it
+        vec2 bq = vWorldPos.xz / 1.6 + rip * dep * 0.55;
+        vec3 bed = texture2D(uRvC, bq).rgb * 0.82 + texture2D(uRvC, bq * 0.37 + 0.4).rgb * 0.18;
+        bed = mix(vec3(dot(bed, vec3(0.333))), bed, 0.8);
+        bed *= 0.45 + 0.9 * smoothstep(0.05, 0.3, bed.g);
+        float net = 1.0 - abs(vnoise(vWorldPos.xz * 4.2 + vec2(t * 0.5, -t * 0.35) + rip * 2.0) + vnoise(vWorldPos.xz * 4.9 - vec2(t * 0.42, t * 0.3)) - 1.0);
+        vec3 wet = bed * mix(0.72, 0.36, smoothstep(-0.42, 0.02, ed));
+        vec3 c = bed * 0.44 * (0.72 + 0.75 * pow(net, 7.0) * near) * exp(-dep * vec3(3.9, 2.5, 3.1)) + vec3(0.006, 0.0125, 0.0105) * smoothstep(0.05, 0.4, dep);
+        // broken water: below each stone, along the edge of the stones, and wherever it steepens
+        // a net of fine threads drawn out by the current, filled in with bubbles where it is roughest
+        vec2 fq = vec2(q.x + (n1 - 0.5) * 0.35, q.y - t * sp * 0.8);
+        float th1 = 1.0 - abs(vnoise(fq * vec2(5.0, 1.9)) + vnoise(fq * vec2(6.1, 2.3) + 19.0) - 1.0), th2 = 1.0 - abs(vnoise(fq * vec2(13.0, 5.2) + 5.0) + vnoise(fq * vec2(15.0, 6.1) + 41.0) - 1.0);
+        float bub = vnoise(fq * vec2(34.0, 22.0)) * 0.6 + vnoise(fq * vec2(71.0, 48.0)) * 0.4;
+        float lace = pow(th1, 5.0) * 0.6 + pow(th2, 4.0) * 0.4;
+        // (riffles stay where the stones are; only the threads in them run)
+        float riff = smoothstep(0.5, 0.85, vnoise(vec2(q.x * 1.3 + 5.0, q.y * 0.42 + 40.0)) * 0.7 + vnoise(vec2(q.x * 3.1, q.y * 1.4 + 9.0)) * 0.3 + grade * 0.3), rim = smoothstep(0.14, 0.02, ed) * 0.45;
+        float white = max(riff * (0.6 + 0.4 * grade), rim);
+        float foam = white * smoothstep(0.3, 0.8, lace * (0.45 + 0.9 * mix(0.5, bub, near)) + white * 0.2 * bub) * smoothstep(0.0, 0.05, ed);
+        vec3 V = normalize(cameraPosition - vWorldPos), N = normalize(normalize(vRibN) + vec3(rip.x, 0.0, rip.y) * near);
         float fr = 0.02 + 0.98 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
         vec3 Rf = reflect(-V, N);
         // in the forest a stream mirrors its dark banks; only what looks steeply up finds the sky
-        float hi_ = smoothstep(1450.0, 1650.0, vWorldPos.y), wood = 1.0 - smoothstep(mix(0.12, 0.08, hi_), mix(0.6, 0.42, hi_), Rf.y + 0.12 * (r1 - 0.5));
-        gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.92) * fr * 0.55 * (1.0 - foam);
-        gSky += pow(max(dot(reflect(-V, N), uSunDir), 0.0), 180.0) * uSunColor * 2.0 * terrainShadowAt(vWorldPos) * near;
-        gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), 0.4);
+        float hi_ = smoothstep(1450.0, 1650.0, vWorldPos.y), wood = 1.0 - smoothstep(mix(0.12, 0.05, hi_), mix(0.6, 0.36, hi_), Rf.y + 0.12 * (n1 - 0.5));
+        gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.9) * fr * 0.62;
+        gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), 0.35);
+        gSky += pow(max(dot(Rf, uSunDir), 0.0), 220.0) * uSunColor * 2.2 * terrainShadowAt(vWorldPos) * near;
         // down a rock step it is no longer a stream but a few white threads
         float step_ = smoothstep(0.86, 0.7, normalize(vRibN).y);
-        float thr_ = smoothstep(0.42, 0.72, vnoise(vec2(q.x * 4.0 + 3.0 * vnoise(vec2(q.y * 0.35, 4.0)), q.y * 0.45 - t * 1.6)) * 0.6 + vnoise(vec2(q.x * 11.0, q.y * 1.2 - t * 3.0)) * 0.4);
+        float thr_ = smoothstep(0.42, 0.72, vnoise(vec2(q.x * 4.0 + 3.0 * vnoise(vec2(q.y * 0.35, 4.0)), q.y * 0.45 - t * 2.4)) * 0.6 + vnoise(vec2(q.x * 11.0, q.y * 1.2 - t * 4.5)) * 0.4);
         foam = mix(foam, thr_, step_);
-        gSky *= 1.0 - 0.85 * step_;
-        c = mix(c, vec3(0.6, 0.63, 0.63), foam * 0.8);
+        c = mix(c, vec3(0.62, 0.65, 0.65), foam * 0.86);
+        float water = smoothstep(-0.015, 0.03, ed);
+        gSky *= water * (1.0 - foam) * (1.0 - 0.85 * step_);
+        c = mix(wet, c, water);
+        // the margin: washed gravel thinning out into the turf
+        float bank = smoothstep(-0.62, -0.12, ed + (vnoise(vWorldPos.xz * 3.1) - 0.5) * 0.5) * smoothstep(0.0, 0.07, min(vRib.x, 1.0 - vRib.x));
         diffuseColor.rgb = c;
-        diffuseColor.a = smoothstep(-0.01, 0.045, edge) * mix(0.66, 0.95, max(deep, foam)) * mix(1.0, 0.12 + 0.88 * thr_, step_);
+        diffuseColor.a = max(bank * 0.94, water) * mix(1.0, 0.12 + 0.88 * thr_, step_);
+        if (uSeason > 1.5) diffuseColor.a *= mix(1.0, smoothstep(0.02, 0.12, ed), smoothstep(480.0, 860.0, vWorldPos.y));   // snow to the water's edge
         ${THIN}
       `,
       lightsEnd: 'reflectedLight.indirectDiffuse += gSky;',
@@ -347,22 +367,24 @@ export class PathNetwork {
     const k = u.uLightColor ? (luma(u.uLightColor.value) * 0.5 + luma(u.uAmbient.value)) / Math.PI : 1 - 0.92 * u.uNight.value;
     this.ropeMat.color.copy(this.ropeBase).multiplyScalar(k);
     const cx = Math.floor(focus.x / CHUNK), cz = Math.floor(focus.z / CHUNK);
-    for (let dz = -radius; dz <= radius; dz++) {
-      for (let dx = -radius; dx <= radius; dx++) {
+    if (this.at !== cx * 1e4 + cz || this.reach !== radius) {
+      this.at = cx * 1e4 + cz;
+      this.reach = radius;
+      this.queue.length = 0;
+      for (let dz = -radius; dz <= radius; dz++) for (let dx = -radius; dx <= radius; dx++) {
         const k = key(cx + dx, cz + dz);
-        if (!this.chunks.has(k) && this.chunkSegs.has(k) && !this.queue.includes(k)) this.queue.push(k);
+        if (!this.chunks.has(k) && this.chunkSegs.has(k)) this.queue.push([Math.hypot(dx, dz), k]);
       }
+      this.queue.sort((p, q) => q[0] - p[0]);   // closest last: taken first
     }
-    // closest chunks first
-    this.queue.sort((a, b) => {
-      const [ax, az] = a.split(',').map(Number), [bx, bz] = b.split(',').map(Number);
-      return Math.hypot(ax - cx, az - cz) - Math.hypot(bx - cx, bz - cz);
-    });
-    for (let n = 0; n < 2 && this.queue.length; n++) {
-      const k = this.queue.shift();
-      const [x, z] = k.split(',').map(Number);
-      if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > radius) continue;
-      this.chunks.set(k, this._buildChunk(k));
+    while ((this.job || this.queue.length) && work.more()) {
+      if (!this.job) {
+        const k = this.queue.pop()[1];
+        if (this.chunks.has(k)) continue;
+        this.job = { k, it: this._buildChunk(k) };
+      }
+      const r = this.job.it.next();
+      if (r.done) { this.group.add(r.value); this.chunks.set(this.job.k, r.value); this.job = null; }
     }
     // edge stones, posts and ropes are sub-pixel beyond the neighbouring chunks
     const fx = focus.x / CHUNK - 0.5, fz = focus.z / CHUNK - 0.5;
@@ -372,8 +394,8 @@ export class PathNetwork {
       for (const o of grp.children) {
         if (!o.userData.detail) continue;
         const t = o.userData.tile;
-        // the winter snowpack lies metres deep over the edging stones
-        o.visible = near && !(t && this.atmo.season === 'winter' && focus.y > 800) && (!t || Math.hypot(t.x - focus.x, t.z - focus.z) < STONE_R + STONE_TILE * 0.71);
+        // the winter snowpack lies metres deep over the edging stones and the rope fences
+        o.visible = near && !((t || o.userData.fence) && this.atmo.season === 'winter' && focus.y > 800) && (!t || Math.hypot(t.x - focus.x, t.z - focus.z) < STONE_R + STONE_TILE * 0.71);
       }
       if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > radius + 1) {
         grp.traverse((o) => o.geometry && o.geometry.dispose());
@@ -383,7 +405,8 @@ export class PathNetwork {
     }
   }
 
-  _buildChunk(k) {
+  /** Trails, roads and creeks of one chunk; yields between lines. */
+  * _buildChunk(k) {
     const grp = new THREE.Group();
     const segs = this.chunkSegs.get(k);
     const buckets = { trail: new RibbonBuilder(), road: new RibbonBuilder(), stream: new RibbonBuilder() };
@@ -404,14 +427,22 @@ export class PathNetwork {
           // split around waterfall set pieces
           let cur = [];
           const emit = () => { if (cur.length >= 4) buckets.stream.add(Float32Array.from(cur), ln.w, this.hf, ln.w, 'stream'); cur = []; };
-          for (let i = 0; i < pts.length; i += 2) {
-            const x = pts[i], z = pts[i + 1];
-            if (this.exclude.some((e) => Math.hypot(x - e.x, z - e.z) < e.r)) emit();
-            else cur.push(x, z);
+          for (let i = 0; i < pts.length - 2; i += 2) {
+            const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3], L = Math.hypot(bx - ax, bz - az);
+            // only the pieces near a set piece need cutting finely
+            const close = this.exclude.some((e) => Math.hypot((ax + bx) / 2 - e.x, (az + bz) / 2 - e.z) < e.r + L / 2);
+            const n = close ? Math.max(1, Math.ceil(L / 1.5)) : 1;
+            for (let j = 0; j < n + (i === pts.length - 4 ? 1 : 0); j++) {
+              const x = ax + (bx - ax) * j / n, z = az + (bz - az) * j / n;
+              if (close && this.exclude.some((e) => Math.hypot(x - e.x, z - e.z) < e.r)) emit();
+              else cur.push(x, z);
+            }
           }
           emit();
+          this._bedStones(pts, ln, edges);
           return;
         }
+        if (ln.type === 'stream') this._bedStones(pts, ln, edges);
         buckets[ln.type].add(pts, ln.w, this.hf, ln.type === 'road' ? ln.kind : ln.type === 'stream' ? ln.w : ln.paved ? 3 : 0, ln.type);
         if (ln.type === 'trail') this._edges(pts, ln, edges);
       };
@@ -420,11 +451,13 @@ export class PathNetwork {
         else { flush(); run = [list[i]]; }
       }
       flush();
+      yield;
     }
     const mats = { trail: this.trailMat, road: this.roadMat, stream: this.streamMat };
     const order = { stream: 1, road: 2, trail: 3 };
     for (const t of Object.keys(buckets)) {
       const g = buckets[t].build();
+      yield;
       if (!g) continue;
       const m = new THREE.Mesh(g, mats[t]);
       m.renderOrder = order[t];
@@ -446,6 +479,7 @@ export class PathNetwork {
         b.push(i);
       }
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+      let made = 0;
       for (const [key, list] of buckets) {
         const [pi, tx, tz] = key.split(',').map(Number);
         const p = parts[pi];
@@ -466,6 +500,7 @@ export class PathNetwork {
         im.userData.detail = true;
         im.userData.tile = { x: (tx + 0.5) * STONE_TILE, z: (tz + 0.5) * STONE_TILE };
         grp.add(im);
+        if (++made % 6 === 0) yield;
       }
     } else if (edges.stones.length) {
       const n = edges.stones.length / 6;
@@ -494,16 +529,33 @@ export class PathNetwork {
       }
       im.castShadow = true;
       im.computeBoundingSphere();
-      im.userData.detail = true;
+      im.userData.detail = im.userData.fence = true;
       grp.add(im);
       const rg = new THREE.BufferGeometry();
       rg.setAttribute('position', new THREE.Float32BufferAttribute(edges.rope, 3));
       const rope = new THREE.LineSegments(rg, this.ropeMat);
-      rope.userData.detail = true;
+      rope.userData.detail = rope.userData.fence = true;
       grp.add(rope);
     }
-    this.group.add(grp);
     return grp;
+  }
+
+  /** Cobbles and small boulders along a creek: most on its margins, some standing in the water. */
+  _bedStones(pts, ln, out) {
+    const hf = this.hf, rnd = mulberry32(hash2(Math.round(pts[0]) + 7, Math.round(pts[1])));
+    for (let i = 0; i < pts.length - 2; i += 2) {
+      const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1], L = Math.hypot(dx, dz);
+      for (let d = 0; d < L; d += 0.4) {
+        if (rnd() > 0.7) continue;
+        // they gather in bars
+        if (Math.sin((pts[i] + dx * d / L) * 0.5) * Math.sin((pts[i + 1] + dz * d / L) * 0.37 + 1) < -0.15 && rnd() > 0.3) continue;
+        const side = rnd() < 0.5 ? -1 : 1, off = side * ln.w * (0.1 + 0.62 * Math.sqrt(rnd()));
+        const x = pts[i] + dx * d / L - dz / L * off, z = pts[i + 1] + dz * d / L + dx / L * off;
+        if (this.exclude.some((e) => Math.hypot(x - e.x, z - e.z) < e.r) || hf.bridges?.deckAt(x, z, 0.3) != null) continue;
+        const sc = 0.055 + 0.34 * rnd() ** 5;
+        out.stones.push(x, hf.heightAt(x, z) + 0.14 - sc * 0.2, z, sc, rnd() * 6.28, rnd());
+      }
+    }
   }
 
   /** Rocks lining the tread; paved trails also get the Paradise post-and-rope lines. */
@@ -533,9 +585,11 @@ export class PathNetwork {
           for (const side of [-1, 1]) {
             const off = ln.w / 2 + 0.6;
             const px = x - tz * off * side, pz = z + tx * off * side, py = hf.heightAt(px, pz) - 0.1;
+            const k = side < 0 ? 0 : 1, prev = prevPost[k], other = (l) => l !== ln && l.type !== 'stream';
+            // where another path comes in the rope stops and lets it through
+            if (this.nearest(px, pz, 0.6, other)) { prevPost[k] = null; continue; }
             out.posts.push(px, py, pz);
-            const k = side < 0 ? 0 : 1, prev = prevPost[k];
-            if (prev && Math.hypot(prev[0] - px, prev[2] - pz) < 12) {
+            if (prev && !this.nearest((px + prev[0]) / 2, (pz + prev[2]) / 2, 1.5, other) && Math.hypot(prev[0] - px, prev[2] - pz) < 12) {
               // rope sagging between posts
               const N = 5;
               for (let j = 0; j < N; j++) {
@@ -567,6 +621,9 @@ function segDist(px, pz, x0, z0, x1, z1) {
 
 const _n = new THREE.Vector3();
 
+// a stream's ribbon carries its gravel margins as well as the water
+const BANKS = 1.9;
+
 class RibbonBuilder {
   constructor() {
     this.pos = [];
@@ -577,7 +634,8 @@ class RibbonBuilder {
   }
 
   add(pts, width, hf, kind, type) {
-    const step = type === 'road' ? 4 : 2.5;
+    const step = type === 'road' ? 4 : type === 'stream' ? 1.4 : 2.5;
+    if (type === 'stream') { width *= BANKS; kind = width; }
     // resample the polyline
     const rs = [];
     for (let i = 0; i < pts.length / 2 - 1; i++) {
@@ -587,11 +645,22 @@ class RibbonBuilder {
       for (let j = 0; j < n; j++) rs.push(x0 + (x1 - x0) * j / n, z0 + (z1 - z0) * j / n);
     }
     rs.push(pts[pts.length - 2], pts[pts.length - 1]);
+    if (type === 'stream') {
+      // the mapped line is a handful of straight pieces; water never runs straight. Bends come from
+      // noise in the world, so neighbouring pieces agree, and die out at the ends
+      const src = rs.slice(), n = rs.length / 2;
+      for (let i = 1; i < n - 1; i++) {
+        const tx = src[i * 2 + 2] - src[i * 2 - 2], tz = src[i * 2 + 3] - src[i * 2 - 1], l = Math.hypot(tx, tz) || 1;
+        const f = Math.min(1, i / 5, (n - 1 - i) / 5), x = src[i * 2], z = src[i * 2 + 1];
+        const o = f * (Math.sin(x * 0.31 + Math.sin(z * 0.17) * 2) * 0.55 + Math.sin(z * 0.43 + x * 0.12 + 1.3) * 0.5);
+        rs[i * 2] -= tz / l * o; rs[i * 2 + 1] += tx / l * o;
+      }
+    }
     const count = rs.length / 2;
     if (count < 2) return;
     const base = this.pos.length / 3;
     let along = 0;
-    const lift = type === 'stream' ? 0.25 : 0.12;
+    const lift = type === 'stream' ? 0.15 : 0.12;
     for (let i = 0; i < count; i++) {
       const ip = Math.max(i - 1, 0), inx = Math.min(i + 1, count - 1);
       let tx = rs[inx * 2] - rs[ip * 2], tz = rs[inx * 2 + 1] - rs[ip * 2 + 1];

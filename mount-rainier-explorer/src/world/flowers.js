@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
 import { mosaicAt } from './mosaic.js';
+import { TileSet, reachGLSL } from './tiles.js';
 
 /*
  * The wildflowers of the subalpine meadows, modelled petal by petal: broadleaf
@@ -143,11 +144,13 @@ export class Wildflowers {
     this.hf = hf; this.paths = paths; this.atmo = atmo; this.meadow = meadow;
     this.group = new THREE.Group();
     this.group.name = 'flowers';
-    this.cache = new Map();
-    this.last = new THREE.Vector3(1e9, 0, 1e9);
-    this.mat = lambert(atmo, { vertexColors: true, side: THREE.DoubleSide }, {
+    // modelled flowers close by, flecks of their colour beyond
+    this.reachN = { value: new THREE.Vector3() };
+    this.reachF = { value: new THREE.Vector3() };
+    const material = (reach) => lambert(atmo, { vertexColors: true, side: THREE.DoubleSide }, {
       key: 'wildflower',
-      vertexPars: 'varying float vUp;',
+      uniforms: { uReach: reach },
+      vertexPars: 'varying float vUp; uniform vec3 uReach, uFocus;',
       vertexBegin: /* glsl */ `
         vUp = position.y;
         {
@@ -156,7 +159,7 @@ export class Wildflowers {
           float nod = sin(uTime * 2.3 + ip.x * 3.1 + ip.y * 2.7);
           transformed.xz += vec2(gust * 0.7 + nod * 0.3 + 0.4, gust * 0.35 - nod * 0.3) * position.y * position.y * 0.22;
           transformed += plantPush(transformed, 0.5);
-        }`,
+        }${reachGLSL}`,
       fragmentPars: 'varying float vUp; uniform vec3 uLightColor;',
       colorFragment: 'diffuseColor.rgb *= mix(0.45, 1.0, smoothstep(0.02, 0.25, vUp));',
       // petals are thin: the sun behind them lights them through
@@ -166,30 +169,48 @@ export class Wildflowers {
         reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * sun_ * (0.05 + 0.34 * back);
       }`,
     });
-    const mk = (g, cap) => {
-      const m = new THREE.InstancedMesh(g, this.mat, cap);
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.count = 0; m.frustumCulled = false; m.receiveShadow = true;
-      this.group.add(m);
-      return m;
-    };
-    this.near = KINDS.map((k, i) => mk(SPECIES[k](mulberry32(71 + i)), 2200));
-    this.far = KINDS.map((k, i) => mk(flecks(mulberry32(91 + i), ...FAR[k]), 14000));
+    const matN = material(this.reachN), matF = material(this.reachF);
+    this.near = this._tiles(2, KINDS.map((k, i) => ({ geo: SPECIES[k](mulberry32(71 + i)), mat: matN })));
+    this.far = this._tiles(7, KINDS.map((k, i) => ({ geo: flecks(mulberry32(91 + i), ...FAR[k]), mat: matF })));
     this.setQuality(quality);
   }
 
   setQuality(q) {
     const P = { low: [12, 45, 0.45], medium: [20, 80, 0.8], high: [27, 120, 1] }[q] || [20, 80, 0.8];
     [this.rNear, this.rFar, this.density] = P;
+    this.reachN.value.set(0, this.rNear, 0.94);
+    this.reachF.value.set(this.rNear * 0.94, this.rFar, 0.75);
+    this.near.reach = this.rNear + 1;
+    this.far.reach = this.rFar;
     this.setSeason();
   }
 
-  setSeason() { this.cache.clear(); this.last.set(1e9, 0, 1e9); }
+  setSeason() { this.near.clear(); this.far.clear(); }
+
+  _tiles(n, kinds) {
+    const self = this;
+    return new TileSet(this.group, {
+      size: CELL * n, reach: 1, kinds, height: 1,
+      * build(tx, tz) {
+        const recs = [], count = kinds.map(() => 0);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          const d = self._cell(tx * n + i, tz * n + j);
+          for (let o = 0; o < d.length; o += 6) count[d[o]]++;
+          if (d.length) recs.push(d);
+          yield;
+        }
+        const out = count.map((c) => (c ? { m: new Float32Array(c * 16), c: null, n: 0 } : null));
+        for (const d of recs) for (let o = 0; o < d.length; o += 6) {
+          const p = out[d[o]], a = p.m, q = p.n++ * 16, s = d[o + 4], c = Math.cos(d[o + 5]) * s, sn = Math.sin(d[o + 5]) * s;
+          a[q] = c; a[q + 2] = -sn; a[q + 5] = s; a[q + 8] = sn; a[q + 10] = c;
+          a[q + 12] = d[o + 1]; a[q + 13] = d[o + 2]; a[q + 14] = d[o + 3]; a[q + 15] = 1;
+        }
+        return out;
+      },
+    });
+  }
 
   _cell(cx, cz) {
-    const k = `${cx},${cz}`;
-    let c = this.cache.get(k);
-    if (c) return c;
     const out = [], rnd = mulberry32(hash2(cx * 7 + 3, cz * 13 + 1)), n = new THREE.Vector3(), mo = {}, hf = this.hf, summer = this.atmo.season === 'summer', D = 14;
     for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) {
       const x = (cx + (i + rnd()) / D) * CELL, z = (cz + (j + rnd()) / D) * CELL, r1 = rnd(), r2 = rnd(), r3 = rnd();
@@ -207,34 +228,15 @@ export class Wildflowers {
       if (mo.huck > 0.4 || Math.min(this.paths.trailDist(x, z, 3), this.paths.clearance(x, z)) < 0.15) continue;
       out.push(kind, x, y - 0.015, z, (1.05 + rnd() * 0.55) * (y > 1950 ? 0.7 : 1), rnd() * 6.283);
     }
-    c = Float32Array.from(out);
-    if (this.cache.size > 5000) this.cache.clear();
-    this.cache.set(k, c);
-    return c;
+    return Float32Array.from(out);
   }
 
   update(focus) {
     const winter = this.atmo.season === 'winter';
     if (this.season !== this.atmo.season) { this.season = this.atmo.season; this.setSeason(); }
     this.group.visible = !winter;
-    if (winter || Math.hypot(focus.x - this.last.x, focus.z - this.last.z) < 2.5) return;
-    this.last.copy(focus);
-    const R = this.rFar, cr = Math.ceil(R / CELL), fx = Math.floor(focus.x / CELL), fz = Math.floor(focus.z / CELL), nn = KINDS.map(() => 0), nf = KINDS.map(() => 0);
-    for (let dz = -cr; dz <= cr; dz++) for (let dx = -cr; dx <= cr; dx++) {
-      if (Math.hypot(dx, dz) * CELL > R + CELL) continue;
-      const d = this._cell(fx + dx, fz + dz);
-      for (let o = 0; o < d.length; o += 6) {
-        const x = d[o + 1], z = d[o + 3], dist = Math.hypot(x - focus.x, z - focus.z);
-        if (dist > R) continue;
-        const near = dist < this.rNear, m = (near ? this.near : this.far)[d[o]], n = near ? nn : nf, i = n[d[o]];
-        if (i >= m.instanceMatrix.count) continue;
-        n[d[o]]++;
-        const s = d[o + 4] * smoothstep(R, R * 0.75, dist), c = Math.cos(d[o + 5]) * s, sn = Math.sin(d[o + 5]) * s, a = m.instanceMatrix.array, q = i * 16;
-        a[q] = c; a[q + 1] = 0; a[q + 2] = -sn; a[q + 3] = 0; a[q + 4] = 0; a[q + 5] = s; a[q + 6] = 0; a[q + 7] = 0;
-        a[q + 8] = sn; a[q + 9] = 0; a[q + 10] = c; a[q + 11] = 0; a[q + 12] = x; a[q + 13] = d[o + 2]; a[q + 14] = z; a[q + 15] = 1;
-      }
-    }
-    this.near.forEach((m, i) => { m.count = nn[i]; m.visible = nn[i] > 0; m.instanceMatrix.needsUpdate = true; });
-    this.far.forEach((m, i) => { m.count = nf[i]; m.visible = nf[i] > 0; m.instanceMatrix.needsUpdate = true; });
+    if (winter) return;
+    this.near.update(focus);
+    this.far.update(focus);
   }
 }

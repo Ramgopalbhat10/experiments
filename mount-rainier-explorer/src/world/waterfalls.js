@@ -120,13 +120,18 @@ export class Waterfalls {
     });
     const pos = [], uv = [], idx = [];
     const named = features.points.filter((q) => q.k === 'waterfall' && q.n);
+    const placed = [];
+    if (cascades) cascades.sites = features.points.filter((q) => q.k === 'waterfall');
     for (const p of features.points) {
       if (p.k !== 'waterfall') continue;
+      // the top and the foot of one fall are sometimes mapped as two
+      if (placed.some((q) => (q.n || '') === (p.n || '') && Math.hypot(q.x - p.x, q.z - p.z) < 50)) continue;
       // unnamed nodes right next to a named fall are duplicates of it
       if (!p.n && named.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 250)) continue;
       const drop = DROPS[p.n] || 14;
       const wf = this._trace(p, drop, hf, paths);
       if (!wf) continue;
+      placed.push(p);
       // named falls get a carved gorge, basalt ledges and cascading strands
       const set = cascades ? cascades.add({ name: p.n || 'Waterfall', x: p.x, z: p.z, drop }, wf) : null;
       if (set) {

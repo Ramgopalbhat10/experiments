@@ -14,6 +14,7 @@ const CELL = 64, REACH = 900, WIDE = 1.5;
 
 export class Footbridges {
   constructor(hf, paths, atmo, lakes) {
+    this.version = 0;
     this.hf = hf;
     this.lakes = lakes;
     this.group = new THREE.Group();
@@ -34,7 +35,38 @@ export class Footbridges {
         if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.81, 0.87), smoothstep(0.6, 0.9, wn_.y) * smoothstep(480.0, 860.0, vWorldPos.y) * 0.95);
       }`,
     });
+    for (const pts of this._chains(paths.lines.filter((l) => l.type === 'trail'))) this._scan({ pts });
+    // (a piece whose joined-up run was turned down may still deserve a bridge of its own)
     for (const ln of paths.lines) if (ln.type === 'trail') this._scan(ln);
+  }
+
+  /** The map cuts trails into pieces, often in mid-river: join the ones that carry straight on. */
+  _chains(lines) {
+    const ends = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`, used = new Set();
+    const add = (k, v) => { if (!ends.has(k)) ends.set(k, []); ends.get(k).push(v); };
+    lines.forEach((l, i) => { const p = l.pts, n = p.length; add(key(p[0], p[1]), [i, 0]); add(key(p[n - 2], p[n - 1]), [i, 1]); });
+    const dirAt = (p, i, j) => { const dx = p[j] - p[i], dz = p[j + 1] - p[i + 1], L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L]; };
+    const grow = (p) => {
+      for (let guard = 0; guard < 40; guard++) {
+        const n = p.length, d = dirAt(p, n - 4, n - 2);
+        let best = null, bs = 0.75;
+        for (const [i, at] of ends.get(key(p[n - 2], p[n - 1])) || []) {
+          if (used.has(i)) continue;
+          const q = lines[i].pts, m = q.length, e = at ? dirAt(q, m - 2, m - 4) : dirAt(q, 0, 2), s = d[0] * e[0] + d[1] * e[1];
+          if (s > bs) { bs = s; best = [i, at]; }
+        }
+        if (!best) break;
+        used.add(best[0]);
+        const q = Array.from(lines[best[0]].pts);
+        if (best[1]) for (let a = q.length - 4; a >= 0; a -= 2) p.push(q[a], q[a + 1]);
+        else p.push(...q.slice(2));
+      }
+      return p;
+    };
+    const flip = (p) => { const o = []; for (let a = p.length - 2; a >= 0; a -= 2) o.push(p[a], p[a + 1]); return o; };
+    const out = [];
+    lines.forEach((l, i) => { if (used.has(i) || l.pts.length < 4) return; used.add(i); out.push(flip(grow(flip(grow(Array.from(l.pts)))))); });
+    return out;
   }
 
   _scan(ln) {
@@ -162,7 +194,7 @@ export class Footbridges {
   update(focus) {
     for (const b of this.list) {
       const near = Math.hypot(b.mx - focus.x, b.mz - focus.z) < REACH;
-      if (near && !b.mesh) { b.mesh = this._build(b); }
+      if (near && !b.mesh) { b.mesh = this._build(b); this.version++; }
       if (b.mesh) b.mesh.visible = near;
     }
   }

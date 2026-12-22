@@ -282,11 +282,11 @@ export class Structures {
           if (v < 0.9) { surf = 0; suv = vec2(u, v) / 2.6; return; }
           surf = 1; suv = vec2(u, v) / 2.2;
           // window rows: spacing and size vary per building, and not every bay has one
-          float sp = vW.x, hw = vW.y * 0.5 / sp;
+          float sp = vW.x, hw = abs(vW.y) * 0.5 / sp;
           vec2 w = vec2(fract(u / sp), fract((v - 0.9) / 3.2));
           winCell = floor(vec2(u / sp, (v - 0.9) / 3.2));
           float bld = floor(vW.x * 50.0 + 0.5);
-          float keep = step(0.18, hash12(winCell + bld * 3.7));
+          float keep = step(0.12, hash12(winCell + bld * 3.7)) * step(vB.x, 0.15) * step(0.01, hw);
           float inWin = keep * step(0.5 - hw, w.x) * step(w.x, 0.5 + hw) * step(0.2, w.y) * step(w.y, 0.72) * step(1.3, v);
           float t = 0.035 / sp * 3.0;
           float glassIn = step(0.5 - hw + t, w.x) * step(w.x, 0.5 + hw - t) * step(0.235, w.y) * step(w.y, 0.685)
@@ -317,8 +317,17 @@ export class Structures {
         // photo textures normalised by their mean so each building keeps its colour
         if (surf == 0) { vec3 st = texture2D(uStoneC, suv).rgb; diffuseColor.rgb = mix(vec3(lum(st)), st, 0.5) * 0.95; }
         else if (surf == 1) diffuseColor.rgb = lum(texture2D(uWallC, suv).rgb) / 0.054 * base;
-        else if (surf == 2) diffuseColor.rgb = lum(texture2D(uRoofC, suv).rgb) / 0.106 * base;
-        else if (surf == 4) diffuseColor.rgb = vB.x > 1.5 ? base * 0.55 : vec3(0.36, 0.33, 0.27);
+        else if (surf == 2) {
+          // two offset reads of the shakes blended by a slow noise, then streaks where the rain runs
+          float k_ = smoothstep(0.35, 0.65, vnoise(vB.yz * 0.55));
+          float sh_ = mix(lum(texture2D(uRoofC, suv).rgb), lum(texture2D(uRoofC, suv + vec2(0.37, 0.5)).rgb), k_) / 0.106;
+          vec2 rq_ = vB.yz + 1.6 * vec2(vnoise(vB.yz * 0.7 + 3.0), vnoise(vB.yz * 0.7 + 17.0));
+          float st_ = vnoise(vec2(rq_.x * 1.9, rq_.y * 0.13)) * 0.45 + vnoise(vec2(rq_.x * 5.3, rq_.y * 0.3)) * 0.35 + vnoise(rq_ * 0.23) * 0.2;
+          float one_ = hash12(floor(vec2(vB.y / 0.17 + 0.5 * mod(floor(vB.z / 0.2), 2.0), vB.z / 0.2)));   // each shake its own age
+          diffuseColor.rgb = pow(sh_, 0.8) * base * (0.82 + 0.34 * st_) * (0.86 + 0.28 * one_);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.03), 0.3 * smoothstep(0.6, 0.9, vnoise(rq_ * vec2(0.8, 0.5) + 9.0)));
+        }
+        else if (surf == 4) diffuseColor.rgb = vB.x > 1.5 ? base * 0.55 * (0.8 + 0.4 * vnoise(vec2(vB.y * 9.0, vB.z * 1.3))) : vW.y < 0.0 ? vec3(0.055, 0.17, 0.12) : vec3(0.36, 0.33, 0.27);
         else {
           // glass: dark rooms behind, the sky reflected more at grazing angles
           vec3 V = normalize(cameraPosition - vWorldPos);
@@ -373,21 +382,36 @@ export class Structures {
     cx /= pts.length; cz /= pts.length;
     let ext = 0;
     for (const p of pts) ext = Math.max(ext, Math.hypot(p.x - cx, p.y - cz));
-    const levels = b.l || (ext > 30 ? 2.5 : 1);
+    // Three ways of building here. Paradise: a vast weathered shake roof down to a single storey of
+    // grey-green siding, held by slanting cedar logs. Longmire and the valleys: dark boards on river
+    // boulders, porches on log posts. Higher up and outside the park: plain brown rustic.
+    const paradise = Math.hypot(cx + 1500, cz - 6500) < 650 && maxH > 1450;
+    const inn = paradise && /^Paradise Inn/.test(b.n || '');
+    const levels = inn ? 1.45 : paradise ? Math.min(b.l || 1.2, 1.5) : Math.min(b.l || (ext > 30 ? 1.6 : 1), 2.4);
     const base = minH - 1.0;
     const top = maxH + levels * 3.2;
-    const wallCol = new THREE.Color(ext > 22 || rnd() > 0.3 ? '#5e4634' : '#6e675c').multiplyScalar(0.8 + rnd() * 0.3);
-    const roofCol = new THREE.Color(['#46513f', '#4a3a30', '#44474a', '#5a372c'][Math.floor(rnd() * 4)]);
-    const trimCol = wallCol.clone().multiplyScalar(1.5);
+    const wallCol = new THREE.Color(paradise ? '#6d6d63' : ext > 22 || rnd() > 0.3 ? '#50392a' : '#665f54').multiplyScalar(0.85 + rnd() * 0.25);
+    const roofCol = new THREE.Color(paradise ? '#7d766d' : ['#4d5248', '#574a40', '#56585a', '#5c463a'][Math.floor(rnd() * 4)]).multiplyScalar(paradise ? 1 : 0.9 + rnd() * 0.3);
+    const logCol = new THREE.Color(paradise ? '#8f8f83' : '#6b4d36').multiplyScalar(1.45);
+    const trimCol = paradise ? new THREE.Color('#587d6c') : wallCol.clone().multiplyScalar(1.5);
     const pos = [], col = [], bb = [], ww = [];
-    const winSp = 2.4 + rnd() * 1.4, winW = Math.min(winSp * 0.55, 0.9 + rnd() * 0.7);
-    const push = (x, y, z, c, k, u, v) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); bb.push(k, u, v); ww.push(winSp, winW); };
+    const winSp = inn ? 2.7 : 2.4 + rnd() * 1.4, winW = inn ? 1.7 : Math.min(winSp * 0.55, 0.9 + rnd() * 0.7);
+    let bay = null;
+    const push = (x, y, z, c, k, u, v) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); bb.push(k, u, v); ww.push(bay ? bay[0] : winSp, (bay ? bay[1] : winW) * (paradise ? -1 : 1)); };
     const tri = (A, B, Cc, c, k) => { push(...A[0], c, k, ...A[1]); push(...B[0], c, k, ...B[1]); push(...Cc[0], c, k, ...Cc[1]); };
     const quad = (A, B, Cc, D, c, k) => {
       // A,B along the bottom, D,Cc along the top; u across, v up
       const L = Math.hypot(B[0] - A[0], B[2] - A[2]), H = Math.hypot(D[0] - A[0], D[1] - A[1], D[2] - A[2]);
       push(...A, c, k, 0, 0); push(...B, c, k, L, 0); push(...Cc, c, k, L, H);
       push(...A, c, k, 0, 0); push(...Cc, c, k, L, H); push(...D, c, k, 0, H);
+    };
+    /** A round timber from A to B. */
+    const log = (A, B, r, c, sides = 8) => {
+      const d = new THREE.Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]), L = d.length();
+      d.divideScalar(L);
+      const e = new THREE.Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0).cross(d).normalize(), f = new THREE.Vector3().crossVectors(d, e);
+      const at = (P, k, q) => { const u = k / sides * Math.PI * 2, cu = Math.cos(u) * q, su = Math.sin(u) * q; return [P[0] + e.x * cu + f.x * su, P[1] + e.y * cu + f.y * su, P[2] + e.z * cu + f.z * su]; };
+      for (let k = 0; k < sides; k++) quad(at(A, k, r), at(A, k + 1, r), at(B, k + 1, r * 0.88), at(B, k, r * 0.88), c, 2);
     };
     const n = pts.length;
     const g0 = maxH; // siding starts just above the highest ground
@@ -396,18 +420,24 @@ export class Structures {
       const a = pts[i], c = pts[(i + 1) % n];
       const L = Math.hypot(c.x - a.x, c.y - a.y);
       // wall quad (CCW footprint -> outward faces); u runs around the building, v up from the ground
-      push(a.x, base, a.y, wallCol, 0, run, base - g0); push(c.x, base, c.y, wallCol, 0, run + L, base - g0); push(c.x, top, c.y, wallCol, 0, run + L, top - g0);
-      push(a.x, base, a.y, wallCol, 0, run, base - g0); push(c.x, top, c.y, wallCol, 0, run + L, top - g0); push(a.x, top, a.y, wallCol, 0, run, top - g0);
-      run += L;
+      // a whole number of window bays to each wall, none on the narrow returns
+      const bays = Math.max(1, Math.round(L / winSp)), u0 = run * (L / bays), u1 = u0 + L;
+      bay = [L / bays, L < 1.9 ? 0 : Math.min(winW, L / bays * 0.62)];
+      push(a.x, base, a.y, wallCol, 0, u0, base - g0); push(c.x, base, c.y, wallCol, 0, u1, base - g0); push(c.x, top, c.y, wallCol, 0, u1, top - g0);
+      push(a.x, base, a.y, wallCol, 0, u0, base - g0); push(c.x, top, c.y, wallCol, 0, u1, top - g0); push(a.x, top, a.y, wallCol, 0, u0, top - g0);
+      run += bays;
+      bay = null;
       // corner boards
       const ux = (c.x - a.x) / L, uz = (c.y - a.y) / L, bw = 0.22, o = 0.05;
       if (L > 1.5) for (const t of [0, L - bw]) {
         const x0 = a.x + ux * t + uz * o, z0 = a.y + uz * t - ux * o, x1 = x0 + ux * bw, z1 = z0 + uz * bw;
         quad([x0, g0 + 0.9, z0], [x1, g0 + 0.9, z1], [x1, top, z1], [x0, top, z0], trimCol, 2);
       }
+      // peeled logs stand at the corners of the valley cabins
+      if (!paradise && L > 2.5) log([a.x, base + 0.6, a.y], [a.x, top, a.y], 0.17, logCol);
     }
     const plan = roofPlan(pts);
-    const ctx = { rnd, top, g0, wallCol, roofCol, push, tri, quad, winSp, big: ext > 22, bb };
+    const ctx = { rnd, top, g0, wallCol, roofCol, logCol, trimCol, log, push, tri, quad, winSp, big: ext > 22, bb, inn, paradise, hf, ground: (x, z) => hf.heightAt(x, z) };
     if (plan) gableRoofs(plan, ctx);
     else hipRoof(pts, cx, cz, ext, ctx);
 
@@ -585,12 +615,23 @@ function roofPlan(pts) {
  * roofs of the big lodges. Where two wings meet, each roof runs on into the
  * other so they cross like real cross-gables.
  */
-function gableRoofs(plan, { rnd, top, g0, wallCol, roofCol, push, tri, quad, winSp, big, bb }) {
+function gableRoofs(plan, { rnd, top, g0, wallCol, roofCol, logCol, trimCol, log, push, tri, quad, winSp, big, bb, inn, paradise, ground }) {
   const { toXZ, inPoly } = plan;
-  const pitch = (big ? 38 : 30) + rnd() * 10;
+  const pitch = inn ? 47 : paradise ? 45 : (big ? 36 : 32) + rnd() * 8;
   const tp = Math.tan((pitch * Math.PI) / 180);
-  const ov = 0.75, og = 0.55;
-  let chimney = null, bestA = 0;
+  const ov = inn ? 1.5 : 0.75, og = inn ? 0.9 : 0.55;
+  let chimney = null, bestA = 0, main = null;
+  /** A framed casement standing just proud of the boards: glass, head, sill, stiles. */
+  const windowAt = (P, a, out, b, y, w, h) => {
+    const g = a + out * 0.03, f = a + out * 0.075, t = 0.1, c = paradise ? trimCol : _cream;
+    const start = bb.length;
+    quad(P(g, b - w / 2, y), P(g, b + w / 2, y), P(g, b + w / 2, y + h), P(g, b - w / 2, y + h), c, 4);
+    for (let i = start; i < bb.length; i += 3) { bb[i + 1] += 1.2 * Math.round(b * 7 + y * 3); }
+    const bar = (b0, b1, y0, y1) => quad(P(f, b0, y0), P(f, b1, y0), P(f, b1, y1), P(f, b0, y1), c, 2);
+    bar(b - w / 2 - t, b + w / 2 + t, y + h, y + h + t * 1.3); bar(b - w / 2 - t * 1.6, b + w / 2 + t * 1.6, y - t, y);
+    bar(b - w / 2 - t, b - w / 2, y, y + h); bar(b + w / 2, b + w / 2 + t, y, y + h);
+    bar(b - 0.025, b + 0.025, y, y + h); bar(b - w / 2, b + w / 2, y + h * 0.55, y + h * 0.55 + 0.04);
+  };
   for (const r of plan.rects) {
     const du = r.u1 - r.u0, dv = r.v1 - r.v0;
     if (Math.min(du, dv) < 1.5) continue;
@@ -619,18 +660,62 @@ function gableRoofs(plan, { rnd, top, g0, wallCol, roofCol, push, tri, quad, win
     for (const [a, ext] of [[a0, !e0], [a1, !e1]]) {
       if (!ext) continue;
       const va = top - g0;
-      tri([P(a, -hw, top), [0, va]], [P(a, hw, top), [hw * 2, va]], [P(a, 0, ridge), [hw, va + hw * tp]], wallCol, 0);
+      // (kind 0.3: boards without the painted window row; the gable's windows are built, and fit under the roof)
+      tri([P(a, -hw, top), [0, va]], [P(a, hw, top), [hw * 2, va]], [P(a, 0, ridge), [hw, va + hw * tp]], wallCol, 0.3);
+      const out = a === a0 ? -1 : 1;
+      for (let y = 0.75, H = hw * tp; y + 1.5 < H - 0.7; y += 3) {
+        const free = hw * (1 - (y + 1.75) / H) - 0.35, nw = Math.floor(free * 2 / (inn ? 2.9 : 2.5));
+        const odd = paradise ? 0.62 : 0;
+        for (let k = 0; k < Math.max(1, nw); k++) {
+          if (free < 0.75 + odd) break;
+          const b = nw < 2 ? odd : (k - (nw - 1) / 2) * (free * 2 / nw);
+          if (paradise && Math.abs(b - hw * 0.24) < 1.7 && hw > 6) continue;    // the chimney stands here
+          windowAt(P, a, out, b, top + y, 1.0, 1.45);
+        }
+      }
+      if (paradise && hw > 3) {
+        // strapwork: cedar poles laid over the gable, following the roof and crossing it at each floor
+        const o = a + out * 0.14, H = hw * tp, r = 0.1;
+        for (const sd of [-1, 1]) {
+          log(P(o, sd * hw * 0.97, top), P(o, 0, ridge - 0.35), r, logCol, 6);
+          log(P(o, sd * hw * 0.5, g0 + 0.9), P(o, sd * hw * 0.5, top + H * 0.46), r, logCol, 6);
+        }
+        for (let y = 0; y < H - 1.2; y += 3) { const w = hw * (1 - y / H) * 0.96; log(P(o, -w, top + y), P(o, w, top + y), r, logCol, 6); }
+        log(P(o, 0, top), P(o, 0, ridge - 0.4), r, logCol, 6);
+      } else if (!paradise) log(P(a + out * 0.4, 0, ridge - 0.28), P(a - out * 1.5, 0, ridge - 0.28), 0.14, logCol, 6);   // ridge pole
+    }
+    if (inn) {
+      // the slanting logs that brace the long walls against twenty feet of snow
+      const len_ = a1 - a0, nb = Math.max(2, Math.round(len_ / 3.1));
+      for (const side of [-1, 1]) for (let k = 0; k <= nb; k++) {
+        const a = a0 + 0.4 + k / nb * (len_ - 0.8), foot = P(a, side * (hw + 2.7), 0);
+        if (inPoly && inPoly(...(alongU ? [a, bc + side * (hw + 1.2)] : [bc + side * (hw + 1.2), a]))) continue;
+        foot[1] = ground(foot[0], foot[2]) - 0.25;
+        log(foot, P(a, side * (hw + 0.75), top - 0.75 * tp - 0.1), 0.21, logCol, 10);
+      }
+    }
+    if (!paradise) {
+      // rafter tails under the eaves
+      const len_ = a1 - a0, nt = Math.min(40, Math.floor(len_ / 0.95));
+      for (const side of [-1, 1]) for (let k = 0; k <= nt; k++) {
+        const a = a0 + 0.1 + k / Math.max(1, nt) * (len_ - 0.2), h0 = top - 0.12, h1 = top - (ov - 0.06) * tp - 0.12, w = 0.055;
+        for (const q of [-1, 1]) quad(P(a + q * w, side * hw, h0 - 0.2), P(a + q * w, side * (hw + ov - 0.06), h1 - 0.16), P(a + q * w, side * (hw + ov - 0.06), h1), P(a + q * w, side * hw, h0), trimCol, 2);
+        quad(P(a - w, side * hw, h0 - 0.2), P(a + w, side * hw, h0 - 0.2), P(a + w, side * (hw + ov - 0.06), h1 - 0.16), P(a - w, side * (hw + ov - 0.06), h1 - 0.16), trimCol, 2);
+      }
     }
     // dormers march along the long roofs of the lodges
     const len = a1 - a0;
     if (big && len > 16 && hw > 5) {
-      const nd = Math.floor(len / 9);
+      const nd = Math.floor(len / (inn ? 4.6 : paradise ? 6 : 9)), inset = inn ? 2.9 : 1.2;
       for (const side of [-1, 1]) {
+        // none where a wing runs into this slope
+        const wing = (a) => inPoly && [-1.6, 0, 1.6].some((o) => inPoly(...(alongU ? [a + o, bc + side * (hw + 0.8)] : [bc + side * (hw + 0.8), a + o])));
         for (let k = 0; k < nd; k++) {
+          if (wing(a0 + (k + 0.5) * (len / nd))) continue;
           const ac = a0 + (k + 0.5) * (len / nd), dw = 1.3;
-          const bf = side * (hw - 1.2);                        // dormer face, 1.2 m in from the wall
+          const bf = side * (hw - inset);                      // dormer face, set in from the wall
           const yb = top + (hw - Math.abs(bf)) * tp, yt = yb + 1.9;
-          const bb2 = side * (hw - 1.2 - 1.9 / tp);             // where its roof meets the main roof
+          const bb2 = side * (hw - inset - 1.9 / tp);             // where its roof meets the main roof
           const u0 = winSp * 0.5 - dw;
           quad(P(ac - dw, bf, yb), P(ac + dw, bf, yb), P(ac + dw, bf, yt), P(ac - dw, bf, yt), wallCol, 0);
           // put the face's coordinates in the siding frame so a window row lands in it
@@ -640,28 +725,67 @@ function gableRoofs(plan, { rnd, top, g0, wallCol, roofCol, push, tri, quad, win
             bb[o + 2] = 1.5 + bb[o + 2];
           }
           for (const sd of [-1, 1]) tri([P(ac + sd * dw, bf, yb), [0, 0]], [P(ac + sd * dw, bf, yt), [0, 1.9]], [P(ac + sd * dw, bb2, yt), [1.9 / tp, 1.9]], wallCol, 0);
-          const pk = yt + dw * 0.9;
+          const pk = yt + dw * 0.9, bb3 = side * (hw - inset - (pk - yb) / tp);   // the little ridge runs back into the slope
           for (const sd of [-1, 1]) {
-            tri([P(ac + sd * (dw + 0.25), bf + side * 0.3, yt - 0.2), [0, 0]], [P(ac, bf + side * 0.3, pk), [dw, 1]], [P(ac, bb2, pk), [dw, 3]], roofCol, 1);
-            tri([P(ac + sd * (dw + 0.25), bf + side * 0.3, yt - 0.2), [0, 0]], [P(ac, bb2, pk), [dw, 3]], [P(ac + sd * (dw + 0.25), bb2, yt - 0.2), [0, 3]], roofCol, 1);
+            tri([P(ac + sd * (dw + 0.25), bf + side * 0.3, yt - 0.2), [0, 0]], [P(ac, bf + side * 0.3, pk), [dw, 1]], [P(ac, bb3, pk), [dw, 3]], roofCol, 1);
+            tri([P(ac + sd * (dw + 0.25), bf + side * 0.3, yt - 0.2), [0, 0]], [P(ac, bb3, pk), [dw, 3]], [P(ac + sd * (dw + 0.25), bb2, yt - 0.2), [0, 3]], roofCol, 1);
           }
           tri([P(ac - dw, bf, yt), [0, 0]], [P(ac + dw, bf, yt), [2 * dw, 0]], [P(ac, bf, pk), [dw, dw]], wallCol, 0);
         }
       }
     }
-    if (hw * 2 * len > bestA) { bestA = hw * 2 * len; chimney = { P, a: a0 + len * (0.2 + rnd() * 0.6), b: (rnd() - 0.5) * hw * 0.6, ridge }; }
+    if (hw * 2 * len > bestA) { bestA = hw * 2 * len; chimney = { P, a: a0 + len * (0.2 + rnd() * 0.6), b: (rnd() - 0.5) * hw * 0.6, ridge }; main = { P, a0, a1, hw, len, ends: [!e0, !e1], ridge, alongU, bc }; }
   }
-  if (chimney && bestA > 60) {
-    const { P, a, b, ridge } = chimney, w = 0.7;
-    const y1 = ridge + 1.2 + rnd();
-    const cc = [[a - w, b - w], [a + w, b - w], [a + w, b + w], [a - w, b + w]];
-    for (let i = 0; i < 4; i++) {
-      const A = cc[i], B = cc[(i + 1) % 4];
-      quad(P(A[0], A[1], top), P(B[0], B[1], top), P(B[0], B[1], y1), P(A[0], A[1], y1), wallCol, 3);
+  /** A stone stack from y0 to y1, with a cap course. */
+  const stack = (P, a, b, w, d, y0, y1) => {
+    const ring = (g, h0, h1) => { const c = [[a - w - g, b - d - g], [a + w + g, b - d - g], [a + w + g, b + d + g], [a - w - g, b + d + g]]; for (let i = 0; i < 4; i++) { const A = c[i], B = c[(i + 1) % 4]; quad(P(A[0], A[1], h0), P(B[0], B[1], h0), P(B[0], B[1], h1), P(A[0], A[1], h1), wallCol, 3); } quad(...c.map((q) => P(q[0], q[1], h1)), wallCol, 3); };
+    ring(0, y0, y1 - 0.35);
+    ring(0.12, y1 - 0.35, y1);
+  };
+  if (main && paradise && bestA > 200) {
+    // a great chimney climbs the outside of each gable, a little off the ridge
+    for (const [k, a] of [[0, main.a0], [1, main.a1]]) if (main.ends[k]) stack(main.P, a + (k ? 0.45 : -0.45), main.hw * 0.24, 0.75, 1.15, g0 - 1.5, main.ridge + 1.6);
+  } else if (chimney && bestA > 60) stack(chimney.P, chimney.a, chimney.b, 0.6, 0.8, top, chimney.ridge + 1.2 + rnd());
+
+  if (main && !inn && main.len > 5 && bestA > 24) {
+    // the porch: a lean-to on log posts along the front, with a rail, steps and the door behind it
+    const { P, a0, a1, hw, len, bc, alongU } = main;
+    const drop = (side) => { const q = P((a0 + a1) / 2, side * (hw + 4), 0); return Math.abs(ground(q[0], q[2]) - g0); };
+    const free = (side) => !(inPoly && inPoly(...(alongU ? [(a0 + a1) / 2, bc + side * (hw + 1.2)] : [bc + side * (hw + 1.2), (a0 + a1) / 2])));
+    const side = !free(1) || (free(-1) && drop(-1) < drop(1)) ? -1 : 1;
+    if (!free(side)) return;
+    const w = Math.min(len - 0.6, big ? 13 : Math.max(4, len * 0.62)), m = (a0 + a1) / 2 + (rnd() - 0.5) * Math.max(0, len - w - 0.6) * 0.8, p0 = m - w / 2, p1 = m + w / 2;
+    const depth = 2.3, bi = side * (hw + 0.02), bo = side * (hw + depth), be = side * (hw + depth + 0.45), fl = g0 + 0.3;
+    const yi = Math.max(top - 0.75 * tp + 0.12, g0 + 2.75), yo = yi - 0.55, ye = yi - 0.55 - 0.45 * 0.24;
+    const Ls = Math.hypot(depth + 0.45, yi - ye);
+    // roof, its edge board, deck and skirt
+    tri([P(p0 - 0.35, be, ye), [0, 0]], [P(p1 + 0.35, be, ye), [w, 0]], [P(p1 + 0.35, bi, yi), [w, Ls]], roofCol, 1);
+    tri([P(p0 - 0.35, be, ye), [0, 0]], [P(p1 + 0.35, bi, yi), [w, Ls]], [P(p0 - 0.35, bi, yi), [0, Ls]], roofCol, 1);
+    quad(P(p0 - 0.35, be, ye - 0.16), P(p1 + 0.35, be, ye - 0.16), P(p1 + 0.35, be, ye), P(p0 - 0.35, be, ye), trimCol, 2);
+    quad(P(p0, bi, fl), P(p1, bi, fl), P(p1, bo, fl), P(p0, bo, fl), trimCol, 2);
+    const low = Math.min(...[[p0, bo], [p1, bo], [m, bo]].map(([a, b]) => { const q = P(a, b, 0); return ground(q[0], q[2]); })) - 0.4;
+    for (const [A, B] of [[[p0, bo], [p1, bo]], [[p0, bi], [p0, bo]], [[p1, bi], [p1, bo]]]) quad(P(A[0], A[1], low), P(B[0], B[1], low), P(B[0], B[1], fl), P(A[0], A[1], fl), wallCol, 3);
+    log(P(p0 - 0.3, bo, yo - 0.14), P(p1 + 0.3, bo, yo - 0.14), 0.15, logCol, 8);
+    const np = Math.max(2, Math.round(w / 2.6)), gap = Math.floor(np / 2), at = (k) => p0 + 0.2 + k / np * (w - 0.4);
+    for (let k = 0; k <= np; k++) {
+      log(P(at(k), bo, fl), P(at(k), bo, yo - 0.25), 0.16, logCol, 9);
+      if (k < np && k !== gap) for (const h of [0.42, 0.9]) log(P(at(k), bo, fl + h), P(at(k + 1), bo, fl + h), 0.065, logCol, 6);
+      // knee braces
+      for (const q of [-1, 1]) if (k + q >= 0 && k + q <= np) log(P(at(k), bo, yo - 0.85), P(at(k) + q * 0.6, bo, yo - 0.25), 0.07, logCol, 6);
     }
-    quad(P(a - w - 0.1, b - w - 0.1, y1), P(a + w + 0.1, b - w - 0.1, y1), P(a + w + 0.1, b + w + 0.1, y1), P(a - w - 0.1, b + w + 0.1, y1), wallCol, 3);
+    const ds = (at(gap) + at(gap + 1)) / 2, dn = side * 0.05;
+    for (let k = 0; k < 3; k++) {
+      const b0 = bo + side * k * 0.32, b1 = bo + side * (k + 1) * 0.32, h = fl - 0.17 * (k + 1), h2 = low;
+      quad(P(ds - 0.9, b0, h), P(ds + 0.9, b0, h), P(ds + 0.9, b1, h), P(ds - 0.9, b1, h), trimCol, 2);
+      quad(P(ds - 0.9, b1, h2), P(ds + 0.9, b1, h2), P(ds + 0.9, b1, h), P(ds - 0.9, b1, h), trimCol, 2);
+    }
+    const door = trimCol.clone().multiplyScalar(0.55);
+    quad(P(ds - 0.62, bi + dn, fl), P(ds + 0.62, bi + dn, fl), P(ds + 0.62, bi + dn, fl + 2.2), P(ds - 0.62, bi + dn, fl + 2.2), logCol, 2);
+    quad(P(ds - 0.5, bi + dn * 1.6, fl), P(ds + 0.5, bi + dn * 1.6, fl), P(ds + 0.5, bi + dn * 1.6, fl + 2.08), P(ds - 0.5, bi + dn * 1.6, fl + 2.08), door, 2);
   }
 }
+
+const _cream = new THREE.Color().setRGB(0.66, 0.6, 0.49);
 
 /** Fallback for irregular footprints: a hip roof rising to an inset ridge. */
 function hipRoof(pts, cx, cz, ext, { top, roofCol, push, quad }) {

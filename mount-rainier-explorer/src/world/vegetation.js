@@ -8,6 +8,7 @@ import {
   coniferGeometry, broadleafGeometry, tuftGeometry, boulderGeometry, snagGeometry, logGeometry, makeImpostor,
   sprayConiferGeometry,
 } from './foliage.js';
+import { work } from '../core/work.js';
 import { plantGeometry, plantMaterial, TWIG } from './meadow.js';
 import { leafyTree, boughConifer, bakeViews, FarTrees, SNOW_LOAD } from './conifers.js';
 
@@ -22,7 +23,7 @@ const PAL = {
   subalpine: [C('#2f5a3e'), C('#386443'), C('#2a5239'), C('#41693f')],
   decid: {
     summer: [C('#5f8040'), C('#6c8a48')],
-    autumn: [C('#8f8a3c'), C('#b09a48'), C('#7f8a3e'), C('#a8813c'), C('#6f7f3a')],
+    autumn: [C('#8a8430'), C('#b0852c'), C('#a8601f'), C('#b07428'), C('#74803a'), C('#98411c')],
     winter: [C('#7a7066')],
   },
   shrubMeadow: {
@@ -273,6 +274,8 @@ export class Vegetation {
       hemlock: { whorls: 24, perWhorl: 6, crownBase: 0.1, radius: 0.215, profile: cone, droop: 0.62, upturn: 0.12, width: 1.15, seed: 29, leaderH: 0.1, ragged: 0.45, gaps: 0.12, stubs: 4, trunkR: 0.012, split: true, fill: 1 },
       sapling: { whorls: 13, perWhorl: 5, crownBase: 0.06, radius: 0.33, profile: cone, droop: 0.3, upturn: 0.05, width: 1.1, seed: 77, leaderH: 0.16, ragged: 0.5, gaps: 0.12, trunkR: 0.011 },
       douglas: { whorls: 27, perWhorl: 6, crownBase: 0.3, radius: 0.165, profile: old, droop: 0.42, upturn: 0.3, width: 1.2, seed: 11, leaderH: 0.075, ragged: 0.6, gaps: 0.2, stubs: 14, trunkR: 0.0135, split: true, fill: 1 },
+      // a thousand years old: a column of bark to well above the canopy's floor, then a broken, flat-topped crown
+      giant: { whorls: 21, perWhorl: 6, crownBase: 0.44, radius: 0.13, profile: (t) => Math.pow(1 - t, 0.5) * (0.55 + 0.45 * Math.min(1, t * 2.6)), droop: 0.5, upturn: 0.25, width: 1.25, seed: 313, leaderH: 0.05, ragged: 0.8, gaps: 0.26, stubs: 22, trunkR: 0.0205, split: true, fill: 1 },
     };
     // the mid level keeps the crown's outline and layering with a third of the triangles
     const mid = (o) => boughConifer(fir, { ...o, whorls: Math.round(o.whorls * 0.62), perWhorl: 5, segs: 2, width: o.width * 1.45, sides: 0.55, stubs: 0, split: false });
@@ -295,17 +298,22 @@ export class Vegetation {
     }
     this.photoTrees = true;
 
-    // vine maple, alder and cottonwood: slender limbs carrying sprays of the scanned leaves
-    const spray = plantMaterial(atmo, cards.meadow.map, 'spray', 'vec3(0.1, 0.085, 0.06)', 0.03, 0.8);
-    const decid = leafyTree(cards.meadow, 5);
-    const capSpray = new THREE.MeshLambertMaterial({ map: cards.meadow.map, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(4.5, 5.2, 7) });
+    // vine maple: slender limbs holding flat, layered sprays of lobed leaves (tools/assets/bake/maple_cards.py)
+    const spray = plantMaterial(atmo, cards.maple.map, 'spray', 'vec3(0.1, 0.085, 0.06)', 0.03, 0.8);
+    const decid = leafyTree(cards.maple, 5);
+    const capSpray = new THREE.MeshLambertMaterial({ map: cards.maple.map, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(6, 6, 6) });
+    // like the near tree, the far one takes only light and shade from the leaves; the season colours it
+    capSpray.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)));'); };
     swap('decid', mk(decid, q.nearCap / 2, [bark, spray]));
     swap('decidFar', imp(decid, [capBark, capSpray], 0.8, q.farCap / 4));
     // understory and meadow bushes: vine maple, mountain ash, tall huckleberry
     const bush = plantMaterial(atmo, cards.meadow.map, 'bush', TWIG, 0.03, 0.5);
     for (const m of P.shrub) { this.group.remove(m); m.dispose(); }
-    P.shrub = [21, 34].map((seed) => mk(plantGeometry(cards.meadow, 'shrub_side', 'shrub_top',
-      { sides: 6, tops: 12, topAt: 0.7, topW: 0.21, spread: 0.3, seed }), q.shrubCap / 2, bush, false));
+    const shoots = plantMaterial(atmo, cards.maple.map, 'sprayshoot', TWIG, 0.03, 0.45);
+    P.shrub = [
+      mk(plantGeometry(cards.meadow, 'shrub_side', 'shrub_top', { sides: 6, tops: 12, topAt: 0.7, topW: 0.21, spread: 0.3, seed: 21 }), q.shrubCap / 2, bush, false),
+      mk(plantGeometry(cards.maple, 'maple', 'maple', { sides: 6, tops: 12, topAt: 0.74, topW: 0.24, spread: 0.34, width: 0.8, splay: 0.3, seed: 34 }), q.shrubCap / 2, shoots, false),
+    ];
     // bunchgrass from the scanned tufts; the season's palette colours the real blades
     if (cards.grass) {
       const gr = cards.grass;
@@ -374,7 +382,8 @@ export class Vegetation {
     });
     // the procedural boulders and logs stand down
     for (const m of [...this.pools.rock, this.pools.log]) { m.visible = false; m.count = 0; }
-    this.scannedMeshes = Object.values(S).flat().flatMap((v) => v.lod);
+    // too small to matter in the far shadow map (big boulders and logs stay in it)
+    for (const v of [S.rock[0], S.rock[1], S.fern, S.branch, S.stump, S.pebble, S.plant].flat()) for (const m of v.lod) m.userData.small = true;
   }
 
   setQuality(q) {
@@ -435,20 +444,25 @@ export class Vegetation {
     this.last.set(1e9, 0, 1e9);
   }
 
-  _inClearing(x, z) {
+  _inClearing(x, z, crown = 0) {
     // the view from a falls overlook to the falls is kept open
     for (const v of this.vistas) {
       const t = clamp(((x - v[0]) * v[4] + (z - v[1]) * v[5]) / v[6], 0, 1);
       if (Math.hypot(x - v[0] - (v[2] - v[0]) * t, z - v[1] - (v[3] - v[1]) * t) < 3.5 + 6 * t) return true;
     }
-    for (const c of this.clearings) if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
+    for (const c of this.clearings) {
+      const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz);
+      // wider ahead of the viewpoint than behind it
+      const ahead = c.dx === undefined ? 0 : smoothstep(0.86, 0.96, (dx * c.dx + dz * c.dz) / (d || 1));
+      if (d < c.r + crown + ahead * c.far) return true;
+    }
     // nothing grows through a roof
     if (this.hf.bridges && this.hf.bridges.deckAt(x, z, 2.5) !== null) return true;
     for (const p of this.footprints || []) if (x > p[0] && x < p[2] && z > p[1] && z < p[3]) return true;
     return false;
   }
 
-  _genCell(cx, cz) {
+  * _genCell(cx, cz) {
     const k = `${cx},${cz}`;
     let c = this.cache.get(k);
     if (c) return c;
@@ -478,7 +492,6 @@ export class Vegetation {
         if (n.y < 0.62) p *= 0.35;
         p *= this.q.density;
         if (r1 < p) {
-          if (this._inClearing(x, z)) continue;
           const clear = paths.clearance(x, z);
           if (clear < 2.2) continue;
           const rip = hf.riparianAt(x, z);
@@ -493,6 +506,8 @@ export class Vegetation {
           if (rip > 0.2 && y < 1150 && r3 < rip * 0.6) { type = T_DECID; sc = 10 + r2 * 10; }
           else if (r3 > 0.988) { type = T_SNAG; sc *= 0.8; }
           if (clear < 5) sc *= 0.7;
+          // open ground for the crown, not just the trunk; a bare-boled giant may stand closer
+          if (this._inClearing(x, z, type === T_FIR ? (y < 1050 && r2 > 0.74 ? 0 : sc * 0.15) : 0)) continue;
           out.push(type, x, y - 0.4, z, sc, r4 * Math.PI * 2, 0, r2);
           // windthrow: an occasional fallen log in the forest
           if (type === T_FIR && f > 0.5 && r3 < 0.05 && clear > 6) {
@@ -520,9 +535,13 @@ export class Vegetation {
         }
       }
     }
+    yield;
     this._parkland(cx, cz, rnd, out);
+    yield;
     this._saplings(cx, cz, out);
+    yield;
     this._riverbed(cx, cz, out);
+    yield;
     // shoreline boulders
     const sh = this.shore?.get(k);
     if (sh) {
@@ -705,7 +724,7 @@ export class Vegetation {
     return c;
   }
 
-  _rebuildFloor(focus) {
+  * _rebuildFloor(focus) {
     this.lastF.copy(focus);
     const SC = this.pools.scanned;
     const winter = this.season === 'winter', autumn = this.season === 'autumn';
@@ -729,6 +748,7 @@ export class Vegetation {
     for (let dz = -cr; dz <= cr; dz++) {
       for (let dx = -cr; dx <= cr; dx++) {
         const d = this._genFloorCell(fcx + dx, fcz + dz);
+        yield;
         for (let o = 0; o < d.length; o += FSTRIDE) {
           const t = d[o], x = d[o + 1], y = d[o + 2], z = d[o + 3], s = d[o + 4], rot = d[o + 5];
           const dist = Math.hypot(x - focus.x, z - focus.z);
@@ -764,32 +784,51 @@ export class Vegetation {
       }
     }
     for (const v of [SC.fern, SC.branch, SC.stump, SC.pebble, SC.plant].flat()) {
-      for (const mesh of v.lod) {
-        mesh.count = counts.get(mesh) || 0;
-        mesh.visible = mesh.count > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.instanceColor.needsUpdate = true;
-      }
+      for (const mesh of v.lod) this._commit(mesh, counts.get(mesh) || 0);
     }
   }
 
   _pick(list, r) { return list[Math.min(list.length - 1, Math.max(0, Math.floor(r * list.length)))]; }
 
+  /**
+   * Replant around the hiker as they walk. Each layer is laid out in the buffers a
+   * few milliseconds a frame and shown when it is complete; until then the GPU keeps
+   * the last layout.
+   */
   update(focus) {
-    const moved = Math.hypot(focus.x - this.last.x, focus.z - this.last.z);
-    if (moved > 40) this._rebuild(focus);
-    const movedG = Math.hypot(focus.x - this.lastG.x, focus.z - this.lastG.z);
-    if (movedG > 6) this._rebuildGrass(focus);
-    if (this.pools.scanned && Math.hypot(focus.x - this.lastF.x, focus.z - this.lastF.z) > 6) this._rebuildFloor(focus);
+    const L = this.layers ||= [
+      { last: this.last, step: 14, run: (f) => this._rebuild(f) },
+      { last: this.lastG, step: 6, run: (f) => this._rebuildGrass(f) },
+      { last: this.lastF, step: 6, run: (f) => this._rebuildFloor(f), on: () => !!this.pools.scanned },
+    ];
+    for (const l of L) {
+      if (l.on && !l.on()) continue;
+      const moved = Math.hypot(focus.x - l.last.x, focus.z - l.last.z);
+      if (moved > 250) l.job = null;          // somewhere else entirely, or everything changed
+      const sync = moved > 250;
+      if (!l.job && moved > l.step) l.job = l.run(focus.clone());
+      while (l.job && (sync || work.more())) if (l.job.next().done) l.job = null;
+    }
   }
 
-  _rebuild(focus) {
+  /** Send a layer's plants to the GPU: only as many as there are. */
+  _commit(mesh, n) {
+    mesh.count = n;
+    mesh.visible = n > 0;
+    for (const a of [mesh.instanceMatrix, mesh.instanceColor]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * a.itemSize);
+      a.needsUpdate = n > 0;
+    }
+  }
+
+  * _rebuild(focus) {
     this.last.copy(focus);
     const q = this.q, P = this.pools, season = this.season;
     const winter = season === 'winter';
     const counts = new Map();
     const col = this._tmpColor;
-    const colliders = (this.colliders = []);
+    const colliders = [];
     const put = (mesh, x, y, z, s, sy, rot, color, tilt = 0) => {
       const i = counts.get(mesh) || 0;
       if (i >= mesh.instanceMatrix.count) return;
@@ -831,7 +870,8 @@ export class Vegetation {
         const cx = fcx + dx, cz = fcz + dz;
         const ccx = (cx + 0.5) * CELL - focus.x, ccz = (cz + 0.5) * CELL - focus.z;
         if (Math.hypot(ccx, ccz) > R + CELL) continue;
-        const d = this._genCell(cx, cz);
+        const d = yield* this._genCell(cx, cz);
+        yield;
         for (let o = 0; o < d.length; o += STRIDE) {
           const t = d[o], x = d[o + 1], y = d[o + 2], z = d[o + 3];
           let s = d[o + 4];
@@ -880,12 +920,12 @@ export class Vegetation {
           const fade = t === T_SAPLING ? smoothstep(R * 0.3, R * 0.24, dist) : smoothstep(R, R * 0.82, dist);
           s *= 0.35 + 0.65 * fade;
           const near = dist < q.near, full = dist < q.lod0;
-          if (dist < 60 && s > 6) colliders.push(x, z, clamp(s * 0.012, 0.2, 0.7));
+          if (dist < 60 && s > 6) colliders.push(x, z, t === T_FIR && y < 1050 && rr > 0.74 ? s * 0.021 : clamp(s * 0.012, 0.2, 0.7));
           if (t === T_FIR || t === T_SPIRE || t === T_SAPLING) {
             const fir = t !== T_SPIRE, young = t === T_SAPLING;
             if (this.kinds) {
               // neighbouring stands lean to one species; single trees vary
-              const k = young ? 'sapling' : fir ? (y < 1050 ? (rr < 0.72 ? 'douglas' : 'hemlock') : 'hemlock') : (rr * 7.31) % 1 < 0.6 ? 'spire' : 'spire2';
+              const k = young ? 'sapling' : fir ? (y < 1050 ? (rr > 0.74 ? 'giant' : rr > 0.3 ? 'douglas' : 'hemlock') : 'hemlock') : (rr * 7.31) % 1 < 0.6 ? 'spire' : 'spire2';
               const v = (rr * 13.7) % 1;
               col.copy(this._pick(fir ? (y < 1050 ? PAL.photo.douglas : PAL.photo.hemlock) : PAL.photo.subalpine, v)).multiplyScalar(0.78 + ((rr * 31.3) % 1) * 0.4);
               if (young) col.setRGB(col.r * 1.25, col.g * 1.5, col.b * 0.95);   // new growth is a fresh yellow-green
@@ -913,16 +953,13 @@ export class Vegetation {
     const scannedFar = SC ? [...SC.rock.flat(), ...SC.log].flatMap((v) => v.lod) : [];
     for (const k of kinds) k.far.end();
     const all = [P.firNear, P.firNear2, P.spireNear, P.firMid, P.spireMid, P.firFar, P.spireFar, ...kinds.flatMap((k) => [k.near, k.mid]), P.decid, P.decidFar, P.snag, P.log, ...P.shrub, ...P.rock, ...scannedFar].filter(Boolean);
-    for (const mesh of scannedFar) mesh.visible = (counts.get(mesh) || 0) > 0;
-    for (const mesh of all) {
-      mesh.count = counts.get(mesh) || 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-    }
+    for (const mesh of all) this._commit(mesh, counts.get(mesh) || 0);
+    this.colliders = colliders;
+    this.version = (this.version || 0) + 1;   // tells the far shadow map to look again
     this.instanceCount = [...counts.values()].reduce((a, b) => a + b, 0);
   }
 
-  _rebuildGrass(focus) {
+  * _rebuildGrass(focus) {
     this.lastG.copy(focus);
     const season = this.season;
     const R = this.q.grassR, cr = Math.ceil(R / GCELL);
@@ -945,6 +982,7 @@ export class Vegetation {
       for (let dz = -cr; dz <= cr; dz++) {
         for (let dx = -cr; dx <= cr; dx++) {
           const d = this._genGrassCell(fcx + dx, fcz + dz);
+          yield;
           for (let o = 0; o < d.length; o += 7) {
             const x = d[o], y = d[o + 1], z = d[o + 2];
             const dist = Math.hypot(x - focus.x, z - focus.z);
@@ -959,11 +997,8 @@ export class Vegetation {
         }
       }
     }
-    for (const [m, n] of [[G, gi], [Fm, fi]]) {
-      m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor.needsUpdate = true;
-    }
+    this._commit(G, gi);
+    this._commit(Fm, fi);
   }
 
   /** Push a circle (player) out of nearby trunks and boulders. */

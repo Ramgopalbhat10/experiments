@@ -276,11 +276,13 @@ export class Heightfield {
   /** Bicubic (Catmull-Rom) height plus fine relief; identical to the terrain shader. */
   heightAt(x, z) {
     const h = this.baseHeightAt(x, z), L = this.patches;
+    let y = h, hit = false;
+    // two falls on one creek carve into the same ground: whichever cuts deeper has it
     for (let i = 0; i < L.length; i++) {
       const p = L[i];
-      if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return p.height(x, z, h);
+      if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) { const q = p.height(x, z, h); y = hit ? Math.min(y, q) : q; hit = true; }
     }
-    return h;
+    return y;
   }
 
   /** The surveyed surface alone, without the waterfall gorges cut into it. */

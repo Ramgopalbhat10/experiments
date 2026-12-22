@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { work } from '../core/work.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
 import { mosaicTexture } from './mosaic.js';
@@ -19,7 +20,7 @@ import { mulberry32, hash2, smoothstep, clamp, fbm, valueNoise } from '../core/n
  *   4. a footbridge wherever a trail crosses the creek just above the lip.
  */
 
-const _c = new THREE.Color();
+const _c = new THREE.Color(), _m4 = new THREE.Matrix4(), _im4 = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const NEAR = 1500, DROP_AT = 2400;
 const mix = (a, b, t) => a + (b - a) * t;
 const h3 = (x, y, z) => hash2(hash2(x, y) & 0x7fffffff, z) / 4294967296;
@@ -66,6 +67,7 @@ const PATH_N = 128;
 
 export class Cascades {
   constructor(hf, paths, atmo, props = null) {
+    this.shadowMat = new THREE.MeshBasicMaterial();
     this.hf = hf;
     this.paths = paths;
     this.atmo = atmo;
@@ -293,6 +295,12 @@ export class Cascades {
     let exit = 118;
     for (let s = 24; s < 118; s += 4) { const [x, z] = creek(s); if (base(x, z) < bottomH + 1.5) { exit = s; break; } }
     exit = clamp(exit, 34, Math.min(118, S[S.length - 1] - sLip - 2));
+    // but it must close again before the next fall down the same creek takes over
+    for (const o of this.sites || []) {
+      if (Math.hypot(o.x - lx, o.z - lz) > 130) continue;
+      const [s, d] = project(o.x, o.z);
+      if (s > 10 && Math.abs(d) < 14) exit = Math.max(run0 + 7, Math.min(exit, s - 3));
+    }
     const floorAt = (s) => {
       const f = bottomH - Math.max(0, s - run0) * 0.05;
       const [x, z] = creek(s), e = smoothstep(exit * 0.62, exit, s);
@@ -386,7 +394,24 @@ export class Cascades {
     const wx = patch.x1 - patch.x0, wz = patch.z1 - patch.z0, step = Math.max(0.46, Math.max(wx, wz) / 235);
     const nx = Math.ceil(wx / step), nz = Math.ceil(wz / step), row = nx + 1, count = row * (nz + 1);
     const P = new Float32Array(count * 3), wet = new Float32Array(count), inset = new Float32Array(count);
-    const hAt = (x, z) => patch.height(x, z, hf.baseHeightAt(x, z));
+    // gorges that reach into this one: the ground is the deepest cut of them all, and each bit of it
+    // is drawn by the gorge that made it (where none cuts, by the first in the list)
+    const near = hf.patches.filter((p) => p !== patch && p.x0 < patch.x1 && patch.x0 < p.x1 && p.z0 < patch.z1 && patch.z0 < p.z1);
+    const mine = hf.patches.indexOf(patch), early = near.map((p) => hf.patches.indexOf(p) < mine);
+    let owned = true;
+    const deepest = (x, z, b, y) => {
+      owned = true;
+      for (let i = 0; i < near.length; i++) {
+        const p = near[i];
+        if (x <= p.x0 || x >= p.x1 || z <= p.z0 || z >= p.z1) continue;
+        const h = p.height(x, z, b);
+        if (h < y - 0.02 || (early[i] && h < y + 0.02)) owned = false;
+        if (h < y) y = h;
+      }
+      return y;
+    };
+    const hAt = (x, z) => { const b = hf.baseHeightAt(x, z), y = patch.height(x, z, b); return near.length ? deepest(x, z, b, y) : y; };
+    const own = near.length ? new Uint8Array(count) : null;
     // a coarse height image steers the grid: rows and columns crowd onto the walls,
     // where a plain grid would leave metres between vertices
     const X = new Float32Array(count), Z = new Float32Array(count), Y = new Float32Array(count);
@@ -411,7 +436,9 @@ export class Cascades {
     }
     for (let o = 0; o < count; o++) {
       const x = X[o], z = Z[o], b = hf.baseHeightAt(x, z), e = smoothstep(0, 9, Math.min(x - patch.x0, patch.x1 - x, z - patch.z0, patch.z1 - z));
-      const q = shape(x, z, b), y = mix(b, q.y, e), ad = Math.abs(q.d);
+      const q = shape(x, z, b), ad = Math.abs(q.d);
+      let y = mix(b, q.y, e);
+      if (own) { y = deepest(x, z, b, y); own[o] = owned ? 1 : 0; }
       P[o * 3] = x; P[o * 3 + 1] = y; P[o * 3 + 2] = z;
       inset[o] = e;
       wet[o] = e * Math.max(
@@ -421,11 +448,12 @@ export class Cascades {
     }
     // loose stones roughen the bed and the wet lip; the walls get real rock below
     const Q = P.slice();
-    for (let o = 0; o < count; o++) if (inset[o] >= 0.5) Q[o * 3 + 1] += (h3(Math.floor(P[o * 3] / 0.8), 7, Math.floor(P[o * 3 + 2] / 0.8)) - 0.5) * 0.45 * wet[o];
+    for (let o = 0; o < count; o++) if (inset[o] >= 0.5) Q[o * 3 + 1] += (h3(Math.floor(P[o * 3] / 0.8), 7, Math.floor(P[o * 3 + 2] / 0.8)) - 0.5) * 0.24 * wet[o];
     const idx = new Uint32Array(nx * nz * 6);
     let t = 0;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+      if (own && !(own[a] || own[b] || own[c] || own[d])) continue;
       // split each quad along its flatter diagonal, so ledges keep a clean edge
       if (Math.abs(Q[a * 3 + 1] - Q[d * 3 + 1]) < Math.abs(Q[b * 3 + 1] - Q[c * 3 + 1])) { idx[t++] = a; idx[t++] = c; idx[t++] = d; idx[t++] = a; idx[t++] = d; idx[t++] = b; }
       else { idx[t++] = a; idx[t++] = c; idx[t++] = b; idx[t++] = b; idx[t++] = c; idx[t++] = d; }
@@ -436,7 +464,7 @@ export class Cascades {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(Q, 3));
     g.setAttribute('aWet', new THREE.BufferAttribute(wet, 1));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.setIndex(new THREE.BufferAttribute(own ? idx.slice(0, t) : idx, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
     yield;
@@ -539,13 +567,24 @@ export class Cascades {
           geo.setAttribute('aFallW', new THREE.InstancedBufferAttribute(fw, 3));
           const im = new THREE.InstancedMesh(geo, this.props.material(p.asset), list.length);
           list.forEach((q, i) => { im.setMatrixAt(i, q.m); im.setColorAt(i, col.setScalar(q.tone)); });
-          im.castShadow = im.receiveShadow = true;
+          im.receiveShadow = true;
           im.computeBoundingSphere();
           im.count = 0;
           root.add(im);
           return im;
         });
-        it.slabs.push({ list: list.map((q) => ({ m: q.m, tone: q.tone, c: new THREE.Vector3().setFromMatrixPosition(q.m) })), lods });
+        const g0 = p.lods[0];
+        if (!g0.boundingSphere) g0.computeBoundingSphere();
+        const rad = g0.boundingSphere.radius + g0.boundingSphere.center.length();
+        it.slabs.push({ list: list.map((q) => ({ m: q.m, tone: q.tone, c: new THREE.Vector3().setFromMatrixPosition(q.m), r: rad * q.m.getMaxScaleOnAxis() })), lods });
+        // the whole wall in its simplest form, for the shadow map alone: it must not change with the view
+        const sh = new THREE.InstancedMesh(p.lods[p.lods.length - 1], this.shadowMat, list.length);
+        list.forEach((q, i) => sh.setMatrixAt(i, q.m));
+        sh.castShadow = true;
+        sh.visible = false;
+        sh.userData.shadowOnly = true;
+        sh.computeBoundingSphere();
+        root.add(sh);
         yield;
       }
       it.lodAt = null;
@@ -817,11 +856,14 @@ export class Cascades {
         const im = new THREE.InstancedMesh(p.lods[1] || p.lods[0], this.props.material(p.asset), list.length);
         list.forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, col.setRGB(c, c * 0.99, c * 0.97)); });
         im.castShadow = im.receiveShadow = true;
+        im.userData.small = true;
         im.computeBoundingSphere();
         root.add(im);
       }
     }
     it.root = root;
+    wall.renderOrder = 19;
+    this.version = (this.version || 0) + 1;
     this.group.add(root);
   }
 
@@ -946,17 +988,29 @@ export class Cascades {
     return [walls, road];
   }
 
-  /** Give every slab the detail its own distance calls for. */
-  _slabLod(it, eye) {
+  /**
+   * Pick the slabs in (or nearly in) view and give each the detail its own distance
+   * calls for. Done again once the camera has moved or turned a little.
+   */
+  _slabLod(it, camera) {
+    const eye = camera.position;
     (it.lodAt ||= new THREE.Vector3()).copy(eye);
+    (it.lodDir ||= new THREE.Quaternion()).copy(camera.quaternion);
+    // a frustum a few degrees wider than the camera's, to cover the turn until the next pick
+    const wide = 0.84;
+    _m4.copy(camera.projectionMatrix);
+    _m4.elements[0] *= wide; _m4.elements[5] *= wide;
+    _frustum.setFromProjectionMatrix(_m4.multiply(_im4.copy(camera.matrixWorld).invert()), camera.coordinateSystem, camera.reversedDepth);
     for (const { list, lods } of it.slabs) {
       const n = [0, 0, 0];
       for (const q of list) {
-        const d = q.c.distanceTo(eye), l = d < 34 * this.detail ? 0 : d < 120 * this.detail ? 1 : 2, im = lods[l];
+        _sphere.center.copy(q.c); _sphere.radius = q.r;
+        if (!_frustum.intersectsSphere(_sphere)) continue;
+        const d = q.c.distanceTo(eye), l = d < 26 * this.detail ? 0 : d < 85 * this.detail ? 1 : 2, im = lods[l];
         im.setMatrixAt(n[l], q.m);
         im.setColorAt(n[l]++, _c.setScalar(q.tone));
       }
-      lods.forEach((im, l) => { im.count = n[l]; im.visible = n[l] > 0; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+      lods.forEach((im, l) => { im.count = n[l]; im.visible = n[l] > 0; im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = n[l] > 0; });
     }
   }
 
@@ -1034,8 +1088,7 @@ export class Cascades {
       if (d < NEAR && !it.root) {
         it.job ||= this._build(it);
         // standing right at it (just arrived): finish now; otherwise a few milliseconds a frame
-        const t0 = performance.now(), budget = d < 260 ? 1e9 : 5;
-        while (performance.now() - t0 < budget) if (it.job.next().done) { it.job = null; break; }
+        while (work.more()) if (it.job.next().done) { it.job = null; break; }
       } else if (d > DROP_AT && it.root) {
         this.group.remove(it.root);
         it.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); if (o.userData.tex) { o.userData.tex.dispose(); o.material.dispose(); } });
@@ -1046,7 +1099,7 @@ export class Cascades {
     live.sort((a, b) => a[0] - b[0]);
     live.forEach(([d, it], i) => {
       it.root.visible = i < 4;
-      if (it.slabs && i < 4 && !(it.lodAt?.distanceToSquared(camera.position) < Math.max(9, d * d * 0.003))) this._slabLod(it, camera.position);
+      if (it.slabs && i < 4 && !(it.lodAt?.distanceToSquared(camera.position) < Math.max(4, d * d * 0.001) && it.lodDir.angleTo(camera.quaternion) < 0.06 && it.lodFov === camera.fov)) { it.lodFov = camera.fov; this._slabLod(it, camera); }
     });
     this.terrain.setPatches(live.slice(0, 4).map(([, it]) => it.patch));
   }

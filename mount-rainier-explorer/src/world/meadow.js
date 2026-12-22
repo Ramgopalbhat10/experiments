@@ -4,6 +4,7 @@ import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
 import { mosaicAt } from './mosaic.js';
 import { FLAG_LAKE } from './heightfield.js';
 import { leafyGeometry, leafyMaterial, LEAFY_REACH } from './leafy.js';
+import { TileSet, reachGLSL } from './tiles.js';
 
 /*
  * The subalpine meadow: huckleberry and mountain ash thickets, heather mats and
@@ -20,7 +21,7 @@ const SHRUB = 0, HEATH = 1, GRASS = 2;
 
 // mean linear luminance of each card family in the atlas: colours are applied
 // as a ratio to it, so the plants average exactly to the mosaic's colour
-const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top: 0.031, grass: 0.058 };
+const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top: 0.031, grass: 0.058, maple: 0.084 };
 
 /**
  * Crossed cards standing on the ground plus tilted ones laid over the top.
@@ -71,10 +72,11 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
 }
 
 /** Card-plant material: the scan supplies leaf shapes and shading, the instance colour the season. */
-export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0) {
+export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach = null) {
   const m = lambert(atmo, { map, alphaTest: 0.38, side: THREE.DoubleSide }, {
-    key: `meadow-${key}${inner ? '-inner' : ''}`,
-    vertexPars: 'attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;',
+    key: `meadow-${key}${map.image.width}${inner ? '-inner' : ''}${reach ? '-reach' : ''}`,
+    uniforms: reach ? { uReach: reach } : {},
+    vertexPars: `attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;${reach ? '\nuniform vec3 uReach, uFocus;' : ''}`,
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
       vInfo = aInfo;
@@ -100,7 +102,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0) {
           transformed += inverse(mat3(instanceMatrix)) * (vec3(to.x, -0.25 * length(to.xz), to.z) / max(length(to.xz), 0.3)) * down * position.y * 0.2;
         }
         #endif
-      }`,
+      }${reach ? reachGLSL : ''}`,
     fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;\nuniform float uSeason;',
     colorFragment: /* glsl */ `
       {
@@ -112,11 +114,14 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0) {
         float leaf = mix(1.0, smoothstep(-0.012, 0.008, tx.g - tx.r), smoothstep(0.45, 0.95, diffuseColor.a));
         vec3 stem = ${stem} * l;
         // leaves in the sun at the top turn first and stay lighter than those underneath
-        vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
-        float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
+        vec2 dx = dFdx(vMapUv * ${map.image.width.toFixed(1)}), dy = dFdy(vMapUv * ${map.image.width.toFixed(1)});
+        float mip = 0.5 * log2(max(${key.startsWith('spray') ? 'abs(dx.x * dy.y - dx.y * dy.x)' : 'max(dot(dx, dx), dot(dy, dy))'}, 1.0));
         // (once leaves are smaller than a pixel the scan's own light and shade is noise: use its mean)
-        ${key === 'grass' ? '' : 'l = mix(pow(l, 1.45) * 1.04, 0.92, 0.85 * smoothstep(1.0, 3.2, mip));'}
+        ${key === 'grass' ? '' : `l = mix(pow(l, 1.45) * 1.04, 0.92, 0.85 * smoothstep(${key.startsWith('spray') ? '2.4, 4.6' : '1.0, 3.2'}, mip));`}
         vec3 tint = vTint * (0.12 + 0.88 * l) * mix(vec3(1.0), vec3(1.06, 1.0, 0.94), vInfo.y);
+        ${key.startsWith('spray') ? `// no two leaves turn together: the atlas gives each its own share of green, gold and red
+        float turn_ = clamp((tx.r / max(tx.g, 0.004) - 0.6) * 2.6, -0.7, 1.0);
+        tint *= vec3(1.0 + 0.5 * turn_, 1.0 - 0.3 * turn_, 1.0 - 0.45 * turn_);` : ''}
         float foot = mix(${foot.toFixed(2)}, 1.12, smoothstep(0.0, 0.75, vInfo.y));
         ${key === 'grass' ? '' : `// sprigs stand proud of the hollows between them; without this a mat reads as one flat leaf
         float sp_ = vnoise(vWorldPos.xz * 13.0 + vWorldPos.y * 5.0) * 0.6 + vnoise(vWorldPos.xz * 31.0 - vWorldPos.y * 9.0) * 0.4;
@@ -129,7 +134,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0) {
         ${key === 'grass' ? '' : `// one bush is never one colour: sprays of lighter, redder and greener leaves run through it
         float mo_ = vnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 3.0) * 0.55 + vnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.0) * 0.45;
         diffuseColor.rgb *= mix(vec3(0.72, 0.86, 0.8), vec3(1.34, 1.1, 1.02), smoothstep(0.25, 0.75, mo_));`}
-        ${key === 'spray' ? 'if (uSeason > 1.5) discard;' : ''}
+        ${key.startsWith('spray') ? 'if (uSeason > 1.5) discard;' : ''}
       }`,
     normalFragment: 'normal = normalize(vNormal);',
     lightsEnd: /* glsl */ `{
@@ -152,69 +157,100 @@ export class MeadowCarpet {
     this.atmo = atmo;
     this.group = new THREE.Group();
     this.group.name = 'meadow';
-    this.cacheN = new Map();
-    this.cacheM = new Map();
-    this.lastN = new THREE.Vector3(1e9, 0, 1e9);
-    this.lastM = new THREE.Vector3(1e9, 0, 1e9);
-    this.setQuality(quality);
     const M = cards.meadow;
+    // where each layer stands: from, to, and where it starts to shrink away (as a share of `to`)
+    this.reachN = { value: new THREE.Vector3() };
+    this.reachM = { value: new THREE.Vector3() };
+    this.setQuality(quality);
 
     const material = (...a) => plantMaterial(atmo, M.map, ...a);
-    const twig = TWIG, straw = 'vec3(0.2, 0.145, 0.078)';
-    const shrubMat = material('shrub', twig, 0.05, 0.5), heathMat = material('heath', 'vTint', 0.015, 0.55);
-    const shrubIn = material('shrub', twig, 0.05, 0.5, 0.2), heathIn = material('heath', 'vTint', 0.015, 0.55, 0.14), grassMat = material('grass', straw, 0.13, 0.5);
-
-    const mk = (type, geo, mat, cap, sw, sh) => {
-      const m = new THREE.InstancedMesh(geo, mat, cap);
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-      m.instanceColor.setUsage(THREE.DynamicDrawUsage);
-      m.count = 0;
-      m.frustumCulled = false;
-      m.castShadow = false;
-      m.receiveShadow = true;
-      m.userData = { type, sw, sh };
-      this.group.add(m);
-      return m;
-    };
-    const nc = this.q.nearCap, mc = this.q.midCap;
+    const twig = TWIG, straw = 'vec3(0.2, 0.145, 0.078)', N = this.reachN, F = this.reachM;
     const heathCards = { sides: 4, tops: 6, topAt: 0.8, topW: 0.25, spread: 0.3 };
-    this.near = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), shrubIn, nc, 1.22, 0.84),
-      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathIn, nc >> 1, 0.95, 0.46),
-      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), grassMat, nc, 0.95, 0.42),
-    ];
-    this.mid = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 9, topAt: 0.62, topW: 0.2, seed: 4 }), shrubMat, mc, 2.3, 0.82),
-      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 7, topAt: 0.66, topW: 0.22, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
-      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.34, width: 0.9, splay: 0.2, seed: 12 }), grassMat, mc, 2.0, 0.5),
-    ];
-    // leaves for the bushes within arm's reach
-    const lc = 1400, full = this.detail;
-    this.leafy = [
-      mk(SHRUB, leafyGeometry({ twigs: Math.round(66 * full), leaves: 17, len: 0.046 / Math.sqrt(full), rise: 0.66, spread: 0.53, seed: 5 }), leafyMaterial(atmo, 'shrub', 0.05), lc, 1.22, 0.84),
-      mk(HEATH, leafyGeometry({ twigs: Math.round(120 * full), leaves: 11, len: 0.045 / Math.sqrt(full), wide: 0.26, rise: 0.8, spread: 0.55, narrow: true, seed: 6 }), leafyMaterial(atmo, 'heath', 0.015), lc, 0.95, 0.46),
-    ];
-    this.meshes = [...this.near, ...this.mid, ...this.leafy];
+    const G = (side, top, o) => plantGeometry(M, side, top, o);
+    // [width, height] of each kind, close by and further out
+    this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], [
+      { geo: G('shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), mat: material('shrub', twig, 0.05, 0.5, 0.2, N) },
+      { geo: G('heath_side', 'heath_top', { ...heathCards, seed: 8 }), mat: material('heath', 'vTint', 0.015, 0.55, 0.14, N) },
+      { geo: G('grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), mat: material('grass', straw, 0.13, 0.5, 0, N) },
+    ]);
+    // past 70 m or so a bush is a few dozen pixels: fewer, larger sprays
+    this.mid = this._tiles(MID_CELL, 2, [[2.3, 0.82], [2.1, 0.5], [2.0, 0.5]], [
+      { geo: G('shrub_side', 'shrub_top', { sides: 2, tops: 9, topAt: 0.62, topW: 0.2, seed: 4 }), mat: material('shrub', twig, 0.05, 0.5, 0, F),
+        lods: [{ at: 60, geo: G('shrub_side', 'shrub_top', { sides: 2, tops: 4, topAt: 0.62, topW: 0.31, seed: 4 }) }] },
+      { geo: G('heath_side', 'heath_top', { sides: 2, tops: 7, topAt: 0.66, topW: 0.22, seed: 9 }), mat: material('heath', 'vTint', 0.015, 0.55, 0, F),
+        lods: [{ at: 60, geo: G('heath_side', 'heath_top', { sides: 1, tops: 3, topAt: 0.66, topW: 0.34, seed: 9 }) }] },
+      { geo: G('grass', null, { sides: 3, tops: 0, spread: 0.34, width: 0.9, splay: 0.2, seed: 12 }), mat: material('grass', straw, 0.13, 0.5, 0, F),
+        lods: [{ at: 60, geo: G('grass', null, { sides: 2, tops: 0, spread: 0.3, width: 1.12, splay: 0.2, seed: 12 }) }] },
+    ]);
+    // modelled leaves for the bushes within arm's reach, half as many (and larger) a few steps away
+    const leafy = (full, o) => leafyGeometry({ ...o, twigs: Math.round(o.twigs * full), len: o.len / Math.sqrt(full) });
+    const bush = { twigs: 66, leaves: 17, len: 0.046, rise: 0.66, spread: 0.53, seed: 5 }, mat_ = { twigs: 120, leaves: 11, len: 0.045, wide: 0.26, rise: 0.8, spread: 0.55, narrow: true, seed: 6 };
+    const full = this.detail;
+    this.leafy = this._tiles(NEAR_CELL, 1, [[1.22, 0.84], [0.95, 0.46]], [
+      { geo: leafy(full, bush), mat: leafyMaterial(atmo, 'shrub', 0.05), lods: [{ at: 3.5, geo: leafy(full * 0.45, bush) }, { at: 8, geo: leafy(full * 0.22, bush) }] },
+      { geo: leafy(full, mat_), mat: leafyMaterial(atmo, 'heath', 0.015), lods: [{ at: 3.5, geo: leafy(full * 0.45, mat_) }, { at: 8, geo: leafy(full * 0.22, mat_) }] },
+    ]);
+    this.sets = [this.near, this.leafy, this.mid];
+    this._reach();
   }
 
   setQuality(q) {
     const P = {
-      low: { nearR: 20, midR: 90, step: 0.68, midStep: 2.0, nearCap: 6000, midCap: 9000 },
-      medium: { nearR: 28, midR: 140, step: 0.58, midStep: 1.8, nearCap: 12000, midCap: 22000 },
-      high: { nearR: 36, midR: 200, step: 0.5, midStep: 1.65, nearCap: 20000, midCap: 42000 },
+      low: { nearR: 20, midR: 90, step: 0.68, midStep: 2.0 },
+      medium: { nearR: 28, midR: 140, step: 0.58, midStep: 1.8 },
+      high: { nearR: 36, midR: 200, step: 0.5, midStep: 1.65 },
     };
     this.detail = { low: 0.45, medium: 0.75, high: 1 }[q] || 0.75;
-    this.q = { ...(P[q] || P.medium), ...(this.q ? { nearCap: this.q.nearCap, midCap: this.q.midCap } : {}) };
-    this.setSeason();
+    this.q = P[q] || P.medium;
+    this.reachN.value.set(0, this.q.nearR, 0.82);
+    this.reachM.value.set(this.q.nearR * 0.72, this.q.midR, 0.82);
+    if (this.sets) { this._reach(); this.setSeason(); }
   }
 
-  setSeason() {
-    // the cached plants carry the season's colours
-    this.cacheN.clear();
-    this.cacheM.clear();
-    this.lastN.set(1e9, 0, 1e9);
-    this.lastM.set(1e9, 0, 1e9);
+  /** Draw the outer plants in to a share of their usual distance. */
+  setReach(k) { this.k = k; this._reach(); }
+
+  _reach() {
+    const mid = this.q.midR * (this.k || 1);
+    this.reachM.value.y = mid;
+    this.near.reach = this.q.nearR + 2;
+    this.mid.reach = mid + 4;
+    this.leafy.reach = LEAFY_REACH + 1;
+  }
+
+  /** The plants carry the season's colours: lay them out afresh. */
+  setSeason() { for (const s of this.sets) s.clear(); }
+
+  /** Tiles of `n` x `n` cells; `dims` scales the unit plants of each kind. */
+  _tiles(cell, n, dims, kinds) {
+    const self = this;
+    return new TileSet(this.group, {
+      size: cell * n, reach: 1, kinds, height: 1.6,
+      * build(tx, tz) {
+        const recs = [], count = dims.map(() => 0), step = cell === NEAR_CELL ? self.q.step : self.q.midStep;
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          const d = yield* self._cell(cell, step, tx * n + i, tz * n + j);
+          for (let o = 0; o < d.length; o += REC) if (d[o] < dims.length) count[d[o]]++;
+          recs.push(d);
+          yield;
+        }
+        const out = dims.map((_, k) => (count[k] ? { m: new Float32Array(count[k] * 16), c: new Float32Array(count[k] * 3), n: 0 } : null));
+        for (const d of recs) for (let o = 0; o < d.length; o += REC) {
+          const p = out[d[o]];
+          if (!p) continue;
+          const [sw, sh] = dims[d[o]], a = p.m, off = p.n * 16, s = d[o + 4], rot = d[o + 5], c = Math.cos(rot), sn = Math.sin(rot);
+          const w = s * sw, gx = d[o + 9], gz = d[o + 10];
+          // sheared so the foot of each plant follows the slope while its stems stay upright
+          a[off] = c * w; a[off + 1] = (c * gx - sn * gz) * w; a[off + 2] = -sn * w;
+          a[off + 5] = s * sh;
+          a[off + 8] = sn * w; a[off + 9] = (sn * gx + c * gz) * w; a[off + 10] = c * w;
+          a[off + 12] = d[o + 1]; a[off + 13] = d[o + 2]; a[off + 14] = d[o + 3]; a[off + 15] = 1;
+          p.c.set(d.subarray(o + 6, o + 9), p.n * 3);
+          p.n++;
+        }
+        return out;
+      },
+    });
   }
 
   /** How much of the ground plants cover here (0..1); fills n with the slope normal. */
@@ -236,15 +272,14 @@ export class MeadowCarpet {
     return m * (1 - f * 0.85) * (1 - smoothstep(0.3, 0.55, s)) * smoothstep(0.58, 0.7, n.y);
   }
 
-  _cell(cache, size, step, cx, cz) {
-    const k = `${cx},${cz}`;
-    let c = cache.get(k);
-    if (c) return c;
+  /** One cell's plants, REC numbers each: type, position, size, turn, colour, slope. */
+  * _cell(size, step, cx, cz) {
     const rnd = mulberry32(hash2(cx * 11 + size, cz * 5 + 3));
     const out = [], n = new THREE.Vector3(), mo = {};
     const summer = this.atmo.season === 'summer', hf = this.hf;
     const D = Math.round(size / step), g = size / D, near = size === NEAR_CELL;
     for (let i = 0; i < D; i++) {
+      if (i % 4 === 3) yield;
       for (let j = 0; j < D; j++) {
         const x = cx * size + (i + rnd()) * g, z = cz * size + (j + rnd()) * g;
         const r1 = rnd(), r2 = rnd(), r3 = rnd();
@@ -300,59 +335,12 @@ export class MeadowCarpet {
         out.push(type, x, y - 0.03, z, s, r3 * 40, col[0] * v, col[1] * v, col[2] * v, -n.x / n.y, -n.z / n.y);
       }
     }
-    c = Float32Array.from(out);
-    if (cache.size > (this.cacheLimit || 6000)) cache.clear();
-    cache.set(k, c);
-    return c;
-  }
-
-  _fill(meshes, cache, size, step, focus, r0, r1) {
-    const cr = Math.ceil(r1 / size), n = [0, 0, 0];
-    const fx = Math.floor(focus.x / size), fz = Math.floor(focus.z / size);
-    for (let dz = -cr; dz <= cr; dz++) {
-      for (let dx = -cr; dx <= cr; dx++) {
-        const d = this._cell(cache, size, step, fx + dx, fz + dz);
-        for (let o = 0; o < d.length; o += REC) {
-          const x = d[o + 1], z = d[o + 3], dist = Math.hypot(x - focus.x, z - focus.z);
-          if (dist > r1 || dist < r0) continue;
-          const mesh = meshes[d[o]], i = n[d[o]];
-          if (!mesh) continue;
-          if (i >= mesh.instanceMatrix.count) continue;
-          n[d[o]]++;
-          // plants shrink into the ground at the outer edge rather than pop
-          const s = d[o + 4] * (r1 < 18 ? 1 : smoothstep(r1, r1 * 0.82, dist)) * (r0 > 0 ? smoothstep(r0, r0 * 1.2, dist) * 0.6 + 0.4 : 1);
-          const a = mesh.instanceMatrix.array, off = i * 16, rot = d[o + 5], c = Math.cos(rot), sn = Math.sin(rot);
-          const w = s * mesh.userData.sw, h = s * mesh.userData.sh, gx = d[o + 9], gz = d[o + 10];
-          // sheared so the foot of each plant follows the slope while its stems stay upright
-          a[off] = c * w; a[off + 1] = (c * gx - sn * gz) * w; a[off + 2] = -sn * w; a[off + 3] = 0;
-          a[off + 4] = 0; a[off + 5] = h; a[off + 6] = 0; a[off + 7] = 0;
-          a[off + 8] = sn * w; a[off + 9] = (sn * gx + c * gz) * w; a[off + 10] = c * w; a[off + 11] = 0;
-          a[off + 12] = x; a[off + 13] = d[o + 2]; a[off + 14] = z; a[off + 15] = 1;
-          mesh.instanceColor.array.set(d.subarray(o + 6, o + 9), i * 3);
-        }
-      }
-    }
-    meshes.forEach((m, t) => {
-      m.count = n[t];
-      m.visible = n[t] > 0;
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor.needsUpdate = true;
-    });
+    return Float32Array.from(out);
   }
 
   update(focus) {
     const winter = this.atmo.season === 'winter';
     this.group.visible = !winter;
-    if (winter) return;
-    const q = this.q;
-    if (Math.hypot(focus.x - this.lastN.x, focus.z - this.lastN.z) > 3) {
-      this.lastN.copy(focus);
-      this._fill(this.near, this.cacheN, NEAR_CELL, q.step, focus, 0, q.nearR);
-      this._fill(this.leafy, this.cacheN, NEAR_CELL, q.step, focus, 0, LEAFY_REACH + 4);
-    }
-    if (Math.hypot(focus.x - this.lastM.x, focus.z - this.lastM.z) > 8) {
-      this.lastM.copy(focus);
-      this._fill(this.mid, this.cacheM, MID_CELL, q.midStep, focus, q.nearR * 0.72, q.midR);
-    }
+    if (!winter) for (const s of this.sets) s.update(focus);
   }
 }

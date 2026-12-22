@@ -69,7 +69,7 @@ const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position
 const DENSITY_GLSL = /* glsl */ `
 uniform highp sampler3D uShape, uDetail;
 uniform sampler2D uWeather;
-uniform float uBase, uTop, uCoverage, uCloudTime, uWeatherSize, uShapeSize, uDetailSize, uDetailOn;
+uniform float uOro, uBase, uTop, uCoverage, uCloudTime, uWeatherSize, uShapeSize, uDetailSize, uDetailOn;
 uniform vec2 uWind, uSummit;
 float remapC(float v, float a, float b, float c, float d) { return clamp(c + (v - a) / (b - a) * (d - c), min(c, d), max(c, d)); }
 // weather: x = coverage, y = how tall the cloud grows
@@ -78,7 +78,7 @@ vec2 cloudWeather(vec2 xz) {
   // the mountain makes its own weather: cloud builds on the lee of the summit
   vec2 lee = uSummit + normalize(uWind) * 6000.0;
   float ds = length(xz - lee) / 4500.0;
-  float oro = exp(-ds * ds) * 0.22;
+  float oro = exp(-ds * ds) * uOro;
   return vec2(clamp(w.r * uCoverage * 1.5 + oro - 0.2, 0.0, 1.0), clamp(w.g + oro * 1.5, 0.0, 1.0));
 }
 float cloudDensity(vec3 p, float h, bool detail) {
@@ -114,6 +114,7 @@ export class VolumetricClouds {
     scale = 0.5, steps = 56, lightSteps = 6, detail = true, shadowSize = 256,
     coverage = 0.5, base = 3050, top = 4900,
   } = {}) {
+    this.coverage = coverage;
     this.renderer = renderer;
     this.atmo = atmo;
     this.scale = scale;
@@ -172,7 +173,7 @@ export class VolumetricClouds {
       uWeather: { value: this.weather },
       uBase: { value: base }, uTop: { value: top },
       uCoverage: { value: coverage },
-      uCloudTime: { value: 0 },
+      uCloudTime: { value: 0 }, uOro: { value: 0.22 },
       uWeatherSize: { value: 41000 },
       uShapeSize: { value: 4300 },
       uDetailSize: { value: 720 },
@@ -487,11 +488,29 @@ export class VolumetricClouds {
     return rt;
   }
 
+  /** Fewer march steps, and the ground shadow redrawn every so many frames (it drifts slowly). */
+  setEffort(k, shadowEvery) {
+    this.steps0 ||= this.marchMat.uniforms.uSteps.value;
+    this.marchMat.uniforms.uSteps.value = Math.round(this.steps0 * k);
+    this.shadowEvery = Math.max(shadowEvery, this.shadowRT.width > 200 ? 1 : 3);
+  }
+
   setSize(w, h) {
+    this.sized = true;
     const cw = Math.max(1, Math.ceil(w * this.scale)), ch = Math.max(1, Math.ceil(h * this.scale));
     this.rt.setSize(cw, ch);
     for (const t of this.hist) t.setSize(cw, ch);
     this.prevPos.set(1e9, 0, 0);
+  }
+
+  /** Another valley, another sky: jump to a different stretch of the drifting cloud field. */
+  setWeather(k) {
+    const h = (n) => { const v = Math.sin(k * 127.1 + n * 311.7) * 43758.5453; return v - Math.floor(v); };
+    this.layer.uCloudTime.value = 900 + h(1) * 16000;
+    this.layer.uOro.value = 0.08 + h(2) * 0.16;
+    this.layer.uCoverage.value = this.coverage * (0.84 + h(3) * 0.26);
+    this.shadowAt = null;
+    this.prevPos?.set(1e9, 0, 0);
   }
 
   /** Per frame, before the scene renders: time, lights and the ground shadow map. */
@@ -503,7 +522,9 @@ export class VolumetricClouds {
     m.uLightRad.value.copy(light.radiance);
     m.uAmbTop.value.copy(light.ambTop);
     m.uAmbBottom.value.copy(light.ambBottom);
-    if (this.frame % this.shadowEvery === 1 || this.shadowEvery === 1) {
+    const jump = this.shadowAt && this.shadowAt.distanceToSquared(camera.position) > 2.5e5;
+    if (this.frame % this.shadowEvery === 1 || this.shadowEvery === 1 || !this.shadowAt || jump) {
+      (this.shadowAt ||= new THREE.Vector3()).copy(camera.position);
       // centre snapped to whole texels so the shadows don't swim
       const texel = this.shadowSpan / this.shadowRT.width;
       const c = this.shadowMat.uniforms.uCenter.value.set(Math.round(camera.position.x / texel) * texel, Math.round(camera.position.z / texel) * texel);
@@ -585,7 +606,8 @@ export class VolumetricClouds {
   render(target, depthTexture, camera, depthState) {
     const r = this.renderer;
     this.logDepth = depthState.log;
-    if (this.rt.width !== Math.ceil(target.width * this.scale)) this.setSize(target.width, target.height);
+    // sized from the canvas, not the internal resolution, so its history survives a change of scale
+    if (!this.sized) this.setSize(target.width, target.height);
     this._march(this.rt, depthTexture, camera);
     // temporal accumulation, reset on camera cuts
     const dir = camera.getWorldDirection(this._dir || (this._dir = new THREE.Vector3()));

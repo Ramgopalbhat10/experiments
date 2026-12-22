@@ -3,25 +3,33 @@ import * as THREE from 'three';
 /**
  * Final grade: daylight white balance and an exposure that follows the
  * light, AgX tone mapping with a mild contrast look, bloom around bright sky,
- * vignette and fine grain. The scene renders into an MSAA HDR target first.
+ * vignette and fine grain.
+ *
+ * The scene is drawn once into a multisampled HDR target at the internal
+ * resolution and resolved once. Everything after that (occlusion, clouds, the
+ * gear in the hiker's hands) is laid over the resolved picture in ordinary
+ * full-screen passes, and the grade scales the result up to the canvas. The
+ * internal resolution can therefore follow the frame time (see perf.js) while
+ * the canvas and the HUD stay sharp.
  */
 export class Post {
-  constructor(renderer, { ao = true } = {}) {
+  constructor(renderer, { ao = true, samples = 4, shaftSteps = 28 } = {}) {
     this.renderer = renderer;
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.rt = new THREE.WebGLRenderTarget(size.x, size.y, {
-      type: THREE.HalfFloatType,
-      samples: 4,
-    });
-    this.rt.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.FloatType);
     this.ao = ao;
-    const aoOpts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-    this.aoRT = new THREE.WebGLRenderTarget(Math.ceil(size.x / 2), Math.ceil(size.y / 2), aoOpts);
-    this.aoBlurRT = new THREE.WebGLRenderTarget(Math.ceil(size.x / 2), Math.ceil(size.y / 2), aoOpts);
-    this.bloomRT = new THREE.WebGLRenderTarget(Math.ceil(size.x / 4), Math.ceil(size.y / 4), { type: THREE.HalfFloatType });
-    this.raysRT = new THREE.WebGLRenderTarget(Math.ceil(size.x / 4), Math.ceil(size.y / 4), { type: THREE.HalfFloatType });
-    this.shaftRT = new THREE.WebGLRenderTarget(Math.ceil(size.x / 2), Math.ceil(size.y / 2), aoOpts);
-    this.shaftBlurRT = new THREE.WebGLRenderTarget(Math.ceil(size.x / 2), Math.ceil(size.y / 2), aoOpts);
+    this.scale = 1;
+    const HDR = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    const target = (o) => new THREE.WebGLRenderTarget(4, 4, { ...HDR, ...o });
+    this.rt = target({ samples, depthBuffer: true });
+    this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
+    this.hdr = target();                                   // the resolved scene with everything laid over it
+    this.overRT = null;                                    // the hiker's gear, made when it first comes out
+    this.aoRT = target({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
+    this.aoBlurRT = target({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
+    this.bloomRT = target();
+    this.raysRT = target({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
+    this.shaftRT = target({ format: THREE.RedFormat });
+    this.shaftBlurRT = target({ format: THREE.RedFormat });
+    this.mark = () => {};                                  // the benchmark's pass timer hooks in here
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
@@ -158,6 +166,7 @@ export class Post {
         uMaxD: { value: 140 },
         uGround: { value: 0 },
       },
+      defines: { STEPS: shaftSteps },
       vertexShader: vs,
       fragmentShader: /* glsl */ `
         precision highp sampler2DShadow;
@@ -182,7 +191,7 @@ export class Post {
           vec3 ro = (uCamWorld * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           vec3 rd = normalize((uCamWorld * vec4(vp, 0.0)).xyz);
           float L = min(dist, uMaxD);
-          const int N = 28;
+          const int N = STEPS;
           float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           float acc = 0.0;
           for (int i = 0; i < N; i++) {
@@ -209,27 +218,33 @@ export class Post {
       fragmentShader: this.aoBlur.fragmentShader,
       depthTest: false, depthWrite: false,
     });
-    // multiplies the resolved AO into the HDR scene before the overlay is drawn
-    this.aoApply = new THREE.ShaderMaterial({
-      uniforms: { tAO: { value: this.aoBlurRT.texture }, uStrength: { value: 1 } },
+    // the resolved scene, dimmed where the sky can't reach
+    this.base = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: this.rt.texture }, tAO: { value: this.aoBlurRT.texture }, uStrength: { value: 1 } },
       vertexShader: vs,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tAO; uniform float uStrength; varying vec2 vUv;
+        uniform sampler2D tDiffuse, tAO; uniform float uStrength; varying vec2 vUv;
         void main() {
-          float ao = texture2D(tAO, vUv).r;
-          // cool, slightly blue occlusion like Firewatch's painted contact shadows
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
           // occlusion dims the sky's share of the light, never all of it: crevices stay readable
-          vec3 tint = mix(vec3(0.34, 0.34, 0.36), vec3(1.0), ao);
-          gl_FragColor = vec4(mix(vec3(1.0), tint, uStrength), 1.0);
+          if (uStrength > 0.0) c *= mix(vec3(1.0), mix(vec3(0.34, 0.34, 0.36), vec3(1.0), texture2D(tAO, vUv).r), uStrength);
+          gl_FragColor = vec4(c, 1.0);
         }`,
+      depthTest: false, depthWrite: false,
+    });
+    this.over = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: vs,
+      fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }',
       depthTest: false, depthWrite: false, transparent: true,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-      blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
 
     this.grade = new THREE.ShaderMaterial({
       uniforms: {
-        tDiffuse: { value: this.rt.texture },
+        tDiffuse: { value: this.hdr.texture },
+        uSrc: { value: new THREE.Vector3(1, 1, 0) },   // internal size; 1 when it has to be scaled up
         tBloom: { value: this.bloomRT.texture },
         tRays: { value: this.raysRT.texture },
         uRays: { value: 0 },
@@ -249,7 +264,7 @@ export class Post {
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tBloom, tRays, tShafts;
         uniform float uTime, uExposure, uWarm, uNight, uGrain, uRays, uScope, uAspect, uShafts;
-        uniform vec3 uWB;
+        uniform vec3 uWB, uSrc;
         uniform vec3 uRayColor;
         varying vec2 vUv;
         // AgX (Troy Sobotka; Blender, Filament and three.js use it): a log
@@ -279,11 +294,27 @@ export class Post {
         }
         float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+        // scaling up: a Catmull-Rom kernel from five bilinear reads, held to the range of the
+        // four nearest pixels so bright edges don't ring
+        vec3 upscale(vec2 uv) {
+          vec2 p = uv * uSrc.xy, c = floor(p - 0.5) + 0.5, f = p - c, px = 1.0 / uSrc.xy;
+          vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+          vec2 w12 = w1 + w2, t0 = (c - 1.0) * px, t3 = (c + 2.0) * px, t12 = (c + w2 / w12) * px;
+          vec3 s = texture2D(tDiffuse, vec2(t12.x, t0.y)).rgb * w12.x * w0.y + texture2D(tDiffuse, vec2(t0.x, t12.y)).rgb * w0.x * w12.y
+                 + texture2D(tDiffuse, t12).rgb * w12.x * w12.y
+                 + texture2D(tDiffuse, vec2(t3.x, t12.y)).rgb * w3.x * w12.y + texture2D(tDiffuse, vec2(t12.x, t3.y)).rgb * w12.x * w3.y;
+          s /= w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+          vec3 a = texture2D(tDiffuse, c * px).rgb, b = texture2D(tDiffuse, (c + vec2(1.0, 0.0)) * px).rgb, d = texture2D(tDiffuse, (c + vec2(0.0, 1.0)) * px).rgb, e = texture2D(tDiffuse, (c + 1.0) * px).rgb;
+          vec3 lo = min(min(a, b), min(d, e)), hi = max(max(a, b), max(d, e));
+          return clamp(s, lo, hi);
+        }
         void main() {
           vec2 uv = vUv, cc = uv - 0.5;
           // a whisper of lens chromatic fringe toward the frame edges
           vec2 ca = cc * dot(cc, cc) * 0.0022;
-          vec3 c = vec3(texture2D(tDiffuse, uv - ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv + ca).b);
+          vec3 mid_ = texture2D(tDiffuse, uv).rgb;
+          vec3 c = vec3(texture2D(tDiffuse, uv - ca).r, mid_.g, texture2D(tDiffuse, uv + ca).b);
+          if (uSrc.z > 0.5) c = max(c + upscale(uv) - mid_, 0.0);
           c += texture2D(tBloom, uv).rgb * 0.5;
           c += texture2D(tRays, uv).r * uRays * uRayColor * 1.3;
           c += texture2D(tShafts, uv).r * uShafts * uRayColor;
@@ -325,130 +356,127 @@ export class Post {
     this.scene.add(this.quad);
   }
 
-  setSize(w, h) {
-    this.rt.setSize(w, h);
-    this.aoRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-    this.aoBlurRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-    this.bloomRT.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
-    this.raysRT.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
-    this.shaftRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
-    this.shaftBlurRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
+  /** Canvas size in pixels, and how much of it (per axis) the scene is drawn at. */
+  setSize(w, h, scale = this.scale) {
+    this.scale = scale;
+    this.outW = w; this.outH = h;
+    const W = Math.max(4, Math.round(w * scale)), H = Math.max(4, Math.round(h * scale));
+    const size = (rt, k) => rt.setSize(Math.ceil(W / k), Math.ceil(H / k));
+    size(this.rt, 1); size(this.hdr, 1);
+    if (this.overRT) size(this.overRT, 1);
+    for (const rt of [this.aoRT, this.aoBlurRT, this.shaftRT, this.shaftBlurRT]) size(rt, 2);
+    for (const rt of [this.bloomRT, this.raysRT]) size(rt, 4);
+    this.grade.uniforms.uSrc.value.set(W, H, W < w * 0.985 ? 1 : 0);
+  }
+
+  _pass(mat, target) {
+    this.quad.material = mat;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.scene, this.quadCam);
+  }
+
+  /** Blend a pass over what a target already holds. */
+  _blend(mat, target) {
+    const r = this.renderer, ac = r.autoClear;
+    r.autoClear = false;
+    this._pass(mat, target);
+    r.autoClear = ac;
   }
 
   /**
-   * opts.overlay: { scene, camera } drawn on top with a cleared depth buffer
+   * opts.overlay: { scene, camera } drawn on top with its own depth buffer
    * (first-person hands); opts.sun: { uv: Vector2, strength } for god rays;
    * opts.scope: binocular mask; opts.shafts: { light, strength, ground } for
    * volumetric light shafts through the light's shadow map.
    */
   render(scene, camera, time, opts = {}) {
-    const r = this.renderer;
+    const r = this.renderer, G = this.grade.uniforms, mark = this.mark;
+    mark('scene');
     r.setRenderTarget(this.rt);
-    r.render(scene, camera);
+    r.render(scene, camera);          // resolves colour and depth
+    mark('occlusion');
     if (this.ao) this._ambientOcclusion(camera);
+    this.base.uniforms.uStrength.value = this.ao ? 1 : 0;
+    this._pass(this.base, this.hdr);
     // volumetric clouds over the scene (they read its resolved depth)
     if (this.clouds) {
-      const reversed = r.state?.buffers?.depth?.getReversed?.() || false;
-      this.clouds.render(this.rt, this.rt.depthTexture, camera, { log: !reversed });
+      mark('clouds');
+      this.clouds.render(this.hdr, this.rt.depthTexture, camera, { log: !this._reversed() });
     }
     const sh = opts.shafts;
-    const shaftOn = sh && sh.strength > 0.01 && sh.light.castShadow && sh.light.shadow.map;
-    if (shaftOn) this._shafts(camera, sh);
-    this.grade.uniforms.uShafts.value = shaftOn ? sh.strength : 0;
+    const shaftOn = !this.noShafts && sh && sh.strength > 0.01 && sh.light.castShadow && sh.light.shadow.map;
+    if (shaftOn) { mark('shafts'); this._shafts(camera, sh); }
+    G.uShafts.value = shaftOn ? sh.strength : 0;
     if (opts.overlay) {
-      const ac = r.autoClear;
-      r.autoClear = false;
-      r.setRenderTarget(this.rt);   // the shafts pass leaves its own small target bound
-      r.clearDepth();
+      mark('gear');
+      if (!this.overRT) this.overRT = new THREE.WebGLRenderTarget(this.rt.width, this.rt.height, { type: THREE.HalfFloatType, samples: 4 });
+      const a = r.getClearAlpha();
+      r.setClearAlpha(0);
+      r.setRenderTarget(this.overRT);
       r.render(opts.overlay.scene, opts.overlay.camera);
-      r.autoClear = ac;
+      r.setClearAlpha(a);
+      this.over.uniforms.tDiffuse.value = this.overRT.texture;
+      this._blend(this.over, this.hdr);
     }
+    mark('grade');
     // cheap bloom
-    this.quad.material = this.bright;
-    this.bright.uniforms.tDiffuse.value = this.rt.texture;
+    this.bright.uniforms.tDiffuse.value = this.hdr.texture;
     this.bright.uniforms.uTexel.value.set(1 / this.rt.width, 1 / this.rt.height);
-    r.setRenderTarget(this.bloomRT);
-    r.render(this.scene, this.quadCam);
+    this._pass(this.bright, this.bloomRT);
     const aspect = this.rt.width / this.rt.height;
     const rays = opts.sun ? opts.sun.strength : 0;
     if (rays > 0.01) {
-      this.quad.material = this.rays;
-      this.rays.uniforms.tDiffuse.value = this.rt.texture;
+      this.rays.uniforms.tDiffuse.value = this.hdr.texture;
       this.rays.uniforms.uSun.value.copy(opts.sun.uv);
       this.rays.uniforms.uAspect.value = aspect;
-      r.setRenderTarget(this.raysRT);
-      r.render(this.scene, this.quadCam);
-      if (opts.sun.color) this.grade.uniforms.uRayColor.value.copy(opts.sun.color);
+      this._pass(this.rays, this.raysRT);
+      if (opts.sun.color) G.uRayColor.value.copy(opts.sun.color);
     }
-    this.quad.material = this.grade;
-    this.grade.uniforms.uTime.value = time;
-    this.grade.uniforms.uRays.value = rays;
-    this.grade.uniforms.uScope.value = opts.scope ? 1 : 0;
+    G.uTime.value = time;
+    G.uRays.value = rays;
+    G.uScope.value = opts.scope ? 1 : 0;
     if (opts.grade) {
-      this.grade.uniforms.uWarm.value = opts.grade.warm;
-      this.grade.uniforms.uNight.value = opts.grade.night;
-      if (opts.grade.exposure) this.grade.uniforms.uExposure.value = opts.grade.exposure;
-      if (opts.grade.wb) this.grade.uniforms.uWB.value.copy(opts.grade.wb);
+      G.uWarm.value = opts.grade.warm;
+      G.uNight.value = opts.grade.night;
+      if (opts.grade.exposure) G.uExposure.value = opts.grade.exposure;
+      if (opts.grade.wb) G.uWB.value.copy(opts.grade.wb);
     }
-    this.grade.uniforms.uAspect.value = aspect;
-    r.setRenderTarget(null);
-    r.render(this.scene, this.quadCam);
+    G.uAspect.value = aspect;
+    this._pass(this.grade, null);
+    mark(null);
   }
 
-  _depthUniforms(camera, mats, texel) {
-    const reversed = this.renderer.state?.buffers?.depth?.getReversed?.() || false;
-    for (const m of mats) {
-      const u = m.uniforms;
+  _reversed() { return this.renderer.state?.buffers?.depth?.getReversed?.() || false; }
+
+  _depthUniforms(camera, mats, rt) {
+    const log = this._reversed() ? 0 : 1, P = camera.projectionMatrix.elements;
+    for (const { uniforms: u } of mats) {
       u.uNear.value = camera.near;
       u.uFar.value = camera.far;
-      u.uLog.value = reversed ? 0 : 1;
-      u.uProj.value.set(camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]);
-      if (u.uTexel) u.uTexel.value.set(texel.x, texel.y);
+      u.uLog.value = log;
+      u.uProj.value.set(P[0], P[5]);
+      if (u.uTexel) u.uTexel.value.set(1 / rt.width, 1 / rt.height);
     }
   }
 
   _shafts(camera, sh) {
-    const r = this.renderer;
-    this._depthUniforms(camera, [this.shaftMat, this.shaftBlur], { x: 1 / this.shaftRT.width, y: 1 / this.shaftRT.height });
+    this._depthUniforms(camera, [this.shaftMat, this.shaftBlur], this.shaftRT);
     const u = this.shaftMat.uniforms;
     u.tShadow.value = sh.light.shadow.map.depthTexture;
     u.uShadowM.value.copy(sh.light.shadow.matrix);
     u.uCamWorld.value.copy(camera.matrixWorld);
     u.uSunDir.value.subVectors(sh.light.position, sh.light.target.position).normalize();
     u.uGround.value = sh.ground ?? camera.position.y - 2;
-    this.quad.material = this.shaftMat;
-    r.setRenderTarget(this.shaftRT);
-    r.render(this.scene, this.quadCam);
-    this.quad.material = this.shaftBlur;
+    this._pass(this.shaftMat, this.shaftRT);
     this.shaftBlur.uniforms.tAO.value = this.shaftRT.texture;
-    r.setRenderTarget(this.shaftBlurRT);
-    r.render(this.scene, this.quadCam);
+    this._pass(this.shaftBlur, this.shaftBlurRT);
   }
 
   _ambientOcclusion(camera) {
-    const r = this.renderer;
-    const reversed = r.state?.buffers?.depth?.getReversed?.() || false;
-    for (const m of [this.aoMat, this.aoBlur]) {
-      const u = m.uniforms;
-      u.uNear.value = camera.near;
-      u.uFar.value = camera.far;
-      u.uLog.value = reversed ? 0 : 1;
-      u.uProj.value.set(camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]);
-      u.uTexel.value.set(1 / this.aoRT.width, 1 / this.aoRT.height);
-    }
+    this._depthUniforms(camera, [this.aoMat, this.aoBlur], this.aoRT);
     this.aoMat.uniforms.uPxScale.value = camera.projectionMatrix.elements[5] * this.aoRT.height * 0.5;
-    this.quad.material = this.aoMat;
-    r.setRenderTarget(this.aoRT); // resolves the MSAA colour and depth
-    r.render(this.scene, this.quadCam);
-    this.quad.material = this.aoBlur;
+    this._pass(this.aoMat, this.aoRT);
     this.aoBlur.uniforms.tAO.value = this.aoRT.texture;
-    r.setRenderTarget(this.aoBlurRT);
-    r.render(this.scene, this.quadCam);
-    this.quad.material = this.aoApply;
-    r.setRenderTarget(this.rt);
-    const ac = r.autoClear;
-    r.autoClear = false;
-    r.render(this.scene, this.quadCam);
-    r.autoClear = ac;
+    this._pass(this.aoBlur, this.aoBlurRT);
   }
 }

@@ -557,7 +557,7 @@ export class Terrain {
             float fr = 0.04 + 0.96 * pow(1.0 - max(dot(Nw, Vw), 0.0), 5.0);
             vec3 sky = skyColor(normalize(vec3(R.x, abs(R.y) + 0.05, R.z))) * smoothstep(-0.15, 0.5, R.y);
             sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.55, 0.15))), 0.65);
-            reflectedLight.indirectDiffuse += (sky * fr * 0.8 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.1) * vWet;
+            reflectedLight.indirectDiffuse += (sky * fr * 0.5 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.1) * vWet;
           }
           #endif
           { vec3 nW_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float canopy_ = gFst; ${WET_LIGHT} }
@@ -655,6 +655,7 @@ export class Terrain {
       const mat = this._material(hole, false);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.frustumCulled = false;
+      mesh.renderOrder = 20 + i;     // under the plants, nearest ring first: hidden ground is never shaded
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       mesh.matrixAutoUpdate = true;

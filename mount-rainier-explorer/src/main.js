@@ -22,6 +22,9 @@ import { Footbridges } from './world/footbridges.js';
 import { Character } from './player/character.js';
 import { Controller } from './player/controller.js';
 import { Post } from './post.js';
+import { SunShadows } from './shadows.js';
+import { GpuTimer, Governor, runBench } from './perf.js';
+import { work } from './core/work.js';
 import { Ambience, MusicPlayer } from './audio.js';
 import { StarSky } from './world/stars.js';
 import { ViewModel } from './gameplay/viewmodel.js';
@@ -38,10 +41,11 @@ const ASSETS = new URL('../assets', import.meta.url).href.replace(/\/$/, '');
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
+// dpr: the canvas; px: the most pixels the scene itself is drawn with (the governor goes below when it must)
 const QUALITY = {
-  low: { dpr: 1, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: false },
-  medium: { dpr: 1.25, terrainN: 128, shadow: 1024, farShadow: 1024, reflection: true, bake: 1024, paths: 2, ao: true },
-  high: { dpr: 2, terrainN: 160, shadow: 2048, farShadow: 2048, reflection: true, bake: 1024, paths: 2, ao: true },
+  low: { dpr: 1, px: 1.1e6, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: false, shaftSteps: 12 },
+  medium: { dpr: 1.5, px: 2.1e6, terrainN: 128, shadow: 1024, farShadow: 1024, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 18 },
+  high: { dpr: 2, px: 3.8e6, terrainN: 160, shadow: 2048, farShadow: 2048, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 28 },
 };
 
 function setProgress(p, label) {
@@ -88,7 +92,7 @@ async function boot() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[quality].dpr));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = QUALITY[quality].shadow > 0;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.localClippingEnabled = false;
   renderer.info.autoReset = false;
 
@@ -143,6 +147,7 @@ async function boot() {
   };
   setFarShadow(QUALITY[quality].farShadow);
   scene.add(farSun, farSun.target);
+  const shadows = new SunShadows(renderer, scene, sun, farSun, camera);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
   scene.add(hemi);
   // created up front (intensity 0) so switching them on never recompiles shaders
@@ -163,6 +168,7 @@ async function boot() {
   scene.add(terrain.group);
   const bake = new TerrainShadow(renderer, hf, atmo, QUALITY[quality].bake);
   const sky = new Sky(atmo);
+  sky.mesh.renderOrder = 60;   // last of the solid things: only where nothing else is
   scene.add(sky.mesh);
   const stars = new StarSky(atmo);
   scene.add(stars.group);
@@ -386,9 +392,13 @@ async function boot() {
   }
 
   const fade = $('fade');
+  // offline rendering does everything afresh for every frame; the live game spreads it out
+  const live = !params.has('cine') || params.has('live');
+  let governor = null;
   async function travel(p, instant = false) {
     if (!instant) { fade.classList.add('on'); await new Promise((r) => setTimeout(r, 450)); }
     const [x, z, fx, fz] = arrival(p);
+    work.all = true;             // under cover of the fade: build everything there is to see
     controller.teleport(x, z, fx, fz);
     controller.update(0.016, 0);
     terrain.update(camera.position);
@@ -396,7 +406,14 @@ async function boot() {
     meadow.update(controller.pos);
     flowers.update(controller.pos);
     falls.update(camera, 0);
-    for (let i = 0; i < 6; i++) paths.update(controller.pos, QUALITY[quality].paths);
+    paths.update(controller.pos, QUALITY[quality].paths);
+    bridges.update(controller.pos);
+    const w = PLACES.indexOf(p);
+    vclouds?.setWeather(w);
+    sky.material.uniforms.uShift.value.set((w * 61.8) % 97, (w * 38.2) % 89, 0.35 + ((w * 0.618) % 1) * 1.1);
+    shadows.touch();
+    governor?.reset();
+    work.all = !live;
     if (!instant) { await frame(); fade.classList.remove('on'); }
     hud.title(p.name, `${p.regionLabel} · ${p.ft.toLocaleString()} ft`);
   }
@@ -410,18 +427,20 @@ async function boot() {
     addEventListener('keydown', startAudio, { once: true });
   }
 
+  for (const g of [hiker.root, paths.group, camp.group]) g.userData.small = true;   // too small for the far shadow map
+
   const applyQuality = (q) => {
     quality = q;
     const Q = QUALITY[q];
-    renderer.setPixelRatio(Math.min(devicePixelRatio, Q.dpr));
-    renderer.setSize(innerWidth, innerHeight);
-    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
-    post.setSize(s.x, s.y);
-    post.ao = Q.ao && params.get('ao') !== '0';
+    post.shaftMat.defines.STEPS = Q.shaftSteps;
+    post.shaftMat.needsUpdate = true;
+    resize();
+    thrift(governor?.level || 0);
     renderer.shadowMap.enabled = Q.shadow > 0;
     sun.castShadow = Q.shadow > 0;
     if (Q.shadow) setShadowSize(Q.shadow);
     setFarShadow(Q.farShadow);
+    shadows.touch();
     vegetation.setQuality(q);
     meadow.setQuality(q);
     flowers.setQuality(q);
@@ -502,20 +521,55 @@ async function boot() {
     if (e.code === 'Escape') { map.toggle(false); hud.togglePanel(null); game.closeCampMenu(); game.stopStargazing(); }
   });
 
-  const post = new Post(renderer, { ao: QUALITY[quality].ao && params.get('ao') !== '0' });
+  const post = new Post(renderer, { ao: QUALITY[quality].ao && params.get('ao') !== '0', shaftSteps: QUALITY[quality].shaftSteps });
   post.clouds = vclouds;
   lakes.clouds = vclouds;
-  addEventListener('resize', () => {
+  /** Fit the canvas to the window, and the scene's own resolution to the quality and the governor. */
+  const fixedScale = +params.get('scale') || (live ? 0 : 1);
+  const buf = new THREE.Vector2();
+  function resize() {
+    const Q = QUALITY[quality];
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(devicePixelRatio, Q.dpr));
     renderer.setSize(innerWidth, innerHeight);
-    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
-    post.setSize(s.x, s.y);
-  });
+    renderer.getDrawingBufferSize(buf);
+    const all = buf.x * buf.y;
+    if (governor) {
+      const at = governor.scale / governor.hi;
+      governor.hi = Math.min(1, Math.sqrt(Q.px / all));
+      governor.lo = Math.min(governor.hi, Math.max(0.5, Math.sqrt(4.5e5 / all)));
+      governor.scale = Math.max(governor.lo, governor.hi * at);
+      governor.reset();
+    }
+    sceneScale(fixedScale || governor?.scale || 1);
+    vclouds?.setSize(buf.x * Math.min(1, Math.sqrt(Q.px / all)), buf.y * Math.min(1, Math.sqrt(Q.px / all)));
+  }
+  function sceneScale(k) {
+    post.setSize(buf.x, buf.y, k);
+    lakes.size = { x: post.rt.width, y: post.rt.height };
+  }
+  // what goes when a smaller picture alone doesn't make the frame rate
+  let reflEvery = live ? 2 : 1;
+  const thrift = (l) => {
+    const Q = QUALITY[quality];
+    post.ao = Q.ao && params.get('ao') !== '0' && l < 2;
+    post.noShafts = l >= 2;
+    reflEvery = live ? (l ? 3 : 2) : 1;
+    vclouds?.setEffort(l ? 0.65 : 1, live ? (l ? 8 : 4) : 1);
+    meadow.setReach(l >= 3 ? 0.6 : 1);
+  };
+  if (live && !fixedScale && params.get('governor') !== '0') governor = new Governor({ set: (k) => sceneScale(k), thrift, start: 0.9 });
+  resize();
+  thrift(0);
+  addEventListener('resize', resize);
+  const timer = new GpuTimer(renderer.getContext());
+  const benchMode = params.has('bench');
+  if (benchMode) { post.mark = (n) => timer.mark(n); shadows.mark = post.mark; }
 
   vegetation.setClearings(PLACES.map((p) => {
-    const [x, z] = arrival(p);
-    return { x, z, r: p.kind === 'forest' ? 13 : 16 };
+    const [x, z, fx, fz] = arrival(p), l = Math.hypot(fx - x, fz - z) || 1;
+    return { x, z, dx: (fx - x) / l, dz: (fz - z) / l, r: p.kind === 'forest' ? 9 : 14, far: p.kind === 'forest' ? 12 : 16 };
   }));
 
   // --- start -------------------------------------------------------------
@@ -525,7 +579,7 @@ async function boot() {
   const startId = params.get('at') || 'myrtle';
   const start = PLACES.find((p) => p.id === startId) || PLACES[0];
   await travel(start, true);
-  // warm up shader programs before revealing the scene
+  // warm up shader programs before revealing the scene (the mirrored view has its own)
   renderer.compile(scene, camera);
   setProgress(1, 'Ready');
   await frame();
@@ -538,9 +592,7 @@ async function boot() {
   };
 
   // --- loop --------------------------------------------------------------
-  const clock = new THREE.Clock();
   let t = 0, hudTimer = 0, fpsAcc = 0, fpsN = 0;
-  const lightTarget = new THREE.Vector3();
   const camDir = new THREE.Vector3(), sunUV = new THREE.Vector3(), sunScreen = new THREE.Vector2();
   const ambient = new THREE.Color();
   const tmpColor = new THREE.Color();
@@ -563,7 +615,7 @@ async function boot() {
    * moonlit sky take over.
    */
   function applyLights() {
-    phys.update(camera);
+    phys.update(camera, live);
     const u = atmo.uniforms, n = u.uNight.value;
     const T = phys.sunT, E = phys.skyUp;
     const m = Math.max(T[0], T[1], T[2], 1e-5);
@@ -670,12 +722,28 @@ async function boot() {
   };
 
   let trailer = null;
-  function tick() {
+  let last = 0, watch = null, cpuMs = 0;
+  function tick(now) {
     requestAnimationFrame(tick);
-    frameStep(Math.min(clock.getDelta(), 0.05));
+    // the display's own clock: steadier than asking the time when the callback happens to run
+    const dt = last ? (now - last) / 1000 : 1 / 60;
+    last = now;
+    timer.frame++;
+    if (!benchMode) timer.mark('frame');
+    const t0 = performance.now();
+    frameStep(Math.min(Math.max(dt, 0.001), 0.05));
+    cpuMs = performance.now() - t0;
+    timer.mark(null);
+    timer.poll((n, ms, f) => { if (benchMode) { byFrame(f, ms); watch?.gpu(n, ms, f); } else governor?.gpuFrame(ms); });
+    governor?.frame(dt, cpuMs);
+    watch?.frame({ dt, cpu: cpuMs });
   }
+  // the pass times of a frame add up to what the governor wants to know
+  let sumF = -1, sumMs = 0;
+  const byFrame = (f, ms) => { if (f !== sumF) { if (sumF >= 0) governor?.gpuFrame(sumMs); sumF = f; sumMs = 0; } sumMs += ms; };
 
   function frameStep(dt) {
+    work.start();
     trailer?.update();
     renderer.info.reset();
     t += dt;
@@ -692,18 +760,13 @@ async function boot() {
     controller.update(dt, t);
     interact.update(dt);
     if (cineMode || trailerMode) cineCam();
+    post.mark('sky');
     applyLights();
     vclouds?.update(dt, camera, cloudLight);
     const focus = ((cineMode || trailerMode) && cine.focus) || controller.pos;
-    lightTarget.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
-    sun.target.position.copy(lightTarget);
-    sun.position.copy(lightTarget).addScaledVector(L, 400);
-    if (farSun.visible) {
-      farSun.color.copy(sun.color);
-      farSun.intensity = sun.intensity;
-      farSun.target.position.set(Math.round(focus.x / 8) * 8, Math.round(focus.y / 8) * 8, Math.round(focus.z / 8) * 8);
-      farSun.position.copy(farSun.target.position).addScaledVector(L, 4000);
-    }
+    farSun.color.copy(sun.color);
+    farSun.intensity = sun.intensity;
+    u.uFocus.value.copy(focus);
 
     terrain.update(camera.position);
     bake.update();
@@ -713,13 +776,17 @@ async function boot() {
     paths.update(focus, QUALITY[quality].paths);
     bridges.update(focus);
     falls.update(camera, dt);
+    // someone walking about casts a moving shadow; otherwise the maps keep
+    const walking = hiker.root.visible && (controller.speed > 0.05 || !live);
+    shadows.update(focus, L, { live: walking, all: !live, version: (vegetation.version || 0) + (falls.cascades.version || 0) * 1e3 + camp.group.children.length * 1e6 + bridges.version * 1e7 });
     structures.update(atmo, controller.pos);
     stars.update(camera);
     sky.update(camera, stars);
     const view = game.update(dt, { camera, time: t });
     ranger.update(dt);
 
-    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, flowers.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection);
+    post.mark('reflection');
+    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, flowers.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection, reflEvery);
     // god rays when looking toward a low sun
     camera.getWorldDirection(camDir);
     const sd = atmo.sunDir;
@@ -804,7 +871,7 @@ async function boot() {
       });
       if (map.open) map.draw();
       if (statsEl && params.has('stats')) {
-        statsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · ${vegetation.instanceCount} plants`;
+        statsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${post.rt.width}×${post.rt.height} · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · ${vegetation.instanceCount} plants`;
         fpsAcc = 0; fpsN = 0;
       }
     }
@@ -835,9 +902,18 @@ async function boot() {
       trailerMode = true;
       (trailer || (await makeTrailer(false))).play();
     };
-    tick();
+    requestAnimationFrame(tick);
+    if (benchMode) {
+      $('intro').classList.add('gone');
+      document.body.classList.add('hud-hidden');
+      runBench({
+        places: PLACES, travel, atmo, controller, hf, renderer, post, timer, governor, secs: +params.get('bench') || 1,
+        info: () => `quality ${quality}, ${innerWidth} x ${innerHeight} window`,
+        onFrame: (frame, gpu) => { watch = frame ? { frame, gpu } : null; },
+      });
+    }
   }
-  window.__rainier = { interact, LOOK, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
+  window.__rainier = { shadows, work, timer, flowers, sky, stars, get governor() { return governor; }, interact, LOOK, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
 }
 
 boot().catch((e) => {

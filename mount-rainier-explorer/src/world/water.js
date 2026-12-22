@@ -230,17 +230,65 @@ export class Lakes {
     return best;
   }
 
-  /** Render the planar reflection for the nearest lake (if any). */
-  updateReflection(scene, camera, hide = [], enabled = true) {
+  /**
+   * The nearest lake whose water the camera can see, or null: in the frame, and not
+   * behind a ridge. Checked a few times a second (or at once after a jump).
+   */
+  visibleLake(camera, maxD = 2500) {
+    const cp = camera.position, V = this._vis ||= { n: 0, at: new THREE.Vector3(1e9, 0, 0), q: new THREE.Quaternion(), lake: null };
+    if (--V.n > 0 && V.at.distanceToSquared(cp) < 9 && V.q.angleTo(camera.quaternion) < 0.05) return V.lake;
+    V.n = 12; V.at.copy(cp); V.q.copy(camera.quaternion);
+    _m1.multiplyMatrices(camera.projectionMatrix, _m2.copy(camera.matrixWorld).invert());
+    _fr.setFromProjectionMatrix(_m1, camera.coordinateSystem, camera.reversedDepth);
+    let best = null, bd = maxD;
+    const hf = this.hf;
+    for (const L of this.lakes) {
+      const dx = Math.max(L.minX - cp.x, 0, cp.x - L.maxX), dz = Math.max(L.minZ - cp.z, 0, cp.z - L.maxZ), d = Math.hypot(dx, dz);
+      if (d >= bd || cp.y < L.level + 0.3) continue;
+      const r = Math.hypot(L.maxX - L.minX, L.maxZ - L.minZ) / 2;
+      // allow for the turn until the next check
+      _sp.center.set((L.minX + L.maxX) / 2, L.level, (L.minZ + L.maxZ) / 2); _sp.radius = r + 4 + d * 0.06;
+      if (!_fr.intersectsSphere(_sp)) continue;
+      if (d > 25) {
+        let seen = false;
+        const n = L.contour.length;
+        for (let k = 0; k < 14 && !seen; k++) {
+          // points on the shore, drawn a little toward the middle, over the open water
+          const c = k ? L.contour[Math.floor((k - 1) / 13 * n)] : null, tx = c ? c.x + (_sp.center.x - c.x) * 0.15 : _sp.center.x, tz = c ? c.y + (_sp.center.z - c.y) * 0.15 : _sp.center.z;
+          seen = true;
+          for (let i = 1; i < 28; i++) {
+            const t = i / 28 * 0.97;
+            if (hf.heightAt(cp.x + (tx - cp.x) * t, cp.z + (tz - cp.z) * t) > cp.y + (L.level - cp.y) * t + 0.6) { seen = false; break; }
+          }
+        }
+        if (!seen) continue;
+      }
+      bd = d; best = L;
+    }
+    return (V.lake = best);
+  }
+
+  /**
+   * Render the planar reflection of the lake in view, if there is one. The picture is
+   * looked up through the mirrored camera it was drawn with, so with `every` above 1 it
+   * can be a frame old without sliding about.
+   */
+  updateReflection(scene, camera, hide = [], enabled = true, every = 1) {
     const by = this.nearestLake(camera.position.x, camera.position.z, 1500);
     if (by) this.atmo.uniforms.uShore.value.set(by.cx, by.cz, Math.hypot(by.maxX - by.minX, by.maxZ - by.minZ) / 2 + 40, by.level);
     else this.atmo.uniforms.uShore.value.w = -1e5;
-    const lake = enabled ? this.nearestLake(camera.position.x, camera.position.z) : null;
-    if (!lake || camera.position.y < lake.level + 0.3) {
+    const lake = enabled ? this.visibleLake(camera) : null;
+    if (!lake) {
       this.reflOn.value = 0;
-      return;
+      this.drawnFor = null;
+      return false;
     }
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.tick = (this.tick || 0) + 1;
+    if (every > 1 && this.drawnFor === lake && this.tick % every && _v1.setFromMatrixPosition(camera.matrixWorld).distanceTo(this.drawnAt) < 0.6 && this.drawnQ.angleTo(camera.quaternion) < 0.05) return false;
+    this.drawnFor = lake;
+    (this.drawnAt ||= new THREE.Vector3()).setFromMatrixPosition(camera.matrixWorld);
+    (this.drawnQ ||= new THREE.Quaternion()).copy(camera.quaternion);
+    const size = this.size || this.renderer.getDrawingBufferSize(_v2d);
     const w = Math.max(256, Math.floor(size.x / 2)), h = Math.max(256, Math.floor(size.y / 2));
     if (this.reflRT.width !== w || this.reflRT.height !== h) this.reflRT.setSize(w, h);
 
@@ -253,7 +301,8 @@ export class Lakes {
     cam.up.set(0, 1, 0).applyMatrix4(rot);
     cam.up.y = -cam.up.y;
     cam.lookAt(look.x, 2 * L - look.y, look.z);
-    cam.fov = camera.fov;
+    // a margin round the edge, for the turn of the head while the picture is a frame old
+    cam.fov = every > 1 ? Math.atan(Math.tan(camera.fov * Math.PI / 360) * 1.07) * 360 / Math.PI : camera.fov;
     cam.aspect = camera.aspect;
     cam.near = camera.near;
     cam.far = camera.far;
@@ -282,11 +331,12 @@ export class Lakes {
     r.shadowMap.autoUpdate = prevShadow;
     this.reflLevel.value = L;
     this.reflOn.value = 1;
+    return true;
   }
 }
 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-const _m1 = new THREE.Matrix4();
+const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _fr = new THREE.Frustum(), _sp = new THREE.Sphere(), _v2d = new THREE.Vector2();
 
 export function pointInPoly(x, z, poly) {
   let inside = false;

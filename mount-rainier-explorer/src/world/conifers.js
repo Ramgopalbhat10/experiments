@@ -180,12 +180,13 @@ export function leafyTree(cards, seed = 5) {
     }
     tips.push(p);
   }
-  const P = [], N = [], U = [], I = [], side = cards.by('shrub_side'), top = cards.by('shrub_top');
+  const P = [], N = [], U = [], I = [], top = cards.by('maple');
   const c0 = V(0, 0.58, 0), n = V(0, 0, 0);
   for (const t of tips) {
-    for (let k = 0; k < 8; k++) {
-      const flat = k % 3 > 0, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
-      const w = (0.034 + rnd() * 0.04), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
+    for (let k = 0; k < 6; k++) {
+      // tiers of flat sprays, a few hanging
+      const flat = k % 3 > 0, c = top[Math.floor(rnd() * top.length)];
+      const w = (0.055 + rnd() * 0.045), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.1 : 1.571 + (rnd() - 0.5) * 1.6;
       const vary = 0.42 + rnd() * 0.95;
       const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
       const drop = (flat ? 0 : -h * 0.45) + (rnd() - 0.5) * 0.05;
@@ -238,9 +239,14 @@ export function bakeViews(renderer, geometry, foliage, { cw = 160, ch = 384, bar
   const shader = (kind, map) => new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: { map: { value: map }, uLeaf: { value: map ? 1 : 0 } },
-    vertexShader: 'attribute vec3 color; varying vec2 vU; varying vec3 vC, vN; void main(){ vU = uv; vC = color; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform float uLeaf; varying vec2 vU; varying vec3 vC, vN;
+    vertexShader: 'attribute vec3 color; varying vec2 vU; varying vec3 vC, vN, vP; void main(){ vU = uv; vP = position; vC = color; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float uLeaf; varying vec2 vU; varying vec3 vC, vN, vP;
       void main(){ vec3 c = vC; if (uLeaf > 0.5) { vec4 t = texture2D(map, vU); if (t.a < 0.4) discard; c *= t.rgb; }
+        else {
+          // furrowed bark, darker in the cracks (and warmed against the needle tint every far tree gets)
+          float a_ = atan(vN.x, vN.z) * 9.0, f_ = sin(a_ + sin(vP.y * 60.0 + a_) * 0.9) * 0.5 + 0.5, g_ = fract(sin(dot(floor(vec2(a_ * 1.5, vP.y * 90.0)), vec2(12.99, 78.2))) * 43758.5);
+          c *= vec3(0.74, 0.58, 0.5) * (0.5 + 0.55 * f_) * (0.75 + 0.5 * g_);
+        }
         gl_FragColor = ${kind === 'color' ? 'vec4(sqrt(c), 1.0)' : 'vec4(normalize(vN) * 0.5 + 0.5, 1.0)'}; }`,
   });
   const scene = new THREE.Scene();
