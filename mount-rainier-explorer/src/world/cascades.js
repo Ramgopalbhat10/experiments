@@ -158,9 +158,10 @@ export class Cascades {
         vec3 ax = Vt - dot(Vt, toE) * toE; float al = length(ax); ax = al > 1e-4 ? ax / al : vec3(0.0, 1.0, 0.0);
         vec3 sd = normalize(cross(ax, toE));
         float r = aDrop.z * (0.7 + 0.8 * broken), px = dist * 0.0011, rr = max(r, px);
-        float tw = aDrop.w * 6.283; vec2 c = position.xy;
-        transformed = P + sd * c.x * rr + ax * c.y * (rr + min(al, 0.35) * 0.75);
-        vDrop = vec4(c, aDrop.w * 91.0, min(1.0, r / rr) * smoothstep(0.0, 0.04, s) * (1.0 - smoothstep(0.93, 1.0, s)) * mix(0.55, 1.0, broken) * step(uSeason, 1.5));
+        vec2 c = position.xy; float len = al * mix(0.7, 1.9, smoothstep(0.08, 0.2, al));   // drawn out by its speed
+
+        transformed = P + sd * c.x * rr + ax * c.y * (rr + len);
+        vDrop = vec4(c, aDrop.w * 91.0, min(1.0, r / rr) * mix(1.0, pow(rr / (rr + len), 0.35), smoothstep(0.08, 0.2, al)) * smoothstep(0.0, 0.04, s) * (1.0 - smoothstep(0.93, 1.0, s)) * mix(0.55, 1.0, broken) * step(uSeason, 1.5));
         // water deep in the stream is shaded by the water in front; the thrown outer drops are bright
         vLit = clamp(0.62 + dot(h * (0.25 + 0.5 * broken), normal) * 1.5 + 0.3 * fract(aDrop.w * 57.3) - 0.12, 0.3, 1.05);
         if (uSeason > 1.5) transformed = P;
@@ -725,7 +726,7 @@ export class Cascades {
       for (let i = 0; i < flow.length; i++) flow[i] = Math.min(1.3, flow[i] / ref);
       const pt = new THREE.DataTexture(tex, PATH_N, rows, THREE.RGBAFormat, THREE.FloatType);
       pt.needsUpdate = true;
-      const count = Math.round(clamp(W * H * 42, 5000, 15000) * this.drops), ad = new Float32Array(count * 4);
+      const count = Math.round(clamp(W * H * 42, 5000, 24000) * this.drops), ad = new Float32Array(count * 4);
       for (let i = 0; i < count; i++) { ad[i * 4] = Math.floor(rn() * rows); ad[i * 4 + 1] = rn(); ad[i * 4 + 2] = (0.03 + 0.15 * Math.pow(rn(), 3.2)) * Math.sqrt(sc); ad[i * 4 + 3] = rn(); }
       const dg = new THREE.InstancedBufferGeometry();
       dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
