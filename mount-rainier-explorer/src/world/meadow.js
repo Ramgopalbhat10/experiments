@@ -106,8 +106,14 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         float leaf = smoothstep(-0.012, 0.008, tx.g - tx.r);
         vec3 stem = ${stem} * l;
         // leaves in the sun at the top turn first and stay lighter than those underneath
+        ${key === 'grass' ? '' : 'l = pow(l, 1.45) * 1.04;'}
         vec3 tint = vTint * (0.12 + 0.88 * l) * mix(vec3(1.0), vec3(1.06, 1.0, 0.94), vInfo.y);
         float foot = mix(${foot.toFixed(2)}, 1.12, smoothstep(0.0, 0.75, vInfo.y));
+        ${key === 'grass' ? '' : `// sprigs stand proud of the hollows between them; without this a mat reads as one flat leaf
+        float sp_ = vnoise(vWorldPos.xz * 13.0 + vWorldPos.y * 5.0) * 0.6 + vnoise(vWorldPos.xz * 31.0 - vWorldPos.y * 9.0) * 0.4;
+        ${key === 'heath' ? 'tint = stem = tint * vec3(0.8, 0.84, 0.72);' : ''}
+        tint *= mix(1.0, ${key === 'heath' ? '0.35 + 1.25' : '0.6 + 0.55'} * smoothstep(0.2, 0.8, sp_), 1.0 - smoothstep(12.0, 40.0, length(vWorldPos - cameraPosition)));
+        ${key === 'heath' ? 'stem = tint;' : ''}`}
         diffuseColor.rgb = mix(stem, tint, leaf) * foot;
         // hold the cut-out's coverage as it shrinks into the mip chain
         vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
@@ -159,10 +165,10 @@ export class MeadowCarpet {
       return m;
     };
     const nc = this.q.nearCap, mc = this.q.midCap;
-    const heathCards = { sides: 3, tops: 3, topAt: 0.62, spread: 0.2 };
+    const heathCards = { sides: 4, tops: 6, topAt: 0.8, topW: 0.25, spread: 0.3 };
     this.near = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 4, topAt: 0.52, topW: 0.34, seed: 3 }), shrubMat, nc, 1.35, 0.72),
-      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 1.0, 0.42),
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 4, topAt: 0.52, topW: 0.34, seed: 3 }), shrubMat, nc, 1.22, 0.84),
+      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 0.95, 0.46),
       mk(GRASS, plantGeometry(M, 'grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), grassMat, nc, 0.95, 0.42),
     ];
     this.mid = [
@@ -238,7 +244,7 @@ export class MeadowCarpet {
           if (r1 > under * (type === SHRUB ? 0.55 : 0.8)) continue;
           if (Math.min(this.paths.trailDist(x, z, 3), this.paths.clearance(x, z)) < 0.45 + r3 * 0.3) continue;
           const v = 0.75 + r3 * 0.5, turn = !summer && r3 > 0.86;
-          const c = turn ? [0.2, 0.13, 0.025] : type === SHRUB ? [0.055, 0.088, 0.022] : [0.05, 0.07, 0.02];
+          const c = turn ? [0.2, 0.13, 0.025] : type === SHRUB ? [0.045, 0.074, 0.02] : [0.042, 0.058, 0.019];
           out.push(type, x, y - 0.04, z, (0.55 + 0.7 * rnd()) * (0.7 + tall * 0.8), r3 * 40, c[0] * v, c[1] * v, c[2] * v, -n.x / n.y, -n.z / n.y);
           continue;
         }
@@ -258,6 +264,11 @@ export class MeadowCarpet {
         let s = 0.72 + 0.56 * rnd();
         if (type === SHRUB) s *= 0.75 + 0.4 * fbm(x * 0.09, z * 0.09, 2) * 1.2;       // thickets rise and fall
         else if (type === GRASS) s *= 0.7 + 0.6 * smoothstep(0.0, 1.3, trail);        // trodden short beside the trail
+        if (type === SHRUB && !summer) {
+          // no two bushes turn together: a few still green, some gone to flame or gold
+          const h = hash2(Math.round(x * 7), Math.round(z * 7)) / 4294967296, to = h < 0.1 ? [0.075, 0.085, 0.022] : h > 0.82 ? [0.21, 0.075, 0.02] : [0.105, 0.03, 0.02], k = h < 0.1 ? 0.7 : h > 0.82 ? 0.6 : 0.45;
+          for (let i = 0; i < 3; i++) col[i] += (to[i] - col[i]) * k;
+        }
         if (wet > 0) {
           // sedges and rushes stand taller and stay greener with their feet in the water
           s *= 1 + wet * 0.12;

@@ -95,11 +95,28 @@ export class Cascades {
         float body = smoothstep(0.4 - soft, 0.74 + soft * 0.5, n + (edge - 0.75) * 0.3) * smoothstep(0.02, 0.45, edge);
         float froth = smoothstep(0.3, 0.8, c.r * 0.5 + b.a * 0.5);
         float white = body * (0.45 + 0.55 * froth) * (0.75 + 0.35 * fall);
-        diffuseColor.rgb = mix(vec3(0.07, 0.08, 0.082), vec3(0.8, 0.83, 0.84), clamp(white * 1.25, 0.0, 1.0));
+        diffuseColor.rgb = mix(vec3(0.07, 0.08, 0.082), vec3(0.88, 0.9, 0.91), clamp(white * 1.35, 0.0, 1.0));
         diffuseColor.a = clamp(max(body * (0.6 + 0.4 * froth), edge * 0.22), 0.0, 1.0) * smoothstep(0.0, 1.0, vFlow.y);
         if (uSeason > 1.5) { diffuseColor.rgb = mix(vec3(0.6, 0.74, 0.82), vec3(0.93), n); diffuseColor.a = edge * 0.95; }`,
       // spray scatters light every way: no dark side
-      lightsEnd: 'reflectedLight.directDiffuse *= 0.45; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.09 + uAmbient * 0.12);',
+      lightsEnd: 'reflectedLight.directDiffuse *= 0.5; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.07 + uAmbient * 0.1);',
+    });
+    // the haze of broken water that hangs in front of the strands and joins them into one fall
+    this.veilMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
+      key: 'veil',
+      uniforms: { uMosaic: { value: mosaicTexture() } },
+      vertexPars: 'attribute vec4 aVeil; varying vec4 vVeil;',
+      vertexBegin: 'vVeil = aVeil;',
+      fragmentPars: 'varying vec4 vVeil; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; uniform float uSeason;',
+      // vVeil: x metres across, y seconds of fall, z how much water runs here, w 0 lip .. 1 foot
+      colorFragment: /* glsl */ `
+        float t = vVeil.y - uTime, x = vVeil.x;
+        float wav = (texture2D(uMosaic, vec2(x * 0.03, t * 0.11)).r - 0.5) * 1.4;
+        float a1 = texture2D(uMosaic, vec2((x + wav) * 0.085, t * 0.16)).g, a2 = texture2D(uMosaic, vec2((x + wav) * 0.31 + 0.3, t * 0.33 + 0.2)).b, a3 = texture2D(uMosaic, vec2(x * 0.9 + 0.7, t * 0.62)).a;
+        float n = a1 * 0.5 + a2 * 0.32 + a3 * 0.18;
+        diffuseColor.rgb = vec3(0.8, 0.83, 0.85) * mix(0.62, 1.05, smoothstep(0.3, 0.75, a2 * 0.5 + a3 * 0.5));
+        diffuseColor.a = smoothstep(0.42, 1.0, n + vVeil.z * 0.22 - 0.08) * smoothstep(0.02, 0.5, vVeil.z) * mix(1.0, 0.65, vVeil.z) * mix(0.55, 0.8, vVeil.w) * step(uSeason, 1.5);`,
+      lightsEnd: 'reflectedLight.directDiffuse *= 0.6; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.07 + uAmbient * 0.1);',
     });
     this.poolMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
       key: 'pool2',
@@ -107,7 +124,7 @@ export class Cascades {
       uniforms: { uMosaic: { value: mosaicTexture() } },
       vertexPars: 'attribute vec2 aPool; varying vec2 vPool;',
       vertexBegin: 'vPool = aPool;',
-      fragmentPars: 'varying vec2 vPool; uniform sampler2D uMosaic; float gFoam = 0.0;',
+      fragmentPars: 'varying vec2 vPool; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; float gFoam = 0.0;',
       // vPool: x = 0 centre .. 1 rim, y = metres from the foot of the fall
       colorFragment: /* glsl */ `
         vec2 q = vWorldPos.xz;
@@ -115,11 +132,22 @@ export class Cascades {
         // boiling white where the water lands, thinning to drifting flecks
         float hit = exp(-max(vPool.y - 0.8, 0.0) * 0.55);
         gFoam = smoothstep(0.52, 0.8, r + 0.6 * hit - 0.1) * mix(0.45, 1.0, hit);
-        diffuseColor.rgb = mix(vec3(0.012, 0.02, 0.018), vec3(0.75, 0.8, 0.8), gFoam);
-        diffuseColor.a = (1.0 - smoothstep(0.82, 1.0, vPool.x + (r - 0.5) * 0.2)) * mix(0.86, 1.0, gFoam);`,
+        // clear over the stones at the rim, bottle green over the deep middle
+        float deep = 1.0 - smoothstep(0.25, 0.95, vPool.x + (r - 0.5) * 0.15);
+        diffuseColor.rgb = mix(mix(vec3(0.05, 0.055, 0.04), vec3(0.012, 0.03, 0.026), deep), vec3(0.8, 0.84, 0.84), gFoam);
+        diffuseColor.a = (1.0 - smoothstep(0.84, 0.98, vPool.x + (r - 0.5) * 0.24)) * mix(mix(0.35, 0.9, deep), 1.0, gFoam);`,
       lightsEnd: /* glsl */ `{
+        // the gorge walls stand round it: only a steep look up finds open sky, broken by ripples
         vec3 V = normalize(cameraPosition - vWorldPos);
-        reflectedLight.indirectDiffuse += skyColor(normalize(vec3(-V.x, V.y + 0.25, -V.z))) * (0.03 + 0.5 * pow(1.0 - max(V.y, 0.0), 4.0)) * (1.0 - gFoam);
+        vec2 q2 = vWorldPos.xz;
+        vec2 rp = (texture2D(uMosaic, q2 / 1.7 + vec2(uTime * 0.11, uTime * 0.07)).rg + texture2D(uMosaic, q2 / 0.6 - vec2(uTime * 0.13, -uTime * 0.17)).ba - 1.0) * (0.22 + 0.3 * exp(-vPool.y * 0.25));
+        vec3 N2 = normalize(vec3(rp.x, 1.0, rp.y)), Rf = reflect(-V, N2);
+        float fr = 0.03 + 0.9 * pow(1.0 - max(dot(V, N2), 0.0), 5.0), open = smoothstep(0.5, 0.95, Rf.y + rp.x * 0.8);
+        float sh_ = terrainShadowAt(vWorldPos + vec3(0.0, 8.0, 0.0));
+        vec3 wall = vec3(0.17, 0.165, 0.15) * (uAmbient * 0.35 + uLightColor * 0.06 * sh_) * (0.6 + 0.8 * vnoise(q2 * 0.9 + rp * 5.0));
+        // and the white of the fall itself, drawn out toward the viewer
+        wall += vec3(0.5) * exp(-vPool.y * 0.28) * (uAmbient * 0.3 + uLightColor * 0.08 * sh_);
+        reflectedLight.indirectDiffuse += mix(wall, skyColor(Rf), open) * fr * (1.0 - gFoam);
       }`,
     });
     const wood = (hex) => lambert(atmo, { color: new THREE.Color(hex), flatShading: true }, { key: 'bridgewood' });
@@ -370,6 +398,7 @@ export class Cascades {
         const e = 1.6 * k, gx = hAt(x + e, z) - hAt(x - e, z), gz = hAt(x, z + e) - hAt(x, z - e), g = Math.hypot(gx, gz);
         if (g / (2 * e) < 0.62) return;
         const nx_ = -gx / g, nz_ = -gz / g, back = Math.atan2(2 * e, g);   // how far the wall leans back
+        if (it.view && Math.hypot(x - it.view[0], z - it.view[1]) < 7 + 3 * k) return;   // elbow room at the overlook
         // near a trail, only rock that stays under its edge or well over the hiker's head
         if (this.paths.trailDist(x, z) < 3.6 * k + 1 && (y > hAt(x - nx_ * 4 * k, z - nz_ * 4 * k) - 1.5 * k || y < hAt(x + nx_ * 3.4 * k, z + nz_ * 3.4 * k) + 2.4 + 1.5 * k)) return;
         const p = kinds[Math.floor(rnd() * kinds.length)]; let s = k * (0.85 + rnd() * 0.45);
@@ -497,6 +526,7 @@ export class Cascades {
     };
 
     // --- water: each strand feels its way down the rock, leaping where it is undercut
+    const vc = 0.55, vnu = Math.ceil(uw * 2 / vc), vnv = Math.ceil((H + 2) / vc) + 1, dens = new Float32Array(vnu * vnv);
     const vp = [], vf = [], vi = [], strands = clamp(Math.round(W * 0.75), 7, 16), poolY = it.bottomH - 0.3;
     for (let k = 0; k < strands; k++) {
       const main = k < Math.ceil(strands * 0.4);
@@ -542,6 +572,10 @@ export class Cascades {
           vp.push(it.x + dx * ea + ux * eu, p[2], it.z + dz * ea + uz * eu);
           vf.push(e * 2 - 1, time, fall + 2 * k, wd[i]);
         }
+        if (p[2] < it.h0) {
+          const vj = Math.min(vnv - 1, Math.floor((it.h0 - p[2]) / vc));
+          for (let w = -wd[i] / 2; w <= wd[i] / 2; w += vc) { const q3 = vj * vnu + clamp(Math.floor((p[1] + w + uw) / vc), 0, vnu - 1); dens[q3] += dy / vc; }
+        }
         if (i) { const q2 = b0 + i * 2; vi.push(q2 - 2, q2 - 1, q2, q2 - 1, q2 + 1, q2); }
       }
       yield;
@@ -557,6 +591,36 @@ export class Cascades {
     water.renderOrder = 7;
     water.receiveShadow = true;
     root.add(water);
+
+    // the veil: a loose curtain hung just proud of the rock, thick where the strands crowd
+    {
+      let D = dens.map((v) => Math.min(v, 2));
+      const blur = (F, ku, kv) => { const o2 = new Float32Array(F.length); for (let j = 0; j < vnv; j++) for (let i = 0; i < vnu; i++) { let a = 0, w = 0; for (let q = -kv; q <= kv; q++) for (let p = -ku; p <= ku; p++) { const g = 1 / (1 + p * p + q * q * 0.3); a += (F[clamp(j + q, 0, vnv - 1) * vnu + clamp(i + p, 0, vnu - 1)]) * g; w += g; } o2[j * vnu + i] = a / w; } return o2; };
+      D = blur(D, 2, 3);
+      const F = new Float32Array(vnu * vnv);
+      for (let j = 0; j < vnv; j++) for (let i = 0; i < vnu; i++) F[j * vnu + i] = frontAt(-uw + (i + 0.5) * vc, it.h0 - j * vc);
+      const F2 = blur(F, 2, 3), qp = [], qv = [], qi = [];
+      let time = 0, speed = 1.5;
+      for (let j = 0; j < vnv; j++) {
+        const drop = j * vc, w = clamp(drop / H, 0, 1);
+        for (let i = 0; i < vnu; i++) {
+          const u = -uw + (i + 0.5) * vc, q = j * vnu + i, a = Math.max(F2[q], F[q]) * 0.5 + F2[q] * 0.5 + 0.3 + 0.35 * w;
+          qp.push(it.x + dx * a + ux * u, it.h0 - drop + 0.1, it.z + dz * a + uz * u);
+          qv.push(u, time, clamp(D[q] * (1.15 + 0.5 * w), 0, 1) * smoothstep(0, 1.5, drop) * (i === 0 || i === vnu - 1 ? 0 : 1), w);
+          if (i && j) qi.push(q - vnu - 1, q - 1, q, q - vnu - 1, q, q - vnu);
+        }
+        speed = Math.min(8, speed + 3.2 * vc / speed); time += vc / speed;
+      }
+      const qg = new THREE.BufferGeometry();
+      qg.setAttribute('position', new THREE.Float32BufferAttribute(qp, 3));
+      qg.setAttribute('aVeil', new THREE.Float32BufferAttribute(qv, 4));
+      qg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(qp.length).map((_, i) => (i % 3 === 0 ? dx * 0.75 : i % 3 === 1 ? 0.66 : dz * 0.75)), 3));
+      qg.setIndex(qi);
+      const veil = new THREE.Mesh(qg, this.veilMat);
+      veil.renderOrder = 8;
+      veil.receiveShadow = true;
+      root.add(veil);
+    }
 
     // plunge pool: a level sheet filling the hollow at the foot
     {
@@ -792,11 +856,18 @@ export class Cascades {
         }
         const sx = summit.x - x, sz = summit.z - z, sl = Math.hypot(sx, sz), line = -(vx * sx + vz * sz) / sl;
         const path = paths.trailDist ? Math.min(20, paths.trailDist(x, z)) : 10;
-        const score = see * 4 - Math.abs(a) * 0.9 - slope * 4 - Math.abs(r - ideal) / ideal + (line > 0.8 ? (line - 0.8) * 7 : 0) - path * 0.03 - Math.max(0, my - ey) / it.H * 1.2;
+        // is the mountain itself in the picture, above the fall?
+        let peak = 0;
+        if (line > 0.8) {
+          peak = 1;
+          const top = hf.heightAt(summit.x, summit.z) - 60;
+          for (let i = 1; i < 60 && peak; i++) { const t = (i / 60) ** 2 * 0.85; if (hf.heightAt(x + sx * t, z + sz * t) > ey + (top - ey) * t + 2) peak = 0; }
+        }
+        const score = see * 4 + peak * (3 + (line - 0.8) * 20) - Math.abs(a) * 0.9 - slope * 4 - Math.abs(r - ideal) / ideal + (line > 0.8 ? (line - 0.8) * 7 : 0) - path * 0.03 - Math.max(0, my - ey) / it.H * 1.2;
         if (score > bs) { bs = score; best = [x, z, mx, mz]; }
       }
     }
-    return best;
+    return (it.view = best);
   }
 
   /** The terrain was rebuilt (quality change): take its new material. */

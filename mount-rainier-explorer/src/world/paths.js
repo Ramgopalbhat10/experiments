@@ -274,7 +274,7 @@ export class PathNetwork {
       colorFragment: /* glsl */ `
         float edge = min(vRib.x, 1.0 - vRib.x);
         // the bank wanders in and out over stones
-        edge -= 0.1 * vnoise(vWorldPos.xz * 0.7) + 0.05 * vnoise(vWorldPos.xz * 2.3);
+        edge -= 0.12 * vnoise(vWorldPos.xz * 0.7) + 0.09 * vnoise(vWorldPos.xz * 2.3) + 0.04 * vnoise(vWorldPos.xz * 7.0);
         float swift = clamp((1.0 - vRibN.y) * 14.0, 0.0, 1.0);          // steeper = whiter
         vec2 q = vec2(vRib.x * vRibW, vRib.y);
         float t = uTime * 1.5;
@@ -282,9 +282,13 @@ export class PathNetwork {
         float r1 = vnoise(vec2(q.x * 2.6, q.y * 1.1 - t)), r2 = vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 - t * 1.7));
         float stand = vnoise(q * vec2(0.9, 0.55) + 31.0);
         gRip = (vec2(vnoise(vec2(q.x * 2.6 + 0.4, q.y * 1.1 - t)), vnoise(vec2(q.x * 2.6, q.y * 1.1 + 0.4 - t))) - r1) * 0.24
+          + (vec2(vnoise(vec2(q.x * 15.0 + 0.5, q.y * 6.5 - t * 3.0)), vnoise(vec2(q.x * 15.0, q.y * 6.5 + 0.5 - t * 3.0))) - vnoise(vec2(q.x * 15.0, q.y * 6.5 - t * 3.0))) * 0.2 * (1.0 - smoothstep(5.0, 25.0, length(vWorldPos - cameraPosition)))
           + (vec2(vnoise(vec2(q.x * 6.0 + 7.4, q.y * 2.4 - t * 1.7)), vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 + 0.4 - t * 1.7))) - r2) * 0.16;
         float near = 1.0 - smoothstep(40.0, 220.0, length(vWorldPos - cameraPosition));
-        float foam = smoothstep(0.78 - swift * 0.3, 0.98 - swift * 0.25, stand * 0.62 + r2 * 0.3 + r1 * 0.2) * smoothstep(0.0, 0.12, edge);
+        // white water trails off each standing wave in broken threads, and frets along the stones at the edge
+        float lace = vnoise(vec2(q.x * 9.0, q.y * 1.3 - t * 1.3)) * 0.55 + vnoise(vec2(q.x * 21.0 + 3.0, q.y * 4.0 - t * 2.6)) * 0.45;
+        float foam = smoothstep(0.7 - swift * 0.34, 0.95 - swift * 0.25, stand * 0.6 + lace * 0.34 + r1 * 0.16) * smoothstep(0.0, 0.06, edge);
+        foam = max(foam, (1.0 - smoothstep(0.02, 0.09, edge)) * smoothstep(0.55, 0.8, lace) * 0.6);
         // clear snowmelt over dark cobbles, greener where it runs deep
         float deep = smoothstep(0.02, 0.4, edge);
         float stones = vnoise(q * 2.2 + 11.0) * 0.6 + vnoise(q * 5.1) * 0.4;
@@ -293,12 +297,13 @@ export class PathNetwork {
         float fr = 0.02 + 0.98 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
         vec3 Rf = reflect(-V, N);
         // in the forest a stream mirrors its dark banks; only what looks steeply up finds the sky
-        float wood = (1.0 - smoothstep(1450.0, 1650.0, vWorldPos.y)) * (1.0 - smoothstep(0.12, 0.6, Rf.y + 0.12 * (r1 - 0.5)));
-        gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * vec3(0.035, 0.05, 0.032), wood * 0.92) * fr * 0.55 * (1.0 - foam);
+        float hi_ = smoothstep(1450.0, 1650.0, vWorldPos.y), wood = 1.0 - smoothstep(mix(0.12, 0.08, hi_), mix(0.6, 0.42, hi_), Rf.y + 0.12 * (r1 - 0.5));
+        gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.92) * fr * 0.55 * (1.0 - foam);
         gSky += pow(max(dot(reflect(-V, N), uSunDir), 0.0), 180.0) * uSunColor * 2.0 * terrainShadowAt(vWorldPos) * near;
-        c = mix(c, vec3(0.42, 0.45, 0.45), foam * 0.75);
+        gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), 0.4);
+        c = mix(c, vec3(0.6, 0.63, 0.63), foam * 0.8);
         diffuseColor.rgb = c;
-        diffuseColor.a = smoothstep(-0.02, 0.09, edge) * mix(0.72, 0.95, max(deep, foam));
+        diffuseColor.a = smoothstep(-0.01, 0.045, edge) * mix(0.66, 0.95, max(deep, foam));
         ${THIN}
       `,
       lightsEnd: 'reflectedLight.indirectDiffuse += gSky;',
