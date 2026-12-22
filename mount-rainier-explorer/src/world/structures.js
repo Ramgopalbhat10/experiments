@@ -123,6 +123,7 @@ export class Structures {
   constructor(features, hf, atmo, geo, { assets = null } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'structures';
+    this.hf = hf;
     this.polys = [];
     this.boxes = [];
     this.lookouts = [];
@@ -414,8 +415,34 @@ export class Structures {
     return g;
   }
 
-  update(atmo) {
+  update(atmo, focus) {
     this.glassGlow.value = atmo.uniforms.uNight.value;
+    if (!focus || atmo.uniforms.uNight.value < 0.02) return;
+    if (this.lampAt && Math.hypot(focus.x - this.lampAt.x, focus.z - this.lampAt.z) < 0.5) return;
+    (this.lampAt ||= new THREE.Vector3()).copy(focus);
+    // the ten stretches of lit wall nearest the hiker; each fades with its rank so none pops
+    const near = [];
+    for (const poly of this.polys) {
+      if (Math.abs(focus.x - poly[0].x) > 190 || Math.abs(focus.z - poly[0].y) > 190) continue;
+      let area = 0;
+      for (let i = 0; i < poly.length; i++) { const a = poly[i], c = poly[(i + 1) % poly.length]; area += a.x * c.y - c.x * a.y; }
+      const side = area > 0 ? 1 : -1;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], c = poly[(i + 1) % poly.length], ex = c.x - a.x, ez = c.y - a.y, L = Math.hypot(ex, ez), n = Math.max(1, Math.round(L / 9));
+        if (L < 4) continue;
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n, x = a.x + ex * t + ez / L * 2.6 * side, z = a.y + ez * t - ex / L * 2.6 * side;
+          near.push([Math.hypot(x - focus.x, z - focus.z), x, z]);
+        }
+      }
+    }
+    near.sort((p, q) => p[0] - q[0]);
+    const cut = Math.min(120, near[10]?.[0] ?? 120);
+    atmo.uniforms.uLamp.value.forEach((v, i) => {
+      const p = near[i];
+      if (!p) { v.set(0, -1e5, 0, 0); return; }
+      v.set(p[1], this.hf.heightAt(p[1], p[2]) + 2.4, p[2], 1.5 * Math.min(1, Math.max(0, (cut - p[0]) / (cut * 0.25))));
+    });
   }
 
   /** Keep the player out of buildings and lookouts. */

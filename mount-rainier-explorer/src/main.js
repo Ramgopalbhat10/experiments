@@ -14,6 +14,7 @@ import { Lakes } from './world/water.js';
 import { Waterfalls } from './world/waterfalls.js';
 import { Cascades } from './world/cascades.js';
 import { MeadowCarpet } from './world/meadow.js';
+import { Wildflowers } from './world/flowers.js';
 import { Clouds } from './world/clouds.js';
 import { VolumetricClouds } from './world/volclouds.js';
 import { Structures } from './world/structures.js';
@@ -174,6 +175,8 @@ async function boot() {
   scene.add(vegetation.group);
   const meadow = new MeadowCarpet(hf, paths, atmo, quality, props?.cards);
   scene.add(meadow.group);
+  const flowers = new Wildflowers(hf, paths, atmo, meadow, quality);
+  scene.add(flowers.group);
 
   setProgress(0.78, 'Filling alpine lakes…');
   await frame();
@@ -382,6 +385,7 @@ async function boot() {
     terrain.update(camera.position);
     vegetation.update(controller.pos);
     meadow.update(controller.pos);
+    flowers.update(controller.pos);
     falls.update(camera, 0);
     for (let i = 0; i < 6; i++) paths.update(controller.pos, QUALITY[quality].paths);
     if (!instant) { await frame(); fade.classList.remove('on'); }
@@ -411,6 +415,7 @@ async function boot() {
     setFarShadow(Q.farShadow);
     vegetation.setQuality(q);
     meadow.setQuality(q);
+    flowers.setQuality(q);
     terrain.treeFar.value = vegetation.farRadius;
     if (terrain.N !== Q.terrainN) {
       scene.remove(terrain.group);
@@ -428,7 +433,7 @@ async function boot() {
     atmo,
     quality,
     onTravel: (p) => travel(p),
-    onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); interact.setSeason(); bake.update(true); },
+    onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); flowers.setSeason(); interact.setSeason(); bake.update(true); },
     onQuality: applyQuality,
     onVolume: (v) => audio.setVolume(v),
     onFast: () => toggleFast(),
@@ -452,7 +457,7 @@ async function boot() {
   const ranger = new Ranger({
     jev: new Jev(), game, atmo, hf, paths, lakes, falls, places: PLACES, controller,
     travel: (p) => travel(p),
-    setSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); interact.setSeason(); bake.update(true); },
+    setSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); flowers.setSeason(); interact.setSeason(); bake.update(true); },
     isAuto: () => !params.has('cine') && !document.body.classList.contains('trailer-mode'),
   });
   game.ranger = ranger;
@@ -583,7 +588,7 @@ async function boot() {
     const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     const Eg = sunH * lum(T) + SUN_E * lum(E);
     const dayExp = THREE.MathUtils.clamp(6.0 * Math.pow(1.3 / Math.max(Eg, 1e-3), 0.7), 2, 30);
-    exposure = dayExp + (2.7 - dayExp) * n;
+    exposure = dayExp + (3.5 - dayExp) * n;
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below
       const Tc = phys.transAt(6363.5, atmo.sunDir.y, cloudT);
@@ -670,15 +675,16 @@ async function boot() {
     bake.update();
     vegetation.update(focus);
     meadow.update(focus);
+    flowers.update(focus);
     paths.update(focus, QUALITY[quality].paths);
     falls.update(camera, dt);
-    structures.update(atmo);
+    structures.update(atmo, controller.pos);
     stars.update(camera);
     sky.update(camera, stars);
     const view = game.update(dt, { camera, time: t });
     ranger.update(dt);
 
-    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection);
+    lakes.updateReflection(scene, camera, [vegetation.pools.grass, vegetation.pools.flower, meadow.group, flowers.group, clouds.mesh, hiker.root, falls.group, paths.group, camp.group], QUALITY[quality].reflection);
     // god rays when looking toward a low sun
     camera.getWorldDirection(camDir);
     const sd = atmo.sunDir;

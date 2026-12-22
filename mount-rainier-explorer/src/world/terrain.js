@@ -254,7 +254,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   meadow = mix(meadow, hj > 1600.0 ? tundra : lowland, (1.0 - band) * 0.8);
   if (uSeason < 0.5) {
     float fl = smoothstep(0.66, 0.82, vnoise(wp.xz * 0.09)) * (1.0 - smoothstep(0.5, 4.0, fw)) * band;
-    meadow = mix(meadow, mix(srgb(vec3(0.85, 0.28, 0.5)), srgb(vec3(0.5, 0.42, 0.85)), step(0.5, vnoise(wp.xz * 0.02 + 4.0))), fl * 0.4);
+    meadow = mix(meadow, mix(srgb(vec3(0.85, 0.28, 0.5)), srgb(vec3(0.5, 0.42, 0.85)), step(0.5, vnoise(wp.xz * 0.02 + 4.0))), fl * 0.2);
   }
   // under the plants near the hiker: thatch and leaf litter in their shade;
   // from afar the slope is plant tops and the shadows between them

@@ -21,17 +21,17 @@ const PAL = {
   hemlock: [C('#4d8050'), C('#56884e'), C('#4a7a4e')],
   subalpine: [C('#2f5a3e'), C('#386443'), C('#2a5239'), C('#41693f')],
   decid: {
-    summer: [C('#6a9a3a'), C('#78a844')],
+    summer: [C('#5f8040'), C('#6c8a48')],
     autumn: [C('#8f8a3c'), C('#b09a48'), C('#7f8a3e'), C('#a8813c'), C('#6f7f3a')],
     winter: [C('#7a7066')],
   },
   shrubMeadow: {
-    summer: [C('#4f8a2e'), C('#5c9434'), C('#679c3a')],
+    summer: [C('#4a6a34'), C('#55723a'), C('#5f7a40')],
     autumn: [C('#7d2f20'), C('#8f3b1f'), C('#a35424'), C('#6b2b22'), C('#a8692c')],
     winter: [C('#6a5a50')],
   },
   shrubForest: {
-    summer: [C('#4a8430'), C('#579038')],
+    summer: [C('#46663a'), C('#506e3c')],
     autumn: [C('#97431f'), C('#a86a28'), C('#9c8434'), C('#6f7a34'), C('#5a7033')],
     winter: [C('#54463e')],
   },
@@ -42,8 +42,8 @@ const PAL = {
     winter: [C('#c2bcae')],
   },
   flowers: {
-    summer: [C('#ff3fa6'), C('#e0409a'), C('#8a6cff'), C('#ffffff'), C('#ff5a36'), C('#ffd23a')],
-    autumn: [],   // lupine and bistort have gone to seed by late September
+    summer: [],   // modelled flowers grow in flowers.js
+    autumn: [],
     winter: [],
   },
   rock: [C('#8a7d72'), C('#978676'), C('#7a736d'), C('#a08a74')],

@@ -49,6 +49,7 @@ export class Atmosphere {
       uStars: { value: 0 },
       uTime: { value: 0 },
       // the hiker's touch (world/interact.js): bent plants (xyz, strength) and lake rings (x, z, age, height)
+      uLamp: { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },   // lit windows at night: position, strength
       uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
       uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
       uTerrainShadow: { value: null },

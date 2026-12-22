@@ -98,6 +98,21 @@ vec3 plantPush(vec3 p, float reach) {
 #endif
 `;
 
+// Lit windows spill a warm pool of light onto the ground, plants and walls near them.
+const LAMP_GLSL = /* glsl */ `
+if (uNight > 0.02) {
+  vec3 sum_ = vec3(0.0);
+  for (int i = 0; i < 10; i++) {
+    vec3 L_ = uLamp[i].xyz - vWorldPos;
+    float d2_ = dot(L_, L_);
+    if (uLamp[i].w > 0.0 && d2_ < 900.0) {
+      float nl_ = dot(normal, normalize((viewMatrix * vec4(L_, 0.0)).xyz));
+      sum_ += uLamp[i].w * (0.25 + 0.75 * max(nl_, 0.0)) / (1.5 + d2_ * 0.22) * (1.0 - d2_ / 900.0);
+    }
+  }
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * sum_ * vec3(1.0, 0.58, 0.24) * uNight;
+}`;
+
 export function stylize(material, atmo, opts = {}) {
   let extra = opts.uniforms || {};
   const surf = opts.surface && surfaceDetail ? opts.surface : null;
@@ -160,13 +175,13 @@ export function stylize(material, atmo, opts = {}) {
     const lightPars = /uLightColor/.test(opts.lightsEnd || '') && !/uLightColor/.test(opts.fragmentPars || '') ? 'uniform vec3 uLightColor;' : '';
     fs = fs.replace(
       '#include <common>',
-      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
+      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\nuniform vec4 uLamp[10];\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
     );
     fs = fs.replace('#include <color_fragment>', `#include <color_fragment>\n${opts.colorFragment || ''}\n${surfColor}`);
     fs = fs.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${opts.normalFragment || ''}\n${surfNormal}`);
     fs = fs.replace(
       '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>\nreflectedLight.directDiffuse *= terrainShadowAt(vWorldPos);\n${opts.lightsEnd || ''}`,
+      `#include <lights_fragment_end>\nreflectedLight.directDiffuse *= terrainShadowAt(vWorldPos);\n${opts.noLamp ? '' : LAMP_GLSL}\n${opts.lightsEnd || ''}`,
     );
     fs = fs.replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWorldPos);');
     shader.fragmentShader = fs;
