@@ -49,6 +49,8 @@ export class Atmosphere {
       uStars: { value: 0 },
       uTime: { value: 0 },
       // the hiker's touch (world/interact.js): bent plants (xyz, strength) and lake rings (x, z, age, height)
+      uSkyCover: { value: null }, uSkyInfo: { value: new THREE.Vector4(1, 0, 1, 0) },   // forest cover map; world half size, ground height at the camera, strength
+      uDamp: { value: 0 },   // how wet the ground is
       uShore: { value: new THREE.Vector4(0, 0, 0, -1e5) },   // nearest lake: centre x, z, reach, level (its wet margin)
       uLamp: { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },   // lit windows at night: position, strength
       uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
@@ -117,6 +119,9 @@ export class Atmosphere {
     u.uFogDensity.value = a.fog + (b.fog - a.fog) * t;
     u.uStars.value = a.stars + (b.stars - a.stars) * t;
     u.uNight.value = 1 - smoothstep(-10, 2, el);
+    // dew soaks the ground overnight and dries by midday; autumn never quite dries out
+    const dew = 1 - smoothstep(6, 30, el) * 0.55;
+    u.uDamp.value = this.season === 'winter' ? 0 : dew * (this.season === 'summer' ? 0.45 : 1);
     // mist pools in the valleys around dawn and dusk and burns off by midday
     const morning = this.hours < 12 ? 1 : 0.65;
     u.uMist.value = (0.02 + 0.98 * (1 - smoothstep(4, 26, el))) * morning;

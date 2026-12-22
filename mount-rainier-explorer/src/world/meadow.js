@@ -134,7 +134,8 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0) {
     normalFragment: 'normal = normalize(vNormal);',
     lightsEnd: /* glsl */ `{
       float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 2.0);
-      reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.16 * back + 0.03) * vInfo.y;
+      float got_ = dot(reflectedLight.directDiffuse, vec3(1.0)), full_ = dot(diffuseColor.rgb * uLightColor, vec3(1.0)), sun_ = clamp(got_ / max(full_ * 0.1, 1e-5), 0.0, 1.0);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(1.0), vec3(1.12, 1.0, 0.7), back) * uLightColor * sun_ * (0.34 * back + 0.03) * vInfo.y;
     }`,
   });
   m.alphaToCoverage = true;

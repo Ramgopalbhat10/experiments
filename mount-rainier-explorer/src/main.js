@@ -103,6 +103,8 @@ async function boot() {
   const propsLoad = params.get('props') === '0' ? Promise.resolve(null)
     : loadProps(ASSETS, atmo).catch((e) => { console.warn('scanned props', e); return null; });
   atmo.uniforms.uWorld.value.set(hf.half, hf.size);
+  atmo.uniforms.uSkyCover.value = hf.coverTex;
+  atmo.uniforms.uSkyInfo.value.x = hf.half;
   atmo.uniforms.uHeightF.value = hf.heightTex;
   atmo.uniforms.uLightColor = { value: new THREE.Color() };
   atmo.uniforms.uAmbient = { value: new THREE.Color() };
@@ -544,6 +546,8 @@ async function boot() {
   const tmpColor = new THREE.Color();
   // the sky's light also stands in for light bounced around by the terrain and trees
   const SKY_BOOST = 1.9;
+  // the look of the light: how far shade is filled, how much darker it gets under trees, light in the air, glare
+  const LOOK = { fill: 0.72, forest: 0, open: 1.05, shafts: 0.85, stop: 0.42 };
   // daylight white balance: the sun high in the sky reads white
   const wb = (() => {
     const T = phys.transAt(6361.6, 0.75, [0, 0, 0]);
@@ -577,7 +581,7 @@ async function boot() {
     // shade is lit by more than the blue overhead: bright haze low in the sky, clouds and the
     // snowfields all send back whiter light, so real shadows are cool, not blue
     const skyL = 0.2126 * hemi.color.r + 0.7152 * hemi.color.g + 0.0722 * hemi.color.b;
-    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.72).multiplyScalar(1.6)
+    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.72).multiplyScalar(1.6 * THREE.MathUtils.lerp(LOOK.fill, 1, n) * (1 - LOOK.forest * adapt.v))
       .add(tmpColor.copy(atmo.hemiSky).multiplyScalar(atmo.hemiIntensity * n));
     // light bounced off the ground: vegetation and soil, or snow
     const albedo = atmo.season === 'winter' ? 0.55 : 0.18;
@@ -607,7 +611,17 @@ async function boot() {
     const now = performance.now() / 1000, dtE = Math.min(4, now - (adapt.t || 0));
     adapt.v = Math.hypot(cp.x - adapt.x, cp.z - adapt.z) > 60 ? shade : adapt.v + (shade - adapt.v) * (1 - Math.exp(-dtE * 0.9));
     adapt.x = cp.x; adapt.z = cp.z; adapt.t = now;
-    exposure = THREE.MathUtils.lerp(dayExp * (1 + 0.75 * adapt.v), 4.4, n) * snowy;
+    u.uSkyInfo.value.y = hf.heightAt(cp.x, cp.z);
+    u.uSkyInfo.value.z = 1 - n;
+    // and looking into a low sun it stops down: silhouettes, glowing edges, a sky with colour in it
+    camera.getWorldDirection(camDir);
+    const into = Math.max(0, camDir.dot(atmo.sunDir)) ** 2 * (atmo.moon ? 0 : 1) * THREE.MathUtils.smoothstep(atmo.sunDir.y, -0.05, 0.04) * (1 - THREE.MathUtils.smoothstep(atmo.sunDir.y, 0.4, 0.75));
+    // is this spot in the sun at all, or behind a ridge? the eye settles for whichever it is
+    let ridge = 0;
+    if (!atmo.moon) { const L = Math.hypot(atmo.sunDir.x, atmo.sunDir.z) || 1; for (const d of [80, 200, 450, 900, 1700, 3000, 5000, 8000]) ridge = Math.max(ridge, THREE.MathUtils.smoothstep(hf.heightAt(cp.x + atmo.sunDir.x / L * d, cp.z + atmo.sunDir.z / L * d) - cp.y - d * atmo.sunDir.y / L, -d * 0.02, d * 0.03)); }
+    adapt.r = adapt.r === undefined || dtE > 1 ? ridge : adapt.r + (ridge - adapt.r) * (1 - Math.exp(-dtE * 0.9));
+    adapt.s = adapt.s === undefined || dtE > 1 ? into : adapt.s + (into - adapt.s) * (1 - Math.exp(-dtE * 2.5));
+    exposure = (1 - LOOK.stop * adapt.s * (1 - adapt.r) * (1 - 0.7 * adapt.v)) * (1 + 0.7 * adapt.r * (1 - n)) * THREE.MathUtils.lerp(dayExp * (1 + LOOK.open * adapt.v), 4.4, n) * snowy;
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below
       const Tc = phys.transAt(6363.5, atmo.sunDir.y, cloudT);
@@ -720,7 +734,7 @@ async function boot() {
       // sunlight scattering through the trees: strongest in the misty morning and low sun
       shafts: params.get('shafts') === '0' || atmo.moon ? null : {
         light: sun,
-        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * u.uMist.value) * SHAFTS * expRef,
+        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * u.uMist.value) * SHAFTS * LOOK.shafts * expRef,
       },
     });
 
@@ -822,7 +836,7 @@ async function boot() {
     };
     tick();
   }
-  window.__rainier = { interact, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
+  window.__rainier = { interact, LOOK, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
 }
 
 boot().catch((e) => {

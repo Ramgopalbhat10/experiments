@@ -162,7 +162,8 @@ export class Wildflowers {
       // petals are thin: the sun behind them lights them through
       lightsEnd: /* glsl */ `{
         float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 2.0);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.05 + 0.2 * back);
+        float got_ = dot(reflectedLight.directDiffuse, vec3(1.0)), full_ = dot(diffuseColor.rgb * uLightColor, vec3(1.0)), sun_ = clamp(got_ / max(full_ * 0.1, 1e-5), 0.0, 1.0);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * sun_ * (0.05 + 0.34 * back);
       }`,
     });
     const mk = (g, cap) => {

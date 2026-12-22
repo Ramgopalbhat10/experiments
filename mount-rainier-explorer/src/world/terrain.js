@@ -1,3 +1,4 @@
+import { WET_PARS, WET_LIGHT } from '../shaders/wet.glsl.js';
 import * as THREE from 'three';
 import { stylize } from './materials.js';
 import { HEIGHT_GLSL, NOISE_GLSL } from '../shaders/common.glsl.js';
@@ -67,6 +68,7 @@ uniform float uSatGain, uSatMix;
 
 // --- photo-scanned ground detail ---------------------------------------------
 vec3 gP = vec3(0.0);   // world-space normal perturbation from the detail maps
+float gFst = 0.0;      // forest cover here
 float gRock = 0.0;     // bare rock here
 float gSnowSpec = 0.0; // how much of this ground is snow or ice (for the sun's sheen and glints)
 float gAO = 1.0;       // crevice shading that also dims the sky light
@@ -194,6 +196,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float alpine = smoothstep(1900.0, 2250.0, hj);
   float veg = smoothstep(0.08, 0.55, cov.g) * (1.0 - alpine * 0.75);
   float fst = smoothstep(0.12, 0.5, cov.r);
+  gFst = fst;
   // subalpine parkland (Paradise, Sunrise): the satellite's "forest" up here is
   // clumps of fir in a sea of shrubs, so the ground between is meadow
   float park = smoothstep(1420.0, 1580.0, hj) * (1.0 - alpine);
@@ -514,7 +517,7 @@ export class Terrain {
           #endif
           transformed = vec3(grid.x, hgt + position.y * sp * 1.5, grid.y);
         `,
-        fragmentPars: (patch ? 'varying float vWet; varying vec3 vPN;\n' : '') + 'uniform vec4 uShore;\n' + TERRAIN_FRAG,
+        fragmentPars: (patch ? 'varying float vWet; varying vec3 vPN;\n' : '') + 'uniform vec4 uShore;\n' + TERRAIN_FRAG + WET_PARS,
         normalFragment: /* glsl */ `
           vec2 tuv = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
           vec3 tn = texture2D(uNormalTex, tuv).xyz * 2.0 - 1.0;
@@ -544,6 +547,7 @@ export class Terrain {
           tn = normalize(tn + gP);
           normal = normalize((viewMatrix * vec4(tn, 0.0)).xyz);
         `,
+        canopy: 'gFst',
         lightsEnd: /* glsl */ `
           #ifdef USE_PATCH
           if (vWet > 0.01) {
@@ -556,6 +560,7 @@ export class Terrain {
             reflectedLight.indirectDiffuse += (sky * fr * 0.8 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.1) * vWet;
           }
           #endif
+          { vec3 nW_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float canopy_ = gFst; ${WET_LIGHT} }
           if (gSnowSpec > 0.01) {
             // snow and ice: a soft sheen toward the sun and, close up, glints off single crystals
             vec3 Vw = normalize(cameraPosition - vWorldPos);
@@ -612,6 +617,9 @@ export class Terrain {
                 diffuseColor.rgb *= mix(1.0, 0.4, near_ * (1.0 - smoothstep(0.04, 0.2, up_ + (n_ - 0.5) * 0.12)));
               }
             }
+            #ifndef USE_PATCH
+              if (gSnowSpec < 0.3) wetGround(vWorldPos, 0.35 * gFst, tn2.y, length(vWorldPos - cameraPosition), diffuseColor.rgb);
+            #endif
             #ifdef USE_PATCH
             {
               // jointed andesite: blocks of every size, each at its own angle, with dark cracks between

@@ -33,7 +33,9 @@ import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
   const shadowLine = 'vDirectionalShadowCoord[ i ] ) : 1.0;\n\t\t#endif';
   const i0 = chunk.indexOf(loopStart), i1 = chunk.indexOf(shadowLine, i0);
   if (i0 > 0 && i1 > i0) {
+    // sunSeen: how much of the sun reaches this point past the shadow maps, whichever way the surface faces
     const pre = `
+	float sunSeen = 0.0;
 	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
 	vec3 sunNearC = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
 	vec2 sunNearE = min( sunNearC.xy, 1.0 - sunNearC.xy );
@@ -47,7 +49,8 @@ import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
 		#elif UNROLLED_LOOP_INDEX == 1
 		directLight.color *= 1.0 - sunCascadeNear;
 		#endif
-		#endif`;
+		#endif
+		sunSeen += directLight.color.g / max( directionalLight.color.g, 1e-5 );`;
     const end = i1 + shadowLine.length;
     THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, i0) + pre + chunk.slice(i0, end) + post + chunk.slice(end);
   } else {
@@ -173,15 +176,22 @@ export function stylize(material, atmo, opts = {}) {
     if (surf) surfNormal = 'normal = normalize(normal + (viewMatrix * vec4(gSurfP, 0.0)).xyz);';
     // the sun's irradiance (set per frame in main.js) for hooks that light things themselves
     const lightPars = /uLightColor/.test(opts.lightsEnd || '') && !/uLightColor/.test(opts.fragmentPars || '') ? 'uniform vec3 uLightColor;' : '';
+    // under the trees most of the sky is hidden: skylight fails with the forest cover overhead, spot by
+    // spot, and what is left has come down through needles
+    const canopy = opts.canopy === false ? '' : `{
+      float cd_ = distance(vWorldPos, cameraPosition), cf_ = ${opts.canopy || 'smoothstep(0.12, 0.5, texture2D(uSkyCover, vWorldPos.xz / (2.0 * uSkyInfo.x) + 0.5).r)'};
+      cf_ *= (1.0 - smoothstep(3.0, 26.0, vWorldPos.y - uSkyInfo.y)) * (1.0 - smoothstep(90.0, 240.0, cd_)) * uSkyInfo.z;
+      reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.62, 0.66, 0.54), cf_);
+    }`;
     fs = fs.replace(
       '#include <common>',
-      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\nuniform vec4 uLamp[10];\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
+      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\nuniform vec4 uLamp[10];\n${opts.canopy ? 'uniform vec4 uSkyInfo;' : 'uniform sampler2D uSkyCover; uniform vec4 uSkyInfo;'}\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
     );
     fs = fs.replace('#include <color_fragment>', `#include <color_fragment>\n${opts.colorFragment || ''}\n${surfColor}`);
     fs = fs.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${opts.normalFragment || ''}\n${surfNormal}`);
     fs = fs.replace(
       '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>\nreflectedLight.directDiffuse *= terrainShadowAt(vWorldPos);\n${opts.noLamp ? '' : LAMP_GLSL}\n${opts.lightsEnd || ''}`,
+      `#include <lights_fragment_end>\nreflectedLight.directDiffuse *= terrainShadowAt(vWorldPos);\n${canopy}\n${opts.noLamp ? '' : LAMP_GLSL}\n${opts.lightsEnd || ''}`,
     );
     fs = fs.replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWorldPos);');
     shader.fragmentShader = fs;

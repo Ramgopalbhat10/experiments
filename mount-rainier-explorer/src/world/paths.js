@@ -1,3 +1,4 @@
+import { WET_PARS, WET_LIGHT } from '../shaders/wet.glsl.js';
 import * as THREE from 'three';
 import { lambert } from './materials.js';
 import { ROCK_GLSL } from '../shaders/common.glsl.js';
@@ -164,7 +165,7 @@ export class PathNetwork {
       pullToCamera: 0.9992,
       vertexPars: 'attribute vec2 aRib; attribute float aKind; varying vec2 vRib; varying float vKind;',
       vertexBegin: 'vRib = aRib; vKind = aKind;',
-      fragmentPars: 'varying vec2 vRib; varying float vKind; uniform float uSeason; uniform sampler2D uTrC, uTrN; vec3 gTrP = vec3(0.0);',
+      fragmentPars: 'varying vec2 vRib; varying float vKind; uniform float uSeason; uniform sampler2D uTrC, uTrN; vec3 gTrP = vec3(0.0);' + WET_PARS,
       uniforms: { uTrC: { value: this.detail?.trailColor || null }, uTrN: { value: this.detail?.trailNormal || null } },
       colorFragment: /* glsl */ `
         float edge = min(vRib.x, 1.0 - vRib.x);
@@ -196,13 +197,16 @@ export class PathNetwork {
           gTrP = vec3(tn.x, 0.0, -tn.y) * near * (vKind > 2.5 ? 0.25 : 0.8);
         }
         #endif
+        // boots wear a hollow down the middle, and it holds the rain
+        wetGround(vWorldPos, (vKind > 2.5 ? 0.35 : 1.0) * smoothstep(0.12, 0.4, edge), normalize((vec4(vNormal, 0.0) * viewMatrix).xyz).y, length(vWorldPos - cameraPosition), diffuseColor.rgb);
         if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.77, 0.83) * (0.85 + 0.25 * vnoise(vWorldPos.xz * 3.0)), 0.94 * smoothstep(480.0, 860.0, vWorldPos.y));
       `,
       normalFragment: `
         #ifdef USE_DETAIL
-          normal = normalize(normal + (viewMatrix * vec4(gTrP, 0.0)).xyz);
+          normal = normalize(normal + (viewMatrix * vec4(gTrP * (1.0 - gPuddle), 0.0)).xyz);
         #endif
       `,
+      lightsEnd: `{ vec3 nW_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float canopy_ = 0.45; ${WET_LIGHT} }`,
     });
     if (this.detail) this.trailMat.defines = { USE_DETAIL: '' };
     this.edgeMat = lambert(this.atmo, { vertexColors: true, flatShading: true }, {
@@ -322,7 +326,7 @@ export class PathNetwork {
     let best = null, bd = maxD;
     for (let i = 0; i < a.length; i += 2) {
       const ln = this.lines[a[i]];
-      if (types && !types.includes(ln.type)) continue;
+      if (types && !(typeof types === 'function' ? types(ln) : types.includes(ln.type))) continue;
       const p = ln.pts, s = a[i + 1] * 2;
       const d = segDist(x, z, p[s], p[s + 1], p[s + 2], p[s + 3]) - ln.w / 2;
       if (d < bd) { bd = d; best = ln; }
@@ -383,6 +387,11 @@ export class PathNetwork {
     const grp = new THREE.Group();
     const segs = this.chunkSegs.get(k);
     const buckets = { trail: new RibbonBuilder(), road: new RibbonBuilder(), stream: new RibbonBuilder() };
+    // a trail stops at the road's edge and carries on across it
+    buckets.trail.skip = (x, z) => !!this.nearest(x, z, 0.3, ['road']);
+    // and a gravel spur at the asphalt
+    const paved = (l) => l.type === 'road' && l.kind > 1.5;
+    buckets.road.skip = (x, z, kind) => kind < 1.5 && !!this.nearest(x, z, 0.3, paved);
     const edges = { stones: [], posts: [], rope: [] };
     for (const [li, list] of segs) {
       const ln = this.lines[li];
@@ -604,7 +613,7 @@ class RibbonBuilder {
       const nx_ = rs[inx * 2], nz_ = rs[inx * 2 + 1], cliff = type !== 'stream' && i < count - 1 && Math.abs(hf.heightAt(nx_, nz_) - hf.heightAt(x, z)) > 1.1 * Math.hypot(nx_ - x, nz_ - z);
       // nor one along a river bed under its bridge
       const under = type === 'trail' && hf.bridges?.deckAt((x + nx_) / 2, (z + nz_) / 2, 1) != null;
-      if (i < count - 1 && !cliff && !under) {
+      if (i < count - 1 && !cliff && !under && !this.skip?.((x + nx_) / 2, (z + nz_) / 2, kind)) {
         const a = base + i * 2;
         this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }

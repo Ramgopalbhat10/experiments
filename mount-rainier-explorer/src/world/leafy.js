@@ -99,7 +99,7 @@ export function leafyMaterial(atmo, key, sway) {
       float sun_ = clamp(got_ / max(full_ * 0.12, 1e-5), 0.0, 1.0) * vLeaf.x * (1.0 - vLeaf.w);
       // light through the blade, and the waxy glint off it
       float back_ = pow(max(dot(-V_, uSunDir), 0.0), 2.0);
-      reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * sun_ * (0.05 + 0.34 * back_);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * sun_ * (0.05 + 0.6 * back_);
       float sp_ = pow(max(dot(N_, normalize(V_ + uSunDir)), 0.0), 26.0) * step(0.35, fract(vLeaf.y * 13.7));
       reflectedLight.indirectDiffuse += uLightColor * sun_ * sp_ * 0.035;
     }`,

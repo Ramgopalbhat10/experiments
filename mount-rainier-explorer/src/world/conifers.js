@@ -367,7 +367,7 @@ export class FarTrees {
         ${SNOW_LOAD}`,
       lightsEnd: `{
           float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 3.0);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.10 * back + 0.03);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * mix(0.3, 1.0, min(sunSeen, 1.0)) * (0.16 * back + 0.02);
         }`,
     });
     mat.alphaToCoverage = true;

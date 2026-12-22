@@ -105,7 +105,7 @@ export class Vegetation {
     const translucency = `
       {
         float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 3.0);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (vec3(0.11, 0.13, 0.055) * back + 0.032);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * mix(0.22, 1.0, min(sunSeen, 1.0)) * (vec3(0.19, 0.18, 0.06) * back + 0.024);
         // and the green light other crowns pass on: shade in a forest is never grey
         reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmbient * vec3(0.012, 0.026, 0.004);
       }`;
