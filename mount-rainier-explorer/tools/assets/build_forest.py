@@ -79,7 +79,7 @@ def atlas():
     for i, b in enumerate([(145, 212, 355, 1754), (631, 35, 315, 1551), (1451, 200, 286, 1647), (1086, 35, 271, 990), (1022, 1023, 276, 972)]):
         put(f'frond{i}', piece(c, a, b), i * 190, 0, 190, H)
     c = np.asarray(fetch('shrub_sorrel_01', 'Diffuse').convert('RGB'))
-    a = np.asarray(fetch('shrub_sorrel_01', 'Alpha').convert('L')) if False else sorrel_mask(c)
+    a = sorrel_mask(c)
     for i, b in enumerate([(0, 0, 812, 770), (917, 10, 868, 810), (28, 860, 860, 800)]):
         put(f'sorrel{i}', piece(c, a, b), 950 + i * 360, 0, 360, 340)
     c, a = cutout('weed_plant_02')

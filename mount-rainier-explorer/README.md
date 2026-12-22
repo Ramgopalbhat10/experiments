@@ -85,7 +85,7 @@ Gamepads and touch screens (virtual joystick) also work.
 - By default you start at the Myrtle Falls viewpoint at 3:30 PM in autumn.
 
 **Look (photo-real materials)**
-- Photo-scanned models from Poly Haven (CC0): mossy and grey boulders, rock faces, ferns, stumps, fallen trunks and branches, and small plants, simplified to three levels of detail and placed by the same ecology rules (ferns carpet the low forest, pebbles thicken on thin alpine soils).
+- Photo-scanned models from Poly Haven (CC0): mossy and grey boulders, rock faces, stumps, fallen trunks and branches, simplified to three levels of detail and placed by the same ecology rules (pebbles thicken on thin alpine soils).
 - Conifers are built from branch sprays baked from a scanned fir sapling's real needles: Douglas fir with open crowns and dead lower limbs, drooping hemlocks, and narrow subalpine fir spires, with bark-textured trunks, mid-distance meshes and impostors rendered from the same trees.
 - Huckleberry, vine maple and deciduous crowns use sprays baked from scanned shrubs; the season's palette colours the real leaves (crimson huckleberry, gold vine maple).
 - Ground, trails, roads and buildings use scanned textures (grass, forest floor, cliff, talus, snow, gravel; plank siding, stone, shingles). Beyond the near field the ground takes its colour from Sentinel‑2 imagery with the satellite's own shading divided out.
@@ -95,7 +95,7 @@ Gamepads and touch screens (virtual joystick) also work.
 - An exposure that follows the light like a photographer's, daylight white balance and AgX tone mapping, valley mist that pools in low ground, and volumetric light shafts marched through the sun's shadow map. A baked terrain shadow lets the mountain cast shadows for kilometres at sunset.
 - Glacier crevasse fields where the ice steepens, dirty lower ice and debris-covered snouts; snow and ice catch a sheen toward the sun and glints close up. Snags, and a weathered-rock shader on the waterfall ledges.
 - Shade with weight: skylight fades under the trees, the exposure opens up beneath them or behind a ridge and stops down against a low sun; damp ground, dew sheen and trail puddles that mirror the sky (`wet.glsl.js`).
-- Conifer needles let light through when the sun is behind them and scatter it inside the crown; broadleaf crowns grow in lobes on real limbs. The forest floor is needle duff and moss.
+- Conifer needles let light through when the sun is behind them and scatter it inside the crown; broadleaf crowns grow in lobes on real limbs. The lowland old growth (Grove of the Patriarchs, Longmire, Carter, Christine) has its own layer, `src/world/oldgrowth.js`: Douglas firs and redcedars that flare into mossy buttresses, a floor of sword fern, wood sorrel, broad-leaved herbs and moss cut from scans, nurse logs you have to walk around, cobbles on the river bars, and damp air that pales the trunks with distance.
 - Screen-space ambient occlusion (depth only, half resolution, medium and high quality) grounds shrubs, trees and rocks. Conifers are self-shadowed inside the crown.
 - Real night sky: bright-star catalogue and constellations rotated by local sidereal time for the in-game date, plus a Milky Way along the true galactic plane.
 
@@ -188,6 +188,7 @@ cd tools/assets && npm install
 python3 fetch_polyhaven.py        # CC0 scans into tools/.cache/polyhaven
 node build_models.mjs             # assets/models/*.json (glTF: split, simplified to LODs, meshopt)
 python3 build_textures.py         # assets/models/tex/*.webp
+python3 build_forest.py           # assets/tex: fern, herb and moss cut-outs, the moss carpet, old bark
 node bake/bake_cards.mjs && python3 bake/pack_cards.py   # fir and leaf card atlases
 python3 bake/maple_cards.py ../../assets/tex   # vine maple sprays, drawn from scratch
 python3 ../build_satellite.py     # assets/satellite.webp from the Sentinel-2 tiles
@@ -201,6 +202,6 @@ python3 ../build_detail.py        # assets/detail.webp: 10 m relief from zoom-14
 - Elevation: USGS 3DEP via [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
 - Land cover derived from [Sentinel‑2 cloudless 2016](https://s2maps.eu) by EOX IT Services GmbH (CC BY 4.0), which contains modified Copernicus Sentinel data (2016)
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
-- Photo-scanned textures and models from [Poly Haven](https://polyhaven.com) (CC0). Textures: withered_grass, forest_leaves_04, cliff_side, aerial_rocks_02, rocky_trail, snow_02, river_small_rocks, pine_bark, weathered_plank_siding, rustic_stone_wall_02, grey_roof_01. Models: rock_moss_set_01, rock_moss_set_02, boulder_01, rock_face_01, rock_face_02, namaqualand_boulder_03, fern_02, tree_stump_01, dead_tree_trunk, dead_tree_trunk_02, dry_branches_medium_01, shrub_04, namaqualand_cliff_02; the foliage cards are baked from fir_tree_01, fir_sapling_medium, fir_sapling, shrub_04, searsia_lucida, wild_rooibos_bush, grass_medium_01, grass_medium_02 and rocks_ground_01.
+- Photo-scanned textures and models from [Poly Haven](https://polyhaven.com) (CC0). Textures: withered_grass, forest_leaves_04, cliff_side, aerial_rocks_02, rocky_trail, snow_02, river_small_rocks, pine_bark, bark_brown_02, japanese_cedar_bark, weathered_plank_siding, rustic_stone_wall_02, grey_roof_01. Models: rock_moss_set_01, rock_moss_set_02, boulder_01, rock_face_01, rock_face_02, namaqualand_boulder_03, tree_stump_01, dead_tree_trunk, dead_tree_trunk_02, dry_branches_medium_01, namaqualand_cliff_02; the forest floor is cut from fern_02, shrub_sorrel_01, weed_plant_02 and moss_01; the foliage cards are baked from fir_tree_01, fir_sapling_medium, fir_sapling, shrub_04, searsia_lucida, wild_rooibos_bush, grass_medium_01, grass_medium_02 and rocks_ground_01.
 - Terrain colour from [Sentinel‑2 cloudless 2016](https://s2maps.eu) by EOX IT Services GmbH (CC BY 4.0), contains modified Copernicus Sentinel data (2016).
 - The first art direction was inspired by *Firewatch* (Campo Santo). This is a fan experiment. Apart from the Poly Haven scans and the satellite imagery, every model, texture and sound is generated procedurally.

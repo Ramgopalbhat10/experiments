@@ -292,7 +292,7 @@ export class PathNetwork {
         float mid_ = (vnoise(vec2(q.y * 0.13, 11.0)) - 0.5) * vRibW * 0.3;
         float rag = (vnoise(vWorldPos.xz * 1.7) - 0.5) * 0.5 + (vnoise(vWorldPos.xz * 5.3) - 0.5) * 0.22 + (vnoise(vWorldPos.xz * 15.0) - 0.5) * 0.09 * near;
         float ed = hw - abs(q.x - mid_) + rag;              // metres in from the waterline (negative: on the bank)
-        float dep = smoothstep(0.0, 0.75, ed) * mix(0.42, 0.16, grade);
+        float dep = smoothstep(0.0, 0.75 + 0.12 * vRibW, ed) * mix(0.42, 0.16, grade);
         // ripples: long ones that ride the current, a fine chop where it hurries
         float sp = 0.9 + 1.5 * grade;
         vec2 a1 = vec2(q.x * 2.2, q.y * 0.9 - t * sp), a2 = vec2(q.x * 5.5 + 7.0, q.y * 2.3 - t * sp * 1.9), a3 = vec2(q.x * 14.0, q.y * 6.0 - t * sp * 3.6);
@@ -307,7 +307,7 @@ export class PathNetwork {
         bed *= 0.45 + 0.9 * smoothstep(0.05, 0.3, bed.g);
         float net = 1.0 - abs(vnoise(vWorldPos.xz * 4.2 + vec2(t * 0.5, -t * 0.35) + rip * 2.0) + vnoise(vWorldPos.xz * 4.9 - vec2(t * 0.42, t * 0.3)) - 1.0);
         vec3 wet = bed * mix(0.72, 0.36, smoothstep(-0.42, 0.02, ed));
-        vec3 c = bed * 0.44 * (0.72 + 0.75 * pow(net, 7.0) * near) * exp(-dep * vec3(3.9, 2.5, 3.1)) + vec3(0.006, 0.0125, 0.0105) * smoothstep(0.05, 0.4, dep);
+        vec3 c = bed * 0.44 * (0.72 + 0.75 * pow(net, 7.0) * near) * exp(-dep * vec3(3.0, 1.7, 2.3)) + vec3(0.006, 0.0125, 0.0105) * smoothstep(0.05, 0.4, dep);
         // broken water: below each stone, along the edge of the stones, and wherever it steepens
         // a net of fine threads drawn out by the current, filled in with bubbles where it is roughest
         vec2 fq = vec2(q.x + (n1 - 0.5) * 0.35, q.y - t * sp * 0.8);
@@ -322,9 +322,9 @@ export class PathNetwork {
         float fr = 0.02 + 0.98 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
         vec3 Rf = reflect(-V, N);
         // in the forest a stream mirrors its dark banks; only what looks steeply up finds the sky
-        float hi_ = smoothstep(1450.0, 1650.0, vWorldPos.y), wood = 1.0 - smoothstep(mix(0.12, 0.05, hi_), mix(0.6, 0.36, hi_), Rf.y + 0.12 * (n1 - 0.5));
+        float hi_ = smoothstep(1450.0, 1650.0, vWorldPos.y), wood = 1.0 - smoothstep(mix(0.26, 0.05, hi_), mix(0.85, 0.36, hi_), Rf.y + 0.12 * (n1 - 0.5));
         gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.9) * fr * 0.62;
-        gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), 0.35);
+        gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), mix(0.65, 0.35, hi_));
         gSky += pow(max(dot(Rf, uSunDir), 0.0), 220.0) * uSunColor * 2.2 * terrainShadowAt(vWorldPos) * near;
         // down a rock step it is no longer a stream but a few white threads
         float step_ = smoothstep(0.86, 0.7, normalize(vRibN).y);

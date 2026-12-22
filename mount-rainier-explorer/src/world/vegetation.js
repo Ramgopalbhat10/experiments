@@ -548,6 +548,7 @@ export class Vegetation {
         if (r2 < pShrub * 1.6 && y < 2150) {
           if (paths.clearance(x, z) < 1) continue;
           const role = m > f ? 1 : 2;
+          if (this.props && y > 1200 && m > f) continue;   // up there the meadow grows its own, leaf by leaf (meadow.js)
           out.push(T_SHRUB, x, y - 0.15, z, 0.9 + r3 * 1.6, r4 * 6.283, role, rnd());
           if (r3 > 0.4) {
             const x2 = x + (rnd() - 0.5) * 6, z2 = z + (rnd() - 0.5) * 6;
@@ -900,7 +901,7 @@ export class Vegetation {
               const g = 0.86 + ((rr * 7.3) % 1) * 0.26;
               col.setRGB(g, g * 0.99, g * 0.97);
               const li = dist < 35 + 6 * s ? 0 : dist < 150 + 20 * s ? 1 : 2;
-              putS(v.lod[li], x, y - v.size[1] * k * 0.18, z, k, k * (0.85 + ((rr * 3.7) % 1) * 0.3), k, rot, col);
+              putS(v.lod[li], x, y - v.size[1] * k * 0.3, z, k, k * (0.85 + ((rr * 3.7) % 1) * 0.3), k, rot, col);
             } else {
               col.copy(this._pick(PAL.rock, rr));
               if (winter) col.lerp(C('#e2e6ee'), 0.55);

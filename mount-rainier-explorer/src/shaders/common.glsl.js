@@ -131,7 +131,7 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     float up = clamp((wpos.y - cameraPosition.y) / 30.0, 0.0, 1.0);
     float k = 1.0 - exp(-max(dist - 5.0, 0.0) * uWoodAir.a * (1.0 - 0.6 * up));
     float to = pow(max(dot(d, uSunDir), 0.0), 4.0);
-    c = mix(c, uWoodAir.rgb * (1.0 + 1.2 * up) + uSunColor * 0.05 * to * (1.0 - uNight), min(k, 0.6));
+    c = mix(c, uWoodAir.rgb * (1.0 + 1.2 * up) + uSunColor * 0.034 * to * (1.0 - uNight), min(k, 0.6));
   }
   float mist = mistAmount(wpos, dist);
   if (mist > 0.0) {

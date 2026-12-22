@@ -73,7 +73,7 @@ const MIST_VS = /* glsl */ `
     vec4 mv = viewMatrix * wp;
     gl_Position = projectionMatrix * mv;
     gl_PointSize = uPx * (7.0 + 16.0 * t) * uScale / -mv.z;
-    vA = sin(t * 3.14159) * 0.05;
+    vA = sin(t * 3.14159) * 0.085;
     vS = aSeed;
     #include <logdepthbuf_vertex>
   }`;
@@ -182,7 +182,7 @@ export class Waterfalls {
   }
 
   _mist(bottom, scale) {
-    const n = 40;
+    const n = 60;
     const mg = new THREE.BufferGeometry();
     const seeds = new Float32Array(n);
     for (let i = 0; i < n; i++) seeds[i] = Math.random();

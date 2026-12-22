@@ -658,7 +658,7 @@ export class Terrain {
               }
             }
             #ifndef USE_PATCH
-              if (gSnowSpec < 0.3) wetGround(vWorldPos, 0.35 * gFst, tn2.y * (1.0 - 0.06 * gVeg), length(vWorldPos - cameraPosition), diffuseColor.rgb);
+              if (gSnowSpec < 0.3) wetGround(vWorldPos, 0.35 * gFst, tn2.y * (1.0 - 0.06 * max(gVeg, gFst)), length(vWorldPos - cameraPosition), diffuseColor.rgb);
             #endif
             #ifdef USE_PATCH
             {

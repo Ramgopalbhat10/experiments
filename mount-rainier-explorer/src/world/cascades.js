@@ -196,7 +196,7 @@ export class Cascades {
         vec2 q = vWorldPos.xz;
         float r = texture2D(uMosaic, q / 7.0 + vec2(uTime * 0.021, uTime * 0.013)).r * 0.4 + texture2D(uMosaic, q / 2.3 - vec2(uTime * 0.05, uTime * 0.034)).g * 0.35 + texture2D(uMosaic, q / 0.9 + vec2(uTime * 0.09, -uTime * 0.05)).b * 0.25;
         // boiling white where the water lands, thinning to drifting flecks
-        float hit = exp(-max(vPool.y - 0.8, 0.0) * 0.55);
+        float hit = exp(-max(vPool.y - 1.2, 0.0) * 0.34);
         gFoam = smoothstep(0.52, 0.8, r + 0.6 * hit - 0.1) * mix(0.45, 1.0, hit);
         // clear over the stones at the rim, bottle green over the deep middle
         float deep = 1.0 - smoothstep(0.25, 0.95, vPool.x + (r - 0.5) * 0.15);

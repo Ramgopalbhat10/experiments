@@ -83,7 +83,7 @@ export function trunkGeometry({ r, tall, crownBase, seg = 28, fine = true, lobes
 /** A great tree that came down long ago: along x, radius about 1, its root plate at the -x end. */
 export function nurseLogGeometry({ long = 24, seg = 18, rows = 22, seed = 5, color = [0.115, 0.088, 0.07] }) {
   const rnd = mulberry32(seed), ph = [0, 1, 2, 3, 4].map(() => rnd() * 6.283), P = [], U = [], I = [], w = seg + 1;
-  const ring = (x, q, k) => {
+  const ring = (x, q, k, cap = k < 1) => {
     for (let i = 0; i <= seg; i++) {
       const a = (i % seg) / seg * 6.2832, root = Math.exp(-q * long / 1.7);
       let R = (1 - 0.38 * q) * (1 + 0.05 * Math.sin(2 * a + ph[0] + q * 5) + 0.035 * Math.sin(5 * a + q * 21 + ph[1]) + 0.03 * Math.sin(q * 47 + ph[2]));
@@ -91,19 +91,19 @@ export function nurseLogGeometry({ long = 24, seg = 18, rows = 22, seed = 5, col
       R *= k;
       // it has settled: flatter underneath, sagging a little between
       P.push(x + (k < 1 ? 0.35 * Math.sin(3 * a + ph[2]) * k : 0.12 * Math.sin(4 * a + ph[1]) * (q > 0.98 ? 1 : 0)), Math.sin(a) * R * (Math.sin(a) < 0 ? 0.8 : 1) - 0.12 * Math.sin(q * 3.14), Math.cos(a) * R + 0.25 * Math.sin(q * 4 + ph[0]));
-      U.push(i / seg * 4, q * long / 1.7);
+      if (cap) U.push(Math.cos(a) * R * 0.5, Math.sin(a) * R * 0.5); else U.push(i / seg * 4, q * long / 1.7);
     }
   };
-  ring(-long / 2, 0, 0.02); ring(-long / 2 - 0.1, 0, 0.6);
+  ring(-long / 2 - 0.25, 0, 0.02); ring(-long / 2 - 0.1, 0, 0.45); ring(-long / 2 + 0.12, 0, 0.8); ring(-long / 2, 0, 0.99);
   for (let j = 0; j < rows; j++) { const q = Math.pow(j / (rows - 1), 1.35); ring((q - 0.5) * long, q, 1); }
-  ring(long / 2 + 0.1, 1, 0.65); ring(long / 2 - 0.2, 1, 0.02);
-  for (let j = 0; j < rows + 3; j++) for (let i = 0; i < seg; i++) { const a = j * w + i; I.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
+  ring(long / 2, 1, 0.99); ring(long / 2 + 0.1, 1, 0.65); ring(long / 2 - 0.2, 1, 0.02);
+  for (let j = 0; j < rows + 6; j++) for (let i = 0; i < seg; i++) { const a = j * w + i; I.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
   const g = new THREE.BufferGeometry(), n = P.length / 3;
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setIndex(I);
   g.computeVertexNormals();
   const N = g.attributes.normal;
-  for (let j = 0; j < rows + 4; j++) for (const k of [0, 1, 2]) { const a = j * w * 3 + k, b = a + seg * 3; N.array[a] = N.array[b] = (N.array[a] + N.array[b]) / 2; }
+  for (let j = 0; j < rows + 7; j++) for (const k of [0, 1, 2]) { const a = j * w * 3 + k, b = a + seg * 3; N.array[a] = N.array[b] = (N.array[a] + N.array[b]) / 2; }
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(P.map((_, i) => color[i % 3]), 3));
   g.setAttribute('aFoliage', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
@@ -261,6 +261,53 @@ export function sprigGeometry(F, { sprigs = 46, seed = 4 }) {
   return B.done();
 }
 
+/** A stone the river has rolled: a lopsided, rounded pebble about a metre across at unit scale. */
+function cobbleGeometry(seed, detail) {
+  const r = mulberry32(seed), g = new THREE.IcosahedronGeometry(0.5, detail), p = g.attributes.position, v = new THREE.Vector3();
+  const cuts = Array.from({ length: 5 }, () => [new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), 0.33 + 0.12 * r()]);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    for (const [n, d] of cuts) { const o = v.dot(n) - d; if (o > 0) v.addScaledVector(n, -o * 0.75); }   // worn flats
+    p.setXYZ(i, v.x * 1.15, v.y * 0.66, v.z * 0.92);
+  }
+  // smooth: every copy of a corner shares the normal of the rounded form
+  const n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.set(v.x / 1.32, v.y / 0.44, v.z / 0.85).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
+  g.deleteAttribute('uv');
+  return g;
+}
+
+function cobbleMaterial(atmo, reach, key) {
+  return lambert(atmo, {}, {
+    key: `cobble-${key}`, uniforms: { uReach: reach },
+    vertexPars: 'uniform vec3 uReach, uFocus; varying vec3 vStone; varying vec3 vIn;',
+    colorVertex: 'vColor.rgb = vec3(1.0);',
+    vertexBegin: `vStone = instanceColor; vIn = position; ${reachGLSL}`,
+    fragmentPars: `varying vec3 vStone; varying vec3 vIn; uniform vec3 uAmbient; float gWetS = 0.0; ${MOSS_GLSL}`,
+    colorFragment: /* glsl */ `{
+      // tone and dampness come with the stone; grain, a vein, silt in the lee, a dark waterline
+      float id = fract(vStone.r * 91.7);
+      vec3 q = vIn * 9.0 + id * 40.0;
+      float g = vnoise3(q * 2.3), f = vnoise3(q * 7.0);
+      vec3 c = mix(vec3(0.19, 0.18, 0.165), id < 0.25 ? vec3(0.23, 0.17, 0.14) : id < 0.45 ? vec3(0.1, 0.1, 0.105) : id < 0.6 ? vec3(0.3, 0.29, 0.265) : vec3(0.17, 0.175, 0.17), 0.85);
+      float s = vnoise3(vWorldPos * 55.0);
+      c *= (0.55 + 0.4 * g + 0.35 * f + 0.35 * (s - 0.5)) * vStone.r;
+      c = mix(c, c * 1.7, smoothstep(0.035, 0.0, abs(vnoise3(q * 0.45) - 0.5)) * step(0.7, fract(id * 7.0)));
+      gWetS = clamp(vStone.b + 0.95 * smoothstep(0.0, -0.16, vIn.y), 0.0, 1.0);   // dark where it sits in the grit
+      c *= mix(0.95, 0.3, gWetS) * (0.5 + 0.7 * smoothstep(-0.12, 0.3, vIn.y));
+      vec3 wn_ = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
+      float mo_ = smoothstep(0.55, 0.8, wn_.y * 0.6 + f * 0.35 + g * 0.25) * vStone.g * dampAt(vWorldPos);
+      if (mo_ > 0.01) c = mix(c, mossCol(vWorldPos, wn_), mo_);
+      diffuseColor.rgb = c;
+    }`,
+    lightsEnd: /* glsl */ `{
+      vec3 V_ = normalize(cameraPosition - vWorldPos), N_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+      float sun_ = min(sunSeen, 1.0) * terrainShadowAt(vWorldPos);
+      reflectedLight.indirectDiffuse += gWetS * vStone.b * (uAmbient * 0.006 + uLightColor * sun_ * pow(max(dot(N_, normalize(V_ + uSunDir)), 0.0), 90.0) * 0.12);
+    }`,
+  });
+}
+
 function herbMaterial(atmo, F, key, { gain, sway, reach, turn = 0 }) {
   const S = F.herbs.image.width, H = F.herbs.image.height;
   const m = lambert(atmo, { map: F.herbs, alphaTest: 0.4, side: THREE.DoubleSide }, {
@@ -306,6 +353,7 @@ const Q = {
   medium: { fern: 66, herb: 12, dens: 0.8, near: 6, mid: 16, far: 32 },
   high: { fern: 96, herb: 17, dens: 1, near: 8, mid: 22, far: 44 },
 };
+const STONES = { low: [9, 30, 0.5], medium: [15, 50, 0.8], high: [21, 75, 1] };   // reach of small and large stones, density
 const REC = 9;
 
 export class Understory {
@@ -331,25 +379,36 @@ export class Understory {
     const L = [5, 9].map((seed) => ({ geo: nurseLogGeometry({ seed, long: seed === 5 ? 25 : 17 }), mat: dead, lods: [{ at: 30, geo: nurseLogGeometry({ seed, long: seed === 5 ? 25 : 17, seg: 9, rows: 8 }) }] }));
     this.logs = this._tiles(26, [...L, FG(12), { geo: sorrelGeometry(F, { leaves: 60, seed: 8 }), mat: low }], (...a) => this._logs(...a), 2.5, true);
     this.colliders = [];
-    this.sets = [this.logs, this.ferns, this.low];
+    // the river's own floor: cobbles sorted by the floods
+    this.reachS = { value: new THREE.Vector3(0, 20, 0.7) }; this.reachB = { value: new THREE.Vector3(0, 60, 0.8) };
+    const stones = (reach, key, near, mid, far) => { const mat = cobbleMaterial(atmo, reach, key); return [3, 11, 29].map((s) => ({ geo: cobbleGeometry(s, 3), mat, lods: [{ at: near, geo: cobbleGeometry(s, 2) }, { at: mid, geo: cobbleGeometry(s, 1) }, { at: far, geo: cobbleGeometry(s, 0) }] })); };
+    this.cobbles = this._tiles(5, stones(this.reachS, 'small', 0.1, 3, 8), (...a) => this._stones(0.2, 0.045, 0.13, ...a), 0.4, false, true);
+    this.boulders = this._tiles(14, stones(this.reachB, 'large', 5, 16, 36), (...a) => this._stones(1.15, 0.16, 0.5, ...a), 0.8, true, true);
+    this.sets = [this.logs, this.ferns, this.low, this.cobbles, this.boulders];
     this.setQuality(quality);
   }
 
   setQuality(quality) {
     this.q = Q[quality] || Q.medium;
+    this.quality = quality;
     this.setReach(1);
     this.clear();
   }
 
+  setSeason() { this.clear(); }
+
   setReach(k) {
     this.ferns.reach = (this.reachF.value.y = this.q.fern * k) + 2;
     this.low.reach = (this.reachH.value.y = this.q.herb * k) + 1;
+    const st = STONES[this.quality] || STONES.medium;
+    this.cobbles.reach = (this.reachS.value.y = st[0] * k) + 1;
+    this.boulders.reach = (this.reachB.value.y = st[1] * k) + 2;
     this.logs.reach = Math.max(60, this.q.fern) + 20;
   }
 
   clear() { for (const s of this.sets) s.clear(); }
 
-  _tiles(size, kinds, plant, height, shadow = false) {
+  _tiles(size, kinds, plant, height, shadow = false, stone = false) {   // stone: rec[6] packs dampness (0..15) and moss (0..1)
     return new TileSet(this.group, { size, reach: 1, kinds, height, shadow,
       * build(tx, tz) {
         const recs = kinds.map(() => []);
@@ -361,7 +420,8 @@ export class Understory {
             const o = i * REC, x = r[o], y = r[o + 1], z = r[o + 2], s = r[o + 3], a = r[o + 4], v = r[o + 5], g = r[o + 6], gx = r[o + 7], gz = r[o + 8], cs = Math.cos(a) * s, sn = Math.sin(a) * s;
             // sheared to lie along the slope
             m.set([cs, cs * gx - sn * gz, -sn, 0, 0, s, 0, 0, sn, sn * gx + cs * gz, cs, 0, x, y, z, 1], i * 16);
-            c.set([v * g, v, v * (0.9 + 0.1 * g)], i * 3);
+            if (stone) c.set([v, g % 1, Math.floor(g) / 15], i * 3);
+            else c.set([v * g, v, v * (0.9 + 0.1 * g)], i * 3);
           }
           return { m, c, n };
         });
@@ -419,6 +479,30 @@ export class Understory {
     }
   }
 
+  /** Stones on the bars and in the shallows: `step` apart, between two sizes, in drifts. */
+  * _stones(step, small, big, x0, z0, size, r, out) {
+    const hf = this.hf, n = new THREE.Vector3(), D = Math.round(size / step), g = size / D, dens = (STONES[this.quality] || STONES.medium)[2];
+    // most of the park is not river: ask the corners first
+    let any = 0;
+    for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) { const x = x0 + i * size, z = z0 + j * size; if (hf.inside(x, z, 60)) any = Math.max(any, hf.waterAt(x, z)); }
+    if (any < 0.25) return;
+    for (let i = 0; i < D; i++) {
+      if (i % 3 === 2) yield;
+      for (let j = 0; j < D; j++) {
+        const x = x0 + (i + r()) * g, z = z0 + (j + r()) * g, a = r(), b = r(), t = r(), c = r();
+        if (!hf.inside(x, z, 60)) continue;
+        const w = smoothstep(0.4, 0.68, hf.waterAt(x, z));
+        const bar = smoothstep(0.3, 0.56, fbm(x * 0.13 + 3, z * 0.13, 3));   // coarse lags and sandy runs
+        if (a > w * (0.3 + 0.7 * bar) * dens || hf.flagsAt(x, z) & (FLAG_LAKE | FLAG_ROAD)) continue;
+        if (this.lakes?.levelAt(x, z) != null || this.paths.trailDist(x, z, 3) < 0.7) continue;
+        const s = small + (big - small) * Math.pow(b, 2.6) * (0.5 + 0.7 * bar), y = hf.heightAt(x, z);
+        const st = this.paths.nearest(x, z, 1.5, ['stream']), wet = st ? 1 - smoothstep(0.1, 1.3, st.dist) : 0;
+        hf.normalAt(x, z, n);
+        out[Math.floor(c * 2.999)].push(x, y + s * 0.16, z, s * 2, t * 6.283, 0.72 + 0.5 * r(), Math.round(wet * 15) + (s > 0.2 ? 0.95 : 0.25) * (1 - wet * 0.6), -n.x / n.y, -n.z / n.y);
+      }
+    }
+  }
+
   /** The logs near the hiker, as rows of circles to walk around. */
   _solid(focus) {
     const c = [];
@@ -435,6 +519,7 @@ export class Understory {
   }
 
   * _low(x0, z0, size, r, out) {
+    if (this.atmo.season === 'winter') return;   // under the snow; the taller ferns stand out of it
     const n = new THREE.Vector3(), D = Math.round(size / 0.56), g = size / D;
     for (let i = 0; i < D; i++) {
       if (i % 3 === 2) yield;

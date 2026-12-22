@@ -182,6 +182,14 @@ export function stylize(material, atmo, opts = {}) {
       float cd_ = distance(vWorldPos, cameraPosition), cf_ = ${opts.canopy || 'smoothstep(0.12, 0.5, texture2D(uSkyCover, vWorldPos.xz / (2.0 * uSkyInfo.x) + 0.5).r)'};
       cf_ *= (1.0 - smoothstep(3.0, 26.0, vWorldPos.y - uSkyInfo.y)) * (1.0 - smoothstep(90.0, 240.0, cd_)) * uSkyInfo.z;
       reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.62, 0.66, 0.54), cf_);
+      #ifndef USE_SHADOWMAP
+      {
+        // no shadow maps (low quality): the crowns still keep the sun off all but a few flecks
+        vec2 dq_ = vWorldPos.xz - uSunDir.xz / max(uSunDir.y, 0.2) * (vWorldPos.y - uSkyInfo.y);
+        float dp_ = mix(1.0, 0.1 + 0.9 * smoothstep(0.56, 0.7, vnoise(dq_ * 0.16) * 0.6 + vnoise(dq_ * 0.7) * 0.4), cf_);
+        reflectedLight.directDiffuse *= dp_; sunSeen *= dp_;
+      }
+      #endif
     }`;
     fs = fs.replace(
       '#include <common>',

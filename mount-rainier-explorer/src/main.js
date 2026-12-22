@@ -494,7 +494,7 @@ async function boot() {
     atmo,
     quality,
     onTravel: (p) => travel(p),
-    onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); flowers.setSeason(); interact.setSeason(); bake.update(true); },
+    onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); understory?.setSeason(); flowers.setSeason(); interact.setSeason(); bake.update(true); },
     onQuality: applyQuality,
     onVolume: (v) => audio.setVolume(v),
     onFast: () => toggleFast(),
@@ -518,7 +518,7 @@ async function boot() {
   const ranger = new Ranger({
     jev: new Jev(), game, atmo, hf, paths, lakes, falls, places: PLACES, controller,
     travel: (p) => travel(p),
-    setSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); flowers.setSeason(); interact.setSeason(); bake.update(true); },
+    setSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); understory?.setSeason(); flowers.setSeason(); interact.setSeason(); bake.update(true); },
     isAuto: () => !params.has('cine') && !document.body.classList.contains('trailer-mode'),
   });
   game.ranger = ranger;

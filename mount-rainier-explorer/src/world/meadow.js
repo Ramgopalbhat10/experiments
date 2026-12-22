@@ -136,7 +136,15 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         diffuseColor.a *= smoothstep(0.1, 0.32, abs(dot(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))), normalize(cameraPosition - vWorldPos))));` : ''}
         ${key === 'grass' ? '' : `// one bush is never one colour: sprays of lighter, redder and greener leaves run through it
         float mo_ = vnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 3.0) * 0.55 + vnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.0) * 0.45;
-        diffuseColor.rgb *= mix(vec3(0.72, 0.86, 0.8), vec3(1.34, 1.1, 1.02), smoothstep(0.25, 0.75, mo_));`}
+        diffuseColor.rgb *= mix(vec3(0.72, 0.86, 0.8), vec3(1.34, 1.1, 1.02), smoothstep(0.25, 0.75, mo_));
+        // farther off the gaps between boughs still show dark, and leaves in the shade of others stay dull
+        float fr_ = length(vWorldPos - cameraPosition), in_ = smoothstep(10.0, 30.0, fr_) * (1.0 - smoothstep(80.0, 160.0, fr_));
+        if (in_ > 0.0) {
+          vec3 q_ = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * vWorldPos;
+          float gp_ = vnoise3(q_ * 3.1) * 0.55 + vnoise3(q_.zxy * 7.7 + 5.0) * 0.45;
+          diffuseColor.rgb *= mix(1.0, 0.5 + 0.95 * smoothstep(0.28, 0.68, gp_), in_);
+        }
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.84);`}
         ${key.startsWith('spray') ? 'if (uSeason > 1.5) discard;' : ''}
       }`,
     normalFragment: 'normal = normalize(vNormal);',
