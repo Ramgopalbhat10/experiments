@@ -105,7 +105,9 @@ export class Vegetation {
     const translucency = `
       {
         float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 3.0);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.12 * back + 0.035);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (vec3(0.11, 0.13, 0.055) * back + 0.032);
+        // and the green light other crowns pass on: shade in a forest is never grey
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmbient * vec3(0.012, 0.026, 0.004);
       }`;
     const keepAlpha = `
       {
@@ -115,7 +117,7 @@ export class Vegetation {
       }`;
     const foliageMat = (map, key, amp = 0.012, freq = 1.1) => {
       const m = lambert(atmo, { map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }, {
-        key, vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: keepAlpha,
+        key, vertexPars: 'attribute float aFoliage;', fragmentPars: 'uniform vec3 uAmbient;', colorVertex: tinted, colorFragment: keepAlpha,
         vertexBegin: sway(amp, freq), normalFragment: keepNormal, lightsEnd: translucency,
       });
       m.alphaToCoverage = true;
@@ -128,6 +130,15 @@ export class Vegetation {
         #ifdef USE_INSTANCING_COLOR
           vColor.rgb = color.rgb * clamp(dot(instanceColor.rgb, vec3(0.3, 0.59, 0.11)), 0.7, 1.15);
         #endif`,
+      // furrows run up the trunk; the plates between them weather grey, with lichen and, low down, moss
+      colorFragment: `{
+        vec3 wn_ = (vec4(vNormal, 0.0) * viewMatrix).xyz;
+        float az_ = atan(wn_.x, wn_.z) * 3.0;
+        float fur_ = vnoise(vec2(az_ * 2.6 + vWorldPos.x * 3.0, vWorldPos.y * 0.9)) * 0.6 + vnoise(vec2(az_ * 6.0 - vWorldPos.z * 2.0, vWorldPos.y * 2.7)) * 0.4;
+        diffuseColor.rgb *= 0.55 + 0.95 * smoothstep(0.25, 0.75, fur_);
+        float li_ = smoothstep(0.58, 0.8, vnoise(vWorldPos.xy * vec2(2.1, 1.3) + vWorldPos.z * 1.7) * 0.6 + vnoise(vWorldPos.zy * 5.0) * 0.4);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.16, 0.125), li_ * 0.55);
+      }`,
     });
     const needles = foliageMat(tex.branch, 'needles');
     const leaves = foliageMat(tex.leaf, 'leaves', 0.02, 1.6);
@@ -234,7 +245,7 @@ export class Vegetation {
     // the scan's olive needles toward the park's deep blue-green conifers
     const NEEDLE = `
         float l_ = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-        diffuseColor.rgb = mix(vec3(l_), diffuseColor.rgb, 0.8) * vec3(1.12, 1.3, 1.16);`;
+        diffuseColor.rgb = mix(vec3(l_), diffuseColor.rgb, 0.86) * vec3(1.0, 1.13, 1.04);`;
     const alpha = `
       {
         vec2 ddx = dFdx(vMapUv * ${fir.size.toFixed(1)}), ddy = dFdy(vMapUv * ${fir.size.toFixed(1)});
@@ -247,7 +258,7 @@ export class Vegetation {
       vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide,
     }, {
       key: 'needles-bough', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: alpha,
-      vertexBegin: sway(0.008, 1.0), fragmentPars: 'uniform float uSeason;', normalFragment: keepNormal + SNOW_LOAD, lightsEnd: translucency,
+      vertexBegin: sway(0.008, 1.0), fragmentPars: 'uniform float uSeason; uniform vec3 uAmbient;', normalFragment: keepNormal + SNOW_LOAD, lightsEnd: translucency,
     });
     needles.alphaToCoverage = true;
     const mats = [bark, needles];
@@ -285,7 +296,7 @@ export class Vegetation {
     this.photoTrees = true;
 
     // vine maple, alder and cottonwood: slender limbs carrying sprays of the scanned leaves
-    const spray = plantMaterial(atmo, cards.meadow.map, 'spray', 'vec3(0.2, 0.18, 0.15)', 0.03, 0.8);
+    const spray = plantMaterial(atmo, cards.meadow.map, 'spray', 'vec3(0.1, 0.085, 0.06)', 0.03, 0.8);
     const decid = leafyTree(cards.meadow, 5);
     const capSpray = new THREE.MeshLambertMaterial({ map: cards.meadow.map, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(4.5, 5.2, 7) });
     swap('decid', mk(decid, q.nearCap / 2, [bark, spray]));
@@ -294,7 +305,7 @@ export class Vegetation {
     const bush = plantMaterial(atmo, cards.meadow.map, 'bush', TWIG, 0.03, 0.5);
     for (const m of P.shrub) { this.group.remove(m); m.dispose(); }
     P.shrub = [21, 34].map((seed) => mk(plantGeometry(cards.meadow, 'shrub_side', 'shrub_top',
-      { sides: 5, tops: 5, topAt: 0.62, topW: 0.32, spread: 0.3, seed }), q.shrubCap / 2, bush, false));
+      { sides: 6, tops: 12, topAt: 0.7, topW: 0.21, spread: 0.3, seed }), q.shrubCap / 2, bush, false));
     // bunchgrass from the scanned tufts; the season's palette colours the real blades
     if (cards.grass) {
       const gr = cards.grass;
@@ -431,6 +442,8 @@ export class Vegetation {
       if (Math.hypot(x - v[0] - (v[2] - v[0]) * t, z - v[1] - (v[3] - v[1]) * t) < 3.5 + 6 * t) return true;
     }
     for (const c of this.clearings) if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
+    // nothing grows through a roof
+    for (const p of this.footprints || []) if (x > p[0] && x < p[2] && z > p[1] && z < p[3]) return true;
     return false;
   }
 

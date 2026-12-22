@@ -214,6 +214,7 @@ async function boot() {
   // the sky dome's own cloud layer carries the sky; the cumulus billboards are opt-in (?puffs=1)
   clouds.mesh.visible = params.get('puffs') === '1';
   vegetation.setShores(lakes);
+  vegetation.footprints = structures.polys.map((p) => [Math.min(...p.map((v) => v.x)) - 3, Math.min(...p.map((v) => v.y)) - 3, Math.max(...p.map((v) => v.x)) + 3, Math.max(...p.map((v) => v.y)) + 3]);
   const findPoint = (name, x, z, maxD = 3000) => {
     let best = null, bd = maxD;
     for (const q of features.points) {
@@ -546,6 +547,7 @@ async function boot() {
     return v.multiplyScalar(1 / (0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z));
   })();
   let exposure = 6;
+  const adapt = { v: 0, x: 1e9, z: 1e9, t: 0 };
   /**
    * Sun and sky light from the physical atmosphere at the camera: the sun's
    * colour is what survives the air along its path, the sky light is the
@@ -593,7 +595,15 @@ async function boot() {
     const dayExp = THREE.MathUtils.clamp(6.0 * Math.pow(1.3 / Math.max(Eg, 1e-3), 0.7), 2, 30);
     // snow throws the light back at the lens: stop down, or it burns out
     const snowy = atmo.season === 'winter' ? 0.62 : 1;
-    exposure = (dayExp + (3.5 - dayExp) * n) * snowy;
+    // and the eye opens up under the trees: metered over a few metres around, and easing in as you walk
+    const cp = camera.position;
+    let cover = 0;
+    for (let i = 0; i < 6; i++) cover += Math.min(1, hf.forestAt(cp.x + Math.cos(i * 1.047) * 14, cp.z + Math.sin(i * 1.047) * 14) * 1.5) / 6;
+    const shade = THREE.MathUtils.smoothstep(cover, 0.25, 0.85) * THREE.MathUtils.smoothstep(hf.heightAt(cp.x, cp.z) + 45 - cp.y, 0, 25);
+    const now = performance.now() / 1000, dtE = Math.min(4, now - (adapt.t || 0));
+    adapt.v = Math.hypot(cp.x - adapt.x, cp.z - adapt.z) > 60 ? shade : adapt.v + (shade - adapt.v) * (1 - Math.exp(-dtE * 0.9));
+    adapt.x = cp.x; adapt.z = cp.z; adapt.t = now;
+    exposure = (dayExp * (1 + 0.6 * adapt.v) + (3.5 - dayExp) * n) * snowy;
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below
       const Tc = phys.transAt(6363.5, atmo.sunDir.y, cloudT);
@@ -705,7 +715,7 @@ async function boot() {
       // sunlight scattering through the trees: strongest in the misty morning and low sun
       shafts: params.get('shafts') === '0' || atmo.moon ? null : {
         light: sun,
-        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.14 + 0.56 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 1.1 * u.uMist.value) * SHAFTS * expRef,
+        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * u.uMist.value) * SHAFTS * expRef,
       },
     });
 

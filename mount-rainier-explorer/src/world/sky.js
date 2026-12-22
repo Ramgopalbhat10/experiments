@@ -37,15 +37,15 @@ export class Sky {
             vec2 q = d.xz / (d.y + 0.05) * 9.0 + vec2(uTime * 0.012, uTime * 0.004);
             q = mat2(0.94, 0.34, -0.34, 0.94) * q;
             vec2 w = texture2D(uNoise, q / 95.0).rg - 0.5;
-            float fib = texture2D(uNoise, vec2(q.x / 120.0, q.y / 17.0) + w * 0.35).b * 0.5
-                      + texture2D(uNoise, vec2(q.x / 47.0, q.y / 6.1) + w * 0.6 + 0.3).a * 0.3
-                      + texture2D(uNoise, vec2(q.x / 21.0, q.y / 2.3) + w * 0.9 + 0.7).r * 0.2;
-            float street = smoothstep(0.38, 0.86, texture2D(uNoise, q / 230.0 + vec2(0.13, 0.58)).g);
-            float a = smoothstep(0.4, 0.9, fib) * street * smoothstep(0.015, 0.16, d.y) * uCirrus;
+            float fib = texture2D(uNoise, vec2(q.x / 120.0, q.y / 17.0) + w * 0.1).b * 0.5
+                      + texture2D(uNoise, vec2(q.x / 47.0, q.y / 6.1) + w * 0.16 + 0.3).a * 0.3
+                      + texture2D(uNoise, vec2(q.x / 21.0, q.y / 2.3) + w * 0.2 + 0.7).r * 0.2;
+            float street = smoothstep(0.44, 0.88, texture2D(uNoise, q / 230.0 + vec2(0.13, 0.58)).g);
+            float a = smoothstep(0.42, 0.95, fib) * street * smoothstep(0.015, 0.16, d.y) * uCirrus;
             a *= a * 0.4 + 0.6;
             float fwd = pow(max(dot(d, uSunDir), 0.0), 12.0);
             vec3 ice = (uLightColor * (0.42 + 1.6 * fwd) + uAmbient * 0.9) / PI;
-            col = mix(col, max(col, ice), a * 0.62 * (1.0 - 0.75 * uNight));
+            col = mix(col, max(col, ice), a * 0.54 * (1.0 - 0.75 * uNight));
           }
           // the sun's disc, limb-darkened; the moon's by night
           float sd = dot(d, uSunDir);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fbm, hash2 } from '../core/noise.js';
 import { ATMO_PARS, HEIGHT_GLSL, NOISE_GLSL } from '../shaders/common.glsl.js';
 
 /**
@@ -196,6 +197,17 @@ export class Lakes {
         if (d > m) return h;
         return Math.max(h, L.level + 0.4 + d * 0.04);
       });
+      // coves and points: the survey draws the shore as straight runs, the ground does not
+      if (hf.detail) {
+        const D = hf.dRes, c = hf.dCell, at = (v) => Math.max(0, Math.min(D - 1, Math.floor((v + hf.half) / c)));
+        for (let j = at(L.minZ - 30); j <= at(L.maxZ + 30); j++) for (let i = at(L.minX - 30); i <= at(L.maxX + 30); i++) {
+          const x = (i + 0.5) * c - hf.half, z = (j + 0.5) * c - hf.half, up = hf.baseHeightAt(x, z) - L.level;
+          if (Math.abs(up) > 1.6) continue;
+          const k = 1 - Math.abs(up) / 1.6, r = hash2(i * 5 + 1, j * 3 + 7) / 4294967296 - 0.5;
+          hf.detail[j * D + i] = Math.max(0, Math.min(255, Math.round(128 + Math.max(k * (r * 9 + (fbm(x * 0.03, z * 0.03, 2) - 0.5) * 9), up > 0 ? -Math.max(0, up - 0.12) * 10 : -99))));
+        }
+        hf.detailTex.needsUpdate = true;
+      }
     }
   }
 
@@ -220,6 +232,9 @@ export class Lakes {
 
   /** Render the planar reflection for the nearest lake (if any). */
   updateReflection(scene, camera, hide = [], enabled = true) {
+    const by = this.nearestLake(camera.position.x, camera.position.z, 1500);
+    if (by) this.atmo.uniforms.uShore.value.set(by.cx, by.cz, Math.hypot(by.maxX - by.minX, by.maxZ - by.minZ) / 2 + 40, by.level);
+    else this.atmo.uniforms.uShore.value.w = -1e5;
     const lake = enabled ? this.nearestLake(camera.position.x, camera.position.z) : null;
     if (!lake || camera.position.y < lake.level + 0.3) {
       this.reflOn.value = 0;

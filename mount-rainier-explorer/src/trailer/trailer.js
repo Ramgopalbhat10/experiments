@@ -49,7 +49,7 @@ export class Trailer {
     this.black = el('tr-black', root);
     this.end = el('tr-end', root, `
       <h1>RAINIER</h1><i></i>
-      <p>A Firewatch-inspired walk through Mount Rainier National Park</p>
+      <p>A walk through Mount Rainier National Park</p>
       <small>Play free in your browser</small>
       <div class="tr-actions"><button class="btn" data-a="replay">Replay</button><button class="btn primary" data-a="play">Explore the park</button></div>`);
     this.end.querySelector('[data-a=replay]').onclick = () => { this.state = 'idle'; this.play(); };

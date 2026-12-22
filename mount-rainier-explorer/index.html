@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <title>Rainier Explorer</title>
-  <meta name="description" content="Hike a stylised, real-terrain Mount Rainier National Park in the browser, inspired by Firewatch." />
+  <meta name="description" content="Hike a real-terrain Mount Rainier National Park in the browser: glaciers, waterfalls, forests and fall colour." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Work+Sans:ital,wght@0,400;0,500;0,600;1,500&display=swap" rel="stylesheet" />
@@ -23,26 +23,7 @@
 
   <!-- intro / loading -->
   <div id="intro">
-    <svg class="ridges" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-      <defs>
-        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#3b3a6b" />
-          <stop offset="0.45" stop-color="#c8627a" />
-          <stop offset="0.8" stop-color="#f6a55a" />
-          <stop offset="1" stop-color="#ffd59a" />
-        </linearGradient>
-      </defs>
-      <rect width="1600" height="900" fill="url(#sky)" />
-      <circle cx="1180" cy="560" r="70" fill="#ffe6b3" opacity="0.9" />
-      <path d="M0 640 L380 620 L610 380 L690 300 L745 262 L790 290 L860 330 L1010 470 L1250 560 L1600 590 L1600 900 L0 900 Z" fill="#8c5d86" />
-      <path d="M690 300 L745 262 L790 290 L760 300 L735 318 L712 305 Z" fill="#f4e4ec" />
-      <path d="M0 700 L200 650 L330 690 L520 610 L700 680 L900 630 L1100 690 L1300 640 L1600 700 L1600 900 L0 900 Z" fill="#5e3f6b" />
-      <path d="M0 780 L120 740 L180 760 L260 720 L360 770 L520 740 L640 780 L820 735 L980 790 L1140 750 L1300 790 L1460 745 L1600 780 L1600 900 L0 900 Z" fill="#3a2a4a" />
-      <g fill="#1f1826">
-        <path d="M0 900 L0 820 L60 800 L140 830 L260 810 L420 840 L600 815 L760 845 L940 815 L1120 845 L1300 810 L1460 835 L1600 815 L1600 900 Z" />
-        <path d="M90 830 l18 -90 l18 90 z M130 830 l14 -70 l14 70 z M1360 830 l20 -110 l20 110 z M1410 830 l14 -70 l14 70 z M1480 830 l16 -86 l16 86 z" />
-      </g>
-    </svg>
+    <picture class="hero" aria-hidden="true"><img src="./assets/hero.webp" alt="" /></picture>
     <div class="intro-card">
       <div class="kicker">Mount Rainier National Park · Washington</div>
       <h1>RAINIER</h1>

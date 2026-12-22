@@ -94,10 +94,14 @@ export class Cascades {
         // the film is thin, bright only where it breaks up
         float soft = min(0.3, fwidth(x) * 0.9);
         float body = smoothstep(0.4 - soft, 0.74 + soft * 0.5, n + (edge - 0.75) * 0.3) * smoothstep(0.02, 0.45, edge);
+        // falling water is spun into fibres much finer than the strand, and torn along its length
+        float fib = texture2D(uMosaic, vec2(x * 3.1 + id * 3.0, t * 0.42 + 0.3)).g * 0.55 + texture2D(uMosaic, vec2(x * 7.3 + id, t * 0.9)).r * 0.45;
+        float torn = smoothstep(0.24, 0.62, texture2D(uMosaic, vec2(x * 0.2 + id * 5.1, t * 0.24 + 0.6)).b);
+        body *= mix(1.0, smoothstep(0.26, 0.66, fib + 0.12) * (0.35 + 0.65 * torn), smoothstep(0.35, 0.8, fall));
         float froth = smoothstep(0.3, 0.8, c.r * 0.5 + b.a * 0.5);
         float white = body * (0.45 + 0.55 * froth) * (0.75 + 0.35 * fall);
         diffuseColor.rgb = mix(vec3(0.07, 0.08, 0.082), vec3(0.88, 0.9, 0.91), clamp(white * 1.35, 0.0, 1.0));
-        diffuseColor.a = clamp(max(body * (0.6 + 0.4 * froth), edge * 0.22), 0.0, 1.0) * smoothstep(0.0, 1.0, vFlow.y);
+        diffuseColor.a = clamp(max(body * (0.5 + 0.4 * froth), edge * 0.2), 0.0, 1.0) * smoothstep(0.0, 1.0, vFlow.y);
         if (uSeason > 1.5) { diffuseColor.rgb = mix(vec3(0.6, 0.74, 0.82), vec3(0.93), n); diffuseColor.a = edge * 0.95; }`,
       // spray scatters light every way: no dark side
       lightsEnd: 'reflectedLight.directDiffuse *= 0.5; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.07 + uAmbient * 0.1);',
@@ -112,11 +116,11 @@ export class Cascades {
       // vVeil: x metres across, y seconds of fall, z how much water runs here, w 0 lip .. 1 foot
       colorFragment: /* glsl */ `
         float t = vVeil.y - uTime, x = vVeil.x;
-        float wav = (texture2D(uMosaic, vec2(x * 0.03, t * 0.11)).r - 0.5) * 1.4;
-        float a1 = texture2D(uMosaic, vec2((x + wav) * 0.085, t * 0.16)).g, a2 = texture2D(uMosaic, vec2((x + wav) * 0.31 + 0.3, t * 0.33 + 0.2)).b, a3 = texture2D(uMosaic, vec2(x * 0.9 + 0.7, t * 0.62)).a;
-        float n = a1 * 0.5 + a2 * 0.32 + a3 * 0.18;
-        diffuseColor.rgb = vec3(0.8, 0.83, 0.85) * mix(0.62, 1.05, smoothstep(0.3, 0.75, a2 * 0.5 + a3 * 0.5));
-        diffuseColor.a = smoothstep(0.42, 1.0, n + vVeil.z * 0.22 - 0.08) * smoothstep(0.02, 0.5, vVeil.z) * mix(1.0, 0.65, vVeil.z) * mix(0.55, 0.8, vVeil.w) * step(uSeason, 1.5);`,
+        float wav = (texture2D(uMosaic, vec2(x * 0.05, t * 0.17)).r - 0.5) * 2.2 + (texture2D(uMosaic, vec2(x * 0.21 + 0.4, t * 0.5)).g - 0.5) * 0.7;
+        float a1 = texture2D(uMosaic, vec2((x + wav) * 0.085, t * 0.16)).g, a2 = texture2D(uMosaic, vec2((x + wav) * 0.31 + 0.3, t * 0.33 + 0.2)).b, a3 = texture2D(uMosaic, vec2((x + wav * 0.4) * 1.5 + 0.7, t * 0.3)).a, a4 = texture2D(uMosaic, vec2((x + wav * 0.2) * 4.1, t * 0.55 + 0.1)).g;
+        float n = a1 * 0.52 + a2 * 0.28 + a3 * 0.12 + a4 * 0.08;
+        diffuseColor.rgb = vec3(0.8, 0.83, 0.85) * mix(0.62, 1.05, smoothstep(0.3, 0.75, a4 * 0.5 + a3 * 0.5));
+        diffuseColor.a = smoothstep(0.4, 0.8, n + vVeil.z * 0.2 - 0.08 + 0.14 * vVeil.w * vVeil.w) * smoothstep(0.02, 0.5, vVeil.z) * mix(0.6, 0.92, vVeil.w) * step(uSeason, 1.5);`,
       lightsEnd: 'reflectedLight.directDiffuse *= 0.6; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.07 + uAmbient * 0.1);',
     });
     this.poolMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
@@ -404,14 +408,18 @@ export class Cascades {
         if (this.paths.trailDist(x, z) < 3.6 * k + 1 && (y > hAt(x - nx_ * 4 * k, z - nz_ * 4 * k) - 1.5 * k || y < hAt(x + nx_ * 3.4 * k, z + nz_ * 3.4 * k) + 2.4 + 1.5 * k)) return;
         const p = kinds[Math.floor(rnd() * kinds.length)]; let s = k * (0.85 + rnd() * 0.45);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-back * 0.9, Math.atan2(nx_, nz_) + (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.5, 'YXZ'));
-        const sink = (rnd() * 0.75 - 0.15) * k, tone = 0.8 + rnd() * 0.36, squat = rnd() < 0.5 ? 1 : 0.85, v = new THREE.Vector3();
+        let sink = (rnd() * 0.75 - 0.15) * k;
+        // rock the fall keeps wet is nearly black; the walls either side dry to pale grey
+        const lat = Math.abs((x - it.x) * ux + (z - it.z) * uz), fwd = (x - it.x) * dx + (z - it.z) * dz;
+        const soak = (1 - smoothstep(W * 0.2, W * 0.52, lat + (valueNoise(y * 0.3, x * 0.2) - 0.5) * W * 0.25)) * (1 - smoothstep(it.poolR + 2, it.poolR + 9, fwd));
+        const tone = (0.8 + rnd() * 0.36) * mix(1, 0.4, soak), squat = rnd() < 0.5 ? 1 : 0.85, v = new THREE.Vector3();
         // the whole outline has to be backed by ground: slide it down, then shrink it, until no corner hangs in the air
-        for (let tries = 0; tries < 5; tries++) {
+        for (let tries = 0; tries < 9; tries++) {
           const m = new THREE.Matrix4().compose(new THREE.Vector3(x - nx_ * sink, y - 0.3 * k, z - nz_ * sink), q, new THREE.Vector3(s * squat, s, s));
           let bare = 0;
           for (const [cx, cy] of SLAB_RIM) { v.set(cx, cy, -0.6).applyMatrix4(m); if (hAt(v.x - nx_ * 0.9 * k, v.z - nz_ * 0.9 * k) < v.y - 0.25 * k) bare++; }
           if (!bare) { slabs.push({ p, m, tone }); return; }
-          if (tries % 2) s *= 0.74; else y -= 1.5 * s;
+          if (tries % 3 === 0) y -= 1.3 * s; else if (tries % 3 === 1) s *= 0.76; else sink += 0.55 * k;
         }
       };
       // headwall, bottom to top
@@ -551,7 +559,7 @@ export class Cascades {
         // off a ledge it keeps its outward speed; the rock pushes it out again
         out = f > a - 0.02 ? 0.05 : out * 0.9 - 0.004;
         a = Math.max(f, a + out * dy * 1.5 - 0.018);
-        pts.push([a + 0.07, u, y]);
+        pts.push([a + 0.2, u, y]);
       }
       const np = pts.length, b0 = vp.length / 3;
       // each edge rests on its own bit of rock, so the ribbon wraps the blocks
@@ -605,7 +613,7 @@ export class Cascades {
       for (let j = 0; j < vnv; j++) {
         const drop = j * vc, w = clamp(drop / H, 0, 1);
         for (let i = 0; i < vnu; i++) {
-          const u = -uw + (i + 0.5) * vc, q = j * vnu + i, a = Math.max(F2[q], F[q]) * 0.5 + F2[q] * 0.5 + 0.3 + 0.35 * w;
+          const u = -uw + (i + 0.5) * vc, q = j * vnu + i, a = Math.max(F2[q], F[q]) * 0.5 + F2[q] * 0.5 + 0.42 + 0.35 * w;
           qp.push(it.x + dx * a + ux * u, it.h0 - drop + 0.1, it.z + dz * a + uz * u);
           qv.push(u, time, clamp(D[q] * (1.15 + 0.5 * w), 0, 1) * smoothstep(0, 1.5, drop) * (i === 0 || i === vnu - 1 ? 0 : 1), w);
           if (i && j) qi.push(q - vnu - 1, q - 1, q, q - vnu - 1, q, q - vnu);

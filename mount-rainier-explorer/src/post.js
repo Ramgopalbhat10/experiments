@@ -282,7 +282,7 @@ export class Post {
         void main() {
           vec2 uv = vUv, cc = uv - 0.5;
           // a whisper of lens chromatic fringe toward the frame edges
-          vec2 ca = cc * dot(cc, cc) * 0.006;
+          vec2 ca = cc * dot(cc, cc) * 0.0022;
           vec3 c = vec3(texture2D(tDiffuse, uv - ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv + ca).b);
           c += texture2D(tBloom, uv).rgb * 0.5;
           c += texture2D(tRays, uv).r * uRays * uRayColor * 1.3;
@@ -294,7 +294,7 @@ export class Post {
           // night: dim areas lose colour and drift blue; firelight stays warm
           c = mix(c, vec3(lum) * vec3(0.72, 0.88, 1.22), uNight * 0.55 * (1.0 - smoothstep(0.02, 0.35, lum)));
           // film and the eye both lose colour in deep shade: neutral, not blue asphalt and emerald moss
-          c = mix(vec3(lum), c, 1.0 - 0.34 * (1.0 - smoothstep(0.0, 0.3, lum)) * (1.0 - uNight));
+          c = mix(vec3(lum), c, 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.3, lum)) * (1.0 - uNight));
           vec3 m = agx(c);
           float l = dot(m, vec3(0.299, 0.587, 0.114));
           m = clamp(m, 0.0, 1.0);
@@ -306,7 +306,12 @@ export class Post {
             float d = min(length(p - vec2(-0.2, 0.0)), length(p - vec2(0.2, 0.0)));
             m *= 1.0 - smoothstep(0.4, 0.43, d);
           }
-          m = toSRGB(clamp(m, 0.0, 1.0));
+          // print contrast: daylight photographs of the park keep true blacks under the trees
+          float day_ = 1.0 - uNight, bp_ = 0.0058 * day_;
+          m = clamp((m - bp_) / (1.0 - bp_), 0.0, 1.0);
+          m = toSRGB(m);
+          m = mix(m, m * m * (3.0 - 2.0 * m), 0.32 * day_);
+          m = max(mix(vec3(dot(m, vec3(0.2126, 0.7152, 0.0722))), m, 1.0 + 0.1 * day_), 0.0);
           // film grain (stronger in the shadows) and dither
           float gr = hash(gl_FragCoord.xy + fract(uTime * 0.618) * 311.0) - 0.5;
           m += gr * uGrain * (1.0 - l * 0.6) + (hash(gl_FragCoord.yx * 1.3 + uTime) - 0.5) / 255.0;

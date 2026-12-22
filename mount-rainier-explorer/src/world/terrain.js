@@ -348,8 +348,8 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   // the snowline between them follows the ledges: white on the treads, dark on
   // the risers. That banding is what makes the mountain read as Rainier.
   float ledge = st.y - 0.45;
-  float bareAt = satRock * 1.05 + smoothstep(0.18, 0.5, slope) * 0.85 + 0.1 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 - ledge * 0.55 - gl.z * 0.9;   // snow lies in the gullies, ribs blow clear
-  float bare = smoothstep(0.52, 0.72, bareAt) * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? smoothstep(0.35, 0.6, slope) * 0.6 : 1.0);
+  float bareAt = satRock * 1.05 + smoothstep(0.18, 0.5, slope) * 0.85 + 0.1 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 + (0.5 - fbm3(vec3(wp.x, wp.y * 0.6, wp.z).xz * 0.047 + wp.y * 0.021)) * 0.42 - ledge * 0.2 - gl.z * 0.9;   // snow lies in the gullies, ribs blow clear
+  float bare = smoothstep(0.5, 0.76, bareAt) * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? smoothstep(0.35, 0.6, slope) * 0.6 : 1.0);
   bare *= 1.0 - 0.8 * smoothstep(4050.0, 4250.0, h);
   vec3 bareRock = mix(rock, talus * mix(1.0, 0.8, cone), (1.0 - smoothstep(0.12, 0.35, slope)) * 0.7);
   c = mix(c, bareRock, bare * white * smoothstep(1500.0, 1900.0, h));
@@ -514,7 +514,7 @@ export class Terrain {
           #endif
           transformed = vec3(grid.x, hgt + position.y * sp * 1.5, grid.y);
         `,
-        fragmentPars: (patch ? 'varying float vWet; varying vec3 vPN;\n' : '') + TERRAIN_FRAG,
+        fragmentPars: (patch ? 'varying float vWet; varying vec3 vPN;\n' : '') + 'uniform vec4 uShore;\n' + TERRAIN_FRAG,
         normalFragment: /* glsl */ `
           vec2 tuv = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
           vec3 tn = texture2D(uNormalTex, tuv).xyz * 2.0 - 1.0;
@@ -598,6 +598,20 @@ export class Terrain {
               tn2 = normalize(normalize(vPN) + (dot(gfN, vPN) < 0.0 ? -gfN : gfN) * 0.8);
             #endif
             diffuseColor.rgb = terrainAlbedo(vWorldPos, tn2, length(vWorldPos - cameraPosition));
+            {
+              // the lake's margin: a dark wet line the ripples keep, then washed gravel grading into turf
+              float up_ = vWorldPos.y - uShore.w, near_ = 1.0 - smoothstep(uShore.z * 0.95, uShore.z, distance(vWorldPos.xz, uShore.xy));
+              if (near_ > 0.0 && up_ < 1.2 && up_ > -3.0 && uSeason < 1.5) {
+                float n_ = vnoise(vWorldPos.xz * 0.9) * 0.6 + vnoise(vWorldPos.xz * 4.3) * 0.4;
+                vec2 gp = vWorldPos.xz * 7.0, gi = floor(gp), gf = fract(gp) - 0.5;
+                float peb = hash12(gi), pd = length(gf + (vec2(hash12(gi + 3.1), hash12(gi + 7.7)) - 0.5) * 0.5) / (0.2 + 0.28 * peb);
+                float stone = (1.0 - smoothstep(0.7, 1.0, pd)) * (1.0 - smoothstep(8.0, 30.0, length(vWorldPos - cameraPosition)));
+                vec3 grav = vec3(0.1, 0.092, 0.078) * (0.6 + 0.6 * n_);
+                grav = mix(grav, vec3(0.15, 0.145, 0.135) * (0.4 + 1.1 * peb), stone * 0.85);
+                diffuseColor.rgb = mix(diffuseColor.rgb, grav, near_ * (1.0 - smoothstep(0.2, 0.62, up_ + (n_ - 0.5) * 0.5)) * 0.9);
+                diffuseColor.rgb *= mix(1.0, 0.4, near_ * (1.0 - smoothstep(0.04, 0.2, up_ + (n_ - 0.5) * 0.12)));
+              }
+            }
             #ifdef USE_PATCH
               diffuseColor.rgb *= mix(vec3(1.0), vec3(0.3, 0.31, 0.32), vWet * (0.35 + 0.65 * gRock));
             #endif

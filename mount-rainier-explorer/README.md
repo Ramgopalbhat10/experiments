@@ -1,6 +1,6 @@
 # Rainier Explorer
 
-A Firewatch-inspired hiking game set in **Mount Rainier National Park**, built with three.js. It covers about 41 × 41 km of real terrain around the mountain: glaciers, alpine lakes, waterfalls, trails, fire lookouts and fall colour. You see the park through the hiker's eyes (third person is one key away), carry hiking gear, make camp, cook, listen to the radio and stargaze.
+A hiking game set in **Mount Rainier National Park**, built with three.js. It covers about 41 × 41 km of real terrain around the mountain: glaciers, alpine lakes, waterfalls, trails, fire lookouts and fall colour. You see the park through the hiker's eyes (third person is one key away), carry hiking gear, make camp, cook, listen to the radio and stargaze.
 
 
 ## Run it

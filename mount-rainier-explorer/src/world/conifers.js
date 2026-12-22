@@ -32,7 +32,7 @@ export function boughConifer(cards, {
   trunkR = 0.013, stubs = 0, seed = 1, leaderH = 0.13, barkColor = [0.115, 0.088, 0.07], fill = 0, split = false,
 }) {
   const rnd = mulberry32(seed);
-  const tops = cards.by('bough_top'), drapes = cards.by('bough_side'), leads = cards.by('lead');
+  const tops = cards.by('bough_top'), drapes = cards.by('bough_side');
   const P = [], N = [], U = [], F = [], C = [];
   const lean = [];   // a slow wobble of the crown's outline, different on each side
   for (let i = 0; i < 6; i++) lean.push([rnd() * 6.28, 1 + Math.floor(rnd() * 3), 3 + rnd() * 9, rnd() * 6.28]);
@@ -122,14 +122,14 @@ export function boughConifer(cards, {
       bough(y + (rnd() - 0.5) * 0.02, a, L, L * 0.6, Math.PI / 2 + (rnd() - 0.5) * 0.4, s, false, droop);
     }
   }
-  // the leader: saplings' own tips, crossed
-  const lr = leads[Math.floor(rnd() * leads.length)];
-  for (let i = 0; i < 2; i++) {
-    const [u0, v0, uw, vh] = lr.uv, a = i * Math.PI / 2 + rnd(), h = leaderH, wd = h * (lr.size[1] / lr.size[0]) * 1.05;
-    const dx = Math.cos(a) * wd / 2, dz = Math.sin(a) * wd / 2, y0 = 1 - h;
-    const q = (s, q1) => [dx * s, y0 + h * q1, dz * s, dx * s / wd, 0.8, dz * s / wd, u0 + uw * q1, v0 + vh * (s > 0 ? 1 : 0), 0.95, 1];
-    const A = q(-1, 0), B = q(1, 0), D = q(1, 1), E = q(-1, 1);
-    for (const w of [A, B, D, A, D, E]) { P.push(w[0], w[1], w[2]); N.push(w[3], w[4], w[5]); U.push(w[6], w[7]); C.push(w[8], w[8], w[8]); F.push(1); }
+  // the spire: a bare leader above ever shorter whorls that reach upward, to a point
+  const tipR = Math.min(leaderH * 0.3, Math.max(crownR((top - crownBase) / (1 - crownBase)), radius * 0.1) + 0.014);
+  for (let w = 0, W = segs > 2 ? 9 : 6; w < W; w++) {
+    const q = (w + 0.4) / W, y = top + (0.985 - top) * q, n = q > 0.75 ? 3 : 5;
+    for (let b = 0; b < n; b++) {
+      const rect = tops[Math.floor(rnd() * tops.length)], L = tipR * Math.pow(1 - q, 0.85) * (0.75 + rnd() * 0.5) + 0.005;
+      bough(y, (b / n) * 6.283 + w * 2.4 + (rnd() - 0.5) * 0.7, L, L * (rect.size[1] / rect.size[0]) * width * 0.9, (rnd() - 0.5) * 0.8, rect, true, 0.1 - 0.75 * q - rnd() * 0.25);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -137,7 +137,7 @@ export function boughConifer(cards, {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   g.setAttribute('aFoliage', new THREE.Float32BufferAttribute(F, 1));
-  const wood = [bark(trunkR, trunkR * 0.15, 0.95, segs > 2 ? 9 : 5, barkColor)];
+  const wood = [bark(trunkR, trunkR * 0.05, 1.0, segs > 2 ? 9 : 5, barkColor)];
   {
     // inside the crown the trunk stands in the boughs' shade
     const p = wood[0].attributes.position, c = wood[0].attributes.color;
@@ -183,13 +183,14 @@ export function leafyTree(cards, seed = 5) {
   const P = [], N = [], U = [], I = [], side = cards.by('shrub_side'), top = cards.by('shrub_top');
   const c0 = V(0, 0.58, 0), n = V(0, 0, 0);
   for (const t of tips) {
-    for (let k = 0; k < 4; k++) {
-      const flat = k > 0, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
-      const w = (0.1 + rnd() * 0.06), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
+    for (let k = 0; k < 11; k++) {
+      const flat = k % 3 > 0, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
+      const w = (0.05 + rnd() * 0.045), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
       const vary = 0.68 + rnd() * 0.62;
       const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
       const drop = (flat ? 0 : -h * 0.45) + (rnd() - 0.5) * 0.05;
-      const at = (i, j) => V(t.x + ux * w * i + vx * h * j, t.y + drop + vy * h * j, t.z + uz * w * i + vz * h * j);
+      const jx = (rnd() + rnd() - 1) * 0.1, jy = (rnd() + rnd() - 1) * 0.07, jz = (rnd() + rnd() - 1) * 0.1;
+      const at = (i, j) => V(t.x + jx + ux * w * i + vx * h * j, t.y + jy + drop + vy * h * j, t.z + jz + uz * w * i + vz * h * j);
       const q = [at(-0.5, flat ? -0.5 : 0), at(0.5, flat ? -0.5 : 0), at(0.5, flat ? 0.5 : 1), at(-0.5, flat ? 0.5 : 1)], uv = c.uv, e = 0.0012;
       const Q = [[uv[0] + e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + uv[3] - e], [uv[0] + e, uv[1] + uv[3] - e]];
       for (const i of [0, 1, 2, 0, 2, 3]) {

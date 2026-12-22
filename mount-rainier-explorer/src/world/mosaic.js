@@ -68,7 +68,7 @@ function samp(u, v, o) {
 
 // linear-light colours, from September photographs at Paradise
 const C = {
-  maroon: [0.072, 0.035, 0.024], crimson: [0.11, 0.045, 0.029], ash: [0.2, 0.096, 0.032],
+  maroon: [0.072, 0.03, 0.021], crimson: [0.112, 0.036, 0.023], ash: [0.19, 0.086, 0.026],
   heath: [0.042, 0.06, 0.022], heathDry: [0.085, 0.074, 0.034],
   straw: [0.225, 0.155, 0.07], rust: [0.19, 0.11, 0.043], olive: [0.105, 0.118, 0.036],
   sBush: [0.045, 0.082, 0.024], sBush2: [0.082, 0.116, 0.036], sGrass: [0.12, 0.19, 0.04], sGrass2: [0.2, 0.23, 0.065],

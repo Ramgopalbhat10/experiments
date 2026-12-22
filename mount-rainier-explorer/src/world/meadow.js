@@ -3,6 +3,7 @@ import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
 import { mosaicAt } from './mosaic.js';
 import { FLAG_LAKE } from './heightfield.js';
+import { leafyGeometry, leafyMaterial, LEAFY_REACH } from './leafy.js';
 
 /*
  * The subalpine meadow: huckleberry and mountain ash thickets, heather mats and
@@ -70,9 +71,9 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
 }
 
 /** Card-plant material: the scan supplies leaf shapes and shading, the instance colour the season. */
-export function plantMaterial(atmo, map, key, stem, sway, foot) {
+export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0) {
   const m = lambert(atmo, { map, alphaTest: 0.38, side: THREE.DoubleSide }, {
-    key: `meadow-${key}`,
+    key: `meadow-${key}${inner ? '-inner' : ''}`,
     vertexPars: 'attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;',
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -87,6 +88,10 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         transformed.x += (gust * 0.75 + tremble * 0.25 + 0.4) * k;
         transformed.z += (gust * 0.4 - tremble * 0.2) * k;
         transformed += plantPush(transformed, 0.5);
+        ${inner ? `// near the eye modelled leaves take over (leafy.js) and the cards draw in behind them
+        float in_ = 1.0 - smoothstep(${(LEAFY_REACH - 5).toFixed(1)}, ${(LEAFY_REACH - 1).toFixed(1)}, distance(cameraPosition, instanceMatrix[3].xyz));
+        transformed *= 1.0 - ${inner.toFixed(2)} * in_;
+        vTint *= 1.0 - 0.55 * in_;` : ''}
         #ifdef LEAN
         {
           // seen from above, upright cards go edge-on: let the blades fall away from the eye
@@ -102,11 +107,15 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         vec3 tx = diffuseColor.rgb;
         // the scan gives leaf shapes, light and shade; the mosaic gives the colour.
         // Woody stems and dry seed heads (redder than green) keep their own.
-        float l = dot(tx, vec3(0.3, 0.59, 0.11)) * vInfo.x;
-        float leaf = smoothstep(-0.012, 0.008, tx.g - tx.r);
+        // (at a cut-out's rim the scan has bled into its backdrop: no pale or dark outlines)
+        float l = mix(0.8, min(dot(tx, vec3(0.3, 0.59, 0.11)) * vInfo.x, 1.7), smoothstep(0.45, 0.95, diffuseColor.a));
+        float leaf = mix(1.0, smoothstep(-0.012, 0.008, tx.g - tx.r), smoothstep(0.45, 0.95, diffuseColor.a));
         vec3 stem = ${stem} * l;
         // leaves in the sun at the top turn first and stay lighter than those underneath
-        ${key === 'grass' ? '' : 'l = pow(l, 1.45) * 1.04;'}
+        vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
+        float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
+        // (once leaves are smaller than a pixel the scan's own light and shade is noise: use its mean)
+        ${key === 'grass' ? '' : 'l = mix(pow(l, 1.45) * 1.04, 0.92, 0.85 * smoothstep(1.0, 3.2, mip));'}
         vec3 tint = vTint * (0.12 + 0.88 * l) * mix(vec3(1.0), vec3(1.06, 1.0, 0.94), vInfo.y);
         float foot = mix(${foot.toFixed(2)}, 1.12, smoothstep(0.0, 0.75, vInfo.y));
         ${key === 'grass' ? '' : `// sprigs stand proud of the hollows between them; without this a mat reads as one flat leaf
@@ -116,8 +125,10 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         ${key === 'heath' ? 'stem = tint;' : ''}`}
         diffuseColor.rgb = mix(stem, tint, leaf) * foot;
         // hold the cut-out's coverage as it shrinks into the mip chain
-        vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
-        diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))) * 0.3;
+        diffuseColor.a *= 1.0 + mip * ${key === 'grass' ? '0.3' : '0.16'};
+        ${key === 'grass' ? '' : `// one bush is never one colour: sprays of lighter, redder and greener leaves run through it
+        float mo_ = vnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 3.0) * 0.55 + vnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.0) * 0.45;
+        diffuseColor.rgb *= mix(vec3(0.72, 0.86, 0.8), vec3(1.34, 1.1, 1.02), smoothstep(0.25, 0.75, mo_));`}
         ${key === 'spray' ? 'if (uSeason > 1.5) discard;' : ''}
       }`,
     normalFragment: 'normal = normalize(vNormal);',
@@ -149,7 +160,8 @@ export class MeadowCarpet {
 
     const material = (...a) => plantMaterial(atmo, M.map, ...a);
     const twig = TWIG, straw = 'vec3(0.2, 0.145, 0.078)';
-    const shrubMat = material('shrub', twig, 0.05, 0.5), heathMat = material('heath', 'vTint', 0.015, 0.55), grassMat = material('grass', straw, 0.13, 0.5);
+    const shrubMat = material('shrub', twig, 0.05, 0.5), heathMat = material('heath', 'vTint', 0.015, 0.55);
+    const shrubIn = material('shrub', twig, 0.05, 0.5, 0.2), heathIn = material('heath', 'vTint', 0.015, 0.55, 0.14), grassMat = material('grass', straw, 0.13, 0.5);
 
     const mk = (type, geo, mat, cap, sw, sh) => {
       const m = new THREE.InstancedMesh(geo, mat, cap);
@@ -167,16 +179,22 @@ export class MeadowCarpet {
     const nc = this.q.nearCap, mc = this.q.midCap;
     const heathCards = { sides: 4, tops: 6, topAt: 0.8, topW: 0.25, spread: 0.3 };
     this.near = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 4, topAt: 0.52, topW: 0.34, seed: 3 }), shrubMat, nc, 1.22, 0.84),
-      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 0.95, 0.46),
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), shrubIn, nc, 1.22, 0.84),
+      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathIn, nc >> 1, 0.95, 0.46),
       mk(GRASS, plantGeometry(M, 'grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), grassMat, nc, 0.95, 0.42),
     ];
     this.mid = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 2, topAt: 0.56, topW: 0.4, seed: 4 }), shrubMat, mc, 2.3, 0.82),
-      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 1, topAt: 0.6, topW: 0.42, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 9, topAt: 0.62, topW: 0.2, seed: 4 }), shrubMat, mc, 2.3, 0.82),
+      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 7, topAt: 0.66, topW: 0.22, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
       mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.34, width: 0.9, splay: 0.2, seed: 12 }), grassMat, mc, 2.0, 0.5),
     ];
-    this.meshes = [...this.near, ...this.mid];
+    // leaves for the bushes within arm's reach
+    const lc = 1400, full = this.detail;
+    this.leafy = [
+      mk(SHRUB, leafyGeometry({ twigs: Math.round(66 * full), leaves: 17, len: 0.046 / Math.sqrt(full), rise: 0.66, spread: 0.53, seed: 5 }), leafyMaterial(atmo, 'shrub', 0.05), lc, 1.22, 0.84),
+      mk(HEATH, leafyGeometry({ twigs: Math.round(120 * full), leaves: 11, len: 0.045 / Math.sqrt(full), wide: 0.26, rise: 0.8, spread: 0.55, narrow: true, seed: 6 }), leafyMaterial(atmo, 'heath', 0.015), lc, 0.95, 0.46),
+    ];
+    this.meshes = [...this.near, ...this.mid, ...this.leafy];
   }
 
   setQuality(q) {
@@ -185,6 +203,7 @@ export class MeadowCarpet {
       medium: { nearR: 28, midR: 140, step: 0.58, midStep: 1.8, nearCap: 12000, midCap: 22000 },
       high: { nearR: 36, midR: 200, step: 0.5, midStep: 1.65, nearCap: 20000, midCap: 42000 },
     };
+    this.detail = { low: 0.45, medium: 0.75, high: 1 }[q] || 0.75;
     this.q = { ...(P[q] || P.medium), ...(this.q ? { nearCap: this.q.nearCap, midCap: this.q.midCap } : {}) };
     this.setSeason();
   }
@@ -202,7 +221,7 @@ export class MeadowCarpet {
     const hf = this.hf;
     // lakes have exact outlines, so sedge can crowd right up to the waterline; rivers are a coarse mask
     if (this.lakes ? this.lakes.levelAt(x, z) !== null : hf.flagsAt(x, z) & FLAG_LAKE) return 0;
-    if (hf.waterAt(x, z) > (this.lakes?.nearestLake(x, z, 40) ? 0.45 : 0.2)) return 0;
+    if (hf.waterAt(x, z) > 0.2 && !this.lakes?.nearestLake(x, z, 40)) return 0;
     hf.normalAt(x, z, n);
     if (n.y < 0.58) return 0;
     const alpine = smoothstep(1900, 2250, y);
@@ -210,6 +229,9 @@ export class MeadowCarpet {
     const f0 = smoothstep(0.12, 0.5, hf.forestAt(x, z)), f = f0 * (1 - park * 0.85);
     const m = Math.max(smoothstep(0.08, 0.55, hf.meadowAt(x, z)) * (1 - alpine * 0.75), f0 * park * 0.95);
     const s = hf.snowAt(x, z) * smoothstep(1950, 2150, y);
+    // sedge crowds the edge of a lake whatever the coarse land cover makes of the shore
+    const lk = this.lakes?.nearestLake(x, z, 40), up = lk ? y - lk.level : 9;
+    if (up < 2.6) return Math.max(m * (1 - f * 0.85), 0.92 * smoothstep(0.08, 0.3, up) * smoothstep(2.6, 1.4, up) * (0.35 + 0.65 * smoothstep(0.3, 0.55, fbm(x * 0.12, z * 0.12, 2)))) * smoothstep(0.58, 0.7, n.y);
     return m * (1 - f * 0.85) * (1 - smoothstep(0.3, 0.55, s)) * smoothstep(0.58, 0.7, n.y);
   }
 
@@ -236,7 +258,7 @@ export class MeadowCarpet {
           const f = Math.max(smoothstep(0.2, 0.6, hf.forestAt(x, z)), smoothstep(0.03, 0.12, wet) * (1 - smoothstep(0.28, 0.42, wet))) * (1 - smoothstep(1420, 1560, y));
           if (f > 0 && !(wet > 0.45) && !(this.lakes && this.lakes.levelAt(x, z) !== null)) {
             hf.normalAt(x, z, n);
-            under = f * smoothstep(0.36, 0.66, fbm(x * 0.055, z * 0.055, 3)) * smoothstep(0.55, 0.72, n.y);
+            under = f * (0.22 + 0.78 * smoothstep(0.26, 0.58, fbm(x * 0.055, z * 0.055, 3))) * smoothstep(0.55, 0.72, n.y);
           }
         }
         if (under > p) {
@@ -266,7 +288,7 @@ export class MeadowCarpet {
         else if (type === GRASS) s *= 0.7 + 0.6 * smoothstep(0.0, 1.3, trail);        // trodden short beside the trail
         if (type === SHRUB && !summer) {
           // no two bushes turn together: a few still green, some gone to flame or gold
-          const h = hash2(Math.round(x * 7), Math.round(z * 7)) / 4294967296, to = h < 0.1 ? [0.075, 0.085, 0.022] : h > 0.82 ? [0.21, 0.075, 0.02] : [0.105, 0.03, 0.02], k = h < 0.1 ? 0.7 : h > 0.82 ? 0.6 : 0.45;
+          const h = hash2(Math.round(x * 7), Math.round(z * 7)) / 4294967296, to = h < 0.1 ? [0.075, 0.085, 0.022] : h > 0.82 ? [0.18, 0.07, 0.018] : [0.12, 0.022, 0.016], k = h < 0.1 ? 0.6 : h > 0.82 ? 0.5 : 0.5;
           for (let i = 0; i < 3; i++) col[i] += (to[i] - col[i]) * k;
         }
         if (wet > 0) {
@@ -293,10 +315,11 @@ export class MeadowCarpet {
           const x = d[o + 1], z = d[o + 3], dist = Math.hypot(x - focus.x, z - focus.z);
           if (dist > r1 || dist < r0) continue;
           const mesh = meshes[d[o]], i = n[d[o]];
+          if (!mesh) continue;
           if (i >= mesh.instanceMatrix.count) continue;
           n[d[o]]++;
           // plants shrink into the ground at the outer edge rather than pop
-          const s = d[o + 4] * smoothstep(r1, r1 * 0.82, dist) * (r0 > 0 ? smoothstep(r0, r0 * 1.2, dist) * 0.6 + 0.4 : 1);
+          const s = d[o + 4] * (r1 < 18 ? 1 : smoothstep(r1, r1 * 0.82, dist)) * (r0 > 0 ? smoothstep(r0, r0 * 1.2, dist) * 0.6 + 0.4 : 1);
           const a = mesh.instanceMatrix.array, off = i * 16, rot = d[o + 5], c = Math.cos(rot), sn = Math.sin(rot);
           const w = s * mesh.userData.sw, h = s * mesh.userData.sh, gx = d[o + 9], gz = d[o + 10];
           // sheared so the foot of each plant follows the slope while its stems stay upright
@@ -324,6 +347,7 @@ export class MeadowCarpet {
     if (Math.hypot(focus.x - this.lastN.x, focus.z - this.lastN.z) > 3) {
       this.lastN.copy(focus);
       this._fill(this.near, this.cacheN, NEAR_CELL, q.step, focus, 0, q.nearR);
+      this._fill(this.leafy, this.cacheN, NEAR_CELL, q.step, focus, 0, LEAFY_REACH + 4);
     }
     if (Math.hypot(focus.x - this.lastM.x, focus.z - this.lastM.z) > 8) {
       this.lastM.copy(focus);
