@@ -266,7 +266,7 @@ export class Post {
         tBloom: { value: this.bloomRT.texture },
         tRays: { value: this.raysRT.texture },
         uRays: { value: 0 },
-        tShafts: { value: this.shaftBlurRT.texture },
+        tShafts: { value: this.shaftRT.texture },
         uShafts: { value: 0 },
         uRayColor: { value: new THREE.Color(1, 0.8, 0.55) },
         uScope: { value: 0 },
@@ -494,6 +494,11 @@ export class Post {
     this._pass(this.shaftMat, this.shaftRT);
     this.shaftBlur.uniforms.tAO.value = this.shaftRT.texture;
     this._pass(this.shaftBlur, this.shaftBlurRT);
+    // and again with the taps spread out: beams through leaves are too fine for the steps, and leave smudges
+    const texel = this.shaftBlur.uniforms.uTexel.value;
+    texel.multiplyScalar(3.5);
+    this.shaftBlur.uniforms.tAO.value = this.shaftBlurRT.texture;
+    this._pass(this.shaftBlur, this.shaftRT);
   }
 
   _ambientOcclusion(camera) {

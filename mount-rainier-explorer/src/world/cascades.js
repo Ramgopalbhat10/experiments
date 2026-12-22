@@ -434,7 +434,7 @@ export class Cascades {
     const X = new Float32Array(count), Z = new Float32Array(count), Y = new Float32Array(count);
     for (let j = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++) { const o = j * row + i; X[o] = patch.x0 + (i / nx) * wx; Z[o] = patch.z0 + (j / nz) * wz; Y[o] = hAt(X[o], Z[o]); }
-      if (j % 6 === 5) yield;
+      if (j % 3 === 2) yield;
     }
     const sampleY = (x, z) => {
       const fx = clamp((x - patch.x0) / wx * nx, 0, nx - 1e-3), fz = clamp((z - patch.z0) / wz * nz, 0, nz - 1e-3), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * row + i;
@@ -449,7 +449,7 @@ export class Cascades {
         Z[o] += 0.85 * ((Z[o - 1] * w1 + Z[o + 1] * w2 + Z[o - row] * w3 + Z[o + row] * w4) / w - Z[o]);
         cur[o] = sampleY(X[o], Z[o]);
       }
-      if (pass % 2) yield;
+      yield;
     }
     for (let o = 0; o < count; o++) {
       const x = X[o], z = Z[o], b = hf.baseHeightAt(x, z), e = smoothstep(0, 9, Math.min(x - patch.x0, patch.x1 - x, z - patch.z0, patch.z1 - z));
@@ -461,7 +461,7 @@ export class Cascades {
       wet[o] = e * Math.max(
         (1 - smoothstep(W * 0.2, W * 0.42, ad + (valueNoise(x * 0.4, z * 0.4) - 0.5) * 3)) * smoothstep(-6, 0, q.s) * (1 - smoothstep(it.poolS + it.poolR, it.poolS + it.poolR + 9, q.s)),
         (1 - smoothstep(1.5, 3.4, ad)) * smoothstep(-50, -30, q.s) * 0.9);
-      if (o % 2048 === 2047) yield;
+      if (o % 1024 === 1023) yield;
     }
     // loose stones roughen the bed and the wet lip; the walls get real rock below
     const Q = P.slice();
@@ -482,7 +482,17 @@ export class Cascades {
     g.setAttribute('position', new THREE.BufferAttribute(Q, 3));
     g.setAttribute('aWet', new THREE.BufferAttribute(wet, 1));
     g.setIndex(new THREE.BufferAttribute(own ? idx.slice(0, t) : idx, 1));
-    g.computeVertexNormals();
+    // (three's computeVertexNormals, a few thousand triangles at a time)
+    const N = new Float32Array(count * 3), tris = g.index.array;
+    for (let i = 0; i < tris.length; i += 3) {
+      const a = tris[i] * 3, b = tris[i + 1] * 3, c = tris[i + 2] * 3;
+      const px = Q[c] - Q[b], py = Q[c + 1] - Q[b + 1], pz = Q[c + 2] - Q[b + 2], qx = Q[a] - Q[b], qy = Q[a + 1] - Q[b + 1], qz = Q[a + 2] - Q[b + 2];
+      const mx = py * qz - pz * qy, my = pz * qx - px * qz, mz = px * qy - py * qx;
+      N[a] += mx; N[a + 1] += my; N[a + 2] += mz; N[b] += mx; N[b + 1] += my; N[b + 2] += mz; N[c] += mx; N[c + 1] += my; N[c + 2] += mz;
+      if (i % 24576 === 24573) yield;
+    }
+    for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     g.computeBoundingSphere();
     yield;
     const root = new THREE.Group();
@@ -546,8 +556,8 @@ export class Cascades {
             const ss = s + (rnd() - 0.5) * sp * 0.5, yy = y + (rnd() - 0.5) * sp * 0.4;
             for (let d = W * 0.2; d < W * 0.5 + 50; d += 0.4) { const [x, z] = at(ss, side * d); if (hAt(x, z) > yy) { slab(x, z, yy, false); break; } }
           }
+          yield;
         }
-        yield;
       }
       // and any natural cliff around it that the cut left bare
       const key3 = (x, y, z) => `${Math.round(x / sp)},${Math.round(y / sp)},${Math.round(z / sp)}`, have = new Set();
@@ -776,7 +786,7 @@ export class Cascades {
           const j = Math.floor((it.h0 - P[i][2]) / vc), m = Math.floor((P[i][1] + uw) / vc);
           if (j >= 0 && j < vnv && m >= 0 && m < vnu) flow[j * vnu + m] += 1;
         }
-        if (r % 40 === 39) yield;
+        if (r % 5 === 4) yield;
       }
       const top = [...flow].filter((v) => v > 0).sort((p, q) => p - q), ref = top[Math.floor(top.length * 0.85)] || 1;
       for (let i = 0; i < flow.length; i++) flow[i] = Math.min(1.3, flow[i] / ref);

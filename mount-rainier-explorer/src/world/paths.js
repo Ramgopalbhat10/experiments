@@ -690,7 +690,14 @@ class RibbonBuilder {
       const lx = x - tz * hw, lz = z + tx * hw, rx = x + tz * hw, rz = z - tx * hw;
       let hl = hf.heightAt(lx, lz), hr = hf.heightAt(rx, rz);
       if (type === 'stream') { const hc = hf.heightAt(x, z); hl = Math.min(hl, hc + 0.3); hr = Math.min(hr, hc + 0.3); }
-      if (type === 'road') { const hc = hf.heightAt(x, z); const m = (hl + hr + 2 * hc) / 4; hl = Math.max(m, hl); hr = Math.max(m, hr); }   // graded level, but never under the bank
+      if (type === 'road') {
+        // graded nearly level, on fill where a gorge has been cut under its edge, and never under the bank
+        hl = hf.baseHeightAt(lx, lz); hr = hf.baseHeightAt(rx, rz);
+        const m = (hl + hr + 2 * hf.baseHeightAt(x, z)) / 4;
+        // (a taller bank is a cutting: following it up would tip the road over)
+        const lip = (h) => (h > m && h - m < 0.9 ? h : m);
+        hl = lip(hl); hr = lip(hr);
+      }
       this.pos.push(lx, hl + lift, lz, rx, hr + lift, rz);
       hf.normalAt(x, z, _n);
       this.nrm.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);
@@ -700,7 +707,10 @@ class RibbonBuilder {
       // no trail is painted down a cliff
       const nx_ = rs[inx * 2], nz_ = rs[inx * 2 + 1], cliff = type !== 'stream' && i < count - 1 && Math.abs(hf.heightAt(nx_, nz_) - hf.heightAt(x, z)) > 1.1 * Math.hypot(nx_ - x, nz_ - z);
       // nor one along a river bed under its bridge
-      const under = type === 'trail' && hf.bridges?.deckAt((x + nx_) / 2, (z + nz_) / 2, 1) != null;
+      const mx = (x + nx_) / 2, mz = (z + nz_) / 2;
+      const under = type === 'trail' ? hf.bridges?.deckAt(mx, mz, 1) != null
+        // over a gorge the stone bridge has its own roadway
+        : type === 'road' && hf.baseHeightAt(mx, mz) - hf.heightAt(mx, mz) > 2;
       if (i < count - 1 && !cliff && !under && !this.skip?.((x + nx_) / 2, (z + nz_) / 2, kind)) {
         const a = base + i * 2;
         this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
