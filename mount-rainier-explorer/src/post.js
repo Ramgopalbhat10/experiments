@@ -358,6 +358,7 @@ export class Post {
     if (opts.overlay) {
       const ac = r.autoClear;
       r.autoClear = false;
+      r.setRenderTarget(this.rt);   // the shafts pass leaves its own small target bound
       r.clearDepth();
       r.render(opts.overlay.scene, opts.overlay.camera);
       r.autoClear = ac;

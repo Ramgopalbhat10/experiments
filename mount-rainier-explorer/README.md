@@ -95,7 +95,8 @@ Gamepads and touch screens (virtual joystick) also work.
 - Winter loads the conifers and roofs with snow, and vine maples stand bare.
 
 **Play**
-- First-person hands holding each item: an orange walkie-talkie with an LCD, a compass with a live needle, the topo map showing where you are, a disposable camera, binoculars, a flashlight and trekking poles.
+- First-person hands holding each item, modelled part by part in physically based surfaces (`gear.js`): a scuffed orange handheld radio with an LCD, a brass compass with a live needle under glass, the folded topo map showing where you are, a card-sleeved single-use camera, armoured binoculars with coated lenses, a knurled flashlight and cork-gripped trekking poles. They reflect the current sky, sun and treeline as you turn.
+- Walkable footbridges where trails cross rivers: log spans over the smaller ones, suspension bridges over the wide glacial beds (`footbridges.js`).
 - Energy drains as you hike and comes back from cooking (coffee, huckleberry oatmeal, chili, s'mores and more) and sleep.
 - Camp anywhere flat: dome tent, stone fire ring with flames, embers, smoke and flickering light, plus a stove with a steaming pot.
 - The radio plays procedural fingerpicked guitar in five tracks (Karplus–Strong strings, no audio files). There's also procedural wind, water, birdsong, marmots and footsteps.

@@ -353,7 +353,7 @@ export class Game {
       this.viewmodel.update(dt, {
         speed: c.speed, time, yaw: c.yaw, lookDX: c.lookDelta.x / Math.max(dt, 1e-3) * 0.016, lookDY: c.lookDelta.y / Math.max(dt, 1e-3) * 0.016,
         light: this.atmo.uniforms.uLightColor.value, ambient: this.atmo.uniforms.uAmbient.value,
-        flashOn: this.flashOn, aspect: camera.aspect,
+        flashOn: this.flashOn, aspect: camera.aspect, sunDir: this.atmo.lightDir,
       });
     }
     c.lookDelta.x = c.lookDelta.y = 0;
