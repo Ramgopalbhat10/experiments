@@ -1,0 +1,7 @@
+const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path');const H=__dirname,W=path.join(H,'..','..','.cache','bake');
+const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[0]);const f=u.startsWith('/three/')?path.join(H,'..','node_modules','three')+'/'+u.slice(7):u.startsWith('/bake/')?W+u.slice(5):u.startsWith('/dl/')?path.join(H,'..','..','.cache','polyhaven')+u.slice(3):H+u;fs.readFile(f,(e,d)=>{if(e){s.writeHead(404);return s.end()}s.writeHead(200,{'content-type':({'.html':'text/html','.js':'text/javascript','.jpg':'image/jpeg'})[path.extname(f)]||'application/octet-stream'});s.end(d)})}).listen(0);
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});const p=await b.newPage();p.on('pageerror',e=>console.log(e.message));p.on('console',m=>m.type()==='error'&&console.log(m.text()));
+await p.goto(`http://localhost:${srv.address().port}/bough.html`);await p.waitForFunction(()=>window.ready);const sel=JSON.parse(fs.readFileSync(W+'/sel.json'));
+const SH=JSON.parse(fs.readFileSync(H+'/'+(process.argv[2]||'shots.json')));
+for(const q of SH){const o=await p.evaluate(([q,s])=>bake(q,s),[q,sel]);for(const k of ['color','normal','depth'])fs.writeFileSync(`${S}/bake/c_${q.name}_${k}.png`,Buffer.from(o[k].split(',')[1],'base64'));}
+await b.close();srv.close();})()

@@ -1,0 +1,28 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/three/build/three.module.js"}}</script><script type="module">
+import * as THREE from 'three';import {GLTFLoader} from '/three/examples/jsm/loaders/GLTFLoader.js';const gc={};
+const r=new THREE.WebGLRenderer({antialias:false,preserveDrawingBuffer:true,alpha:true});r.setPixelRatio(1);r.toneMapping=THREE.NoToneMapping;
+const f32=async u=>new Float32Array(await (await fetch(u)).arrayBuffer()),u32=async u=>new Uint32Array(await (await fetch(u)).arrayBuffer());
+const tl=new THREE.TextureLoader();const tc={};
+
+window.bake=async(shot,sel)=>{const {parts,view,W,H,x1,v0,v1}=shot;
+  const g=new THREE.Group(),ms=[];
+  for(const q of parts){const e=sel.find(x=>x.name===q.n);const h=new THREE.Group();
+   if(q.m){const gl=gc[q.m]||(gc[q.m]=await new GLTFLoader().loadAsync('/dl/'+q.m));const o=gl.scene.children[q.i].clone(true);o.position.set(0,0,0);const w=new THREE.Group();w.add(o);w.rotation.set((q.rx||0)*Math.PI/180,(q.ry||0)*Math.PI/180,(q.rz||0)*Math.PI/180,'ZXY');w.scale.set(q.s||1,(q.s||1)*(q.sy||1),q.s||1);w.position.set(q.dx||0,q.dy||0,q.dz||0);
+     const an=q.m.split('/')[0];if(!tc[an]){tc[an]=await tl.loadAsync('/dl/'+an+'_Alpha.png');tc[an].flipY=false;tc[an].wrapS=tc[an].wrapT=THREE.RepeatWrapping;}o.traverse(m=>{if(m.isMesh){m.userData.a=tc[an];m.userData.c=new THREE.MeshBasicMaterial({map:m.material.map,alphaMap:tc[an],alphaTest:.5,side:2});ms.push(m)}});g.add(w);continue;}
+   for(const k of e.prims){const b=new THREE.BufferGeometry();const n=`/bake/${e.name}_${k}_`;
+    b.setAttribute('position',new THREE.BufferAttribute(await f32(n+'p.bin'),3));b.setAttribute('normal',new THREE.BufferAttribute(await f32(n+'n.bin'),3));b.setAttribute('uv',new THREE.BufferAttribute(await f32(n+'u.bin'),2));b.setIndex(new THREE.BufferAttribute(await u32(n+'i.bin'),1));
+    const tu='/dl/'+e.asset+'/'+e['tex_'+k];if(!tc[tu]){tc[tu]=await tl.loadAsync(tu);tc[tu].flipY=false;tc[tu].colorSpace=THREE.SRGBColorSpace;tc[tu].wrapS=tc[tu].wrapT=THREE.RepeatWrapping;}
+    const m=new THREE.Mesh(b,new THREE.MeshBasicMaterial({map:tc[tu],side:2}));m.userData.c=m.material;ms.push(m);h.add(m);}
+   h.scale.set(q.s||1,(q.s||1),(q.s||1)*(q.mz?-1:1));h.position.x=q.dx||0;h.position.y=q.dy||0;h.rotation.set((q.rx||0)*Math.PI/180,(q.ry||0)*Math.PI/180,(q.rz||0)*Math.PI/180);g.add(h);}
+  const s=new THREE.Scene();s.add(g);
+  const c=new THREE.OrthographicCamera(shot.x0||0,x1,v1,v0,0.01,40);
+  if(view==='top'){c.up.set(0,0,-1);c.position.set(0,15,0);c.lookAt(0,0,0);}else{c.position.set(0,0,15);c.lookAt(0,0,0);}
+  c.updateMatrixWorld();r.setSize(W,H);const out={};
+  for(const k of ['color','normal','depth']){
+    ms.forEach(m=>m.material=k==='color'?m.userData.c:new THREE.ShaderMaterial({side:2,uniforms:{am:{value:m.userData.a||null},ua:{value:m.userData.a?1:0},nk:{value:k==='normal'?1:0}},
+     vertexShader:'varying float z;varying vec2 u;varying vec3 n;void main(){u=uv;n=normalMatrix*normal;vec4 p=modelViewMatrix*vec4(position,1.);z=p.z+15.;gl_Position=projectionMatrix*p;}',
+     fragmentShader:'uniform sampler2D am;uniform float ua,nk;varying float z;varying vec2 u;varying vec3 n;void main(){if(ua>.5&&texture2D(am,u).g<.5)discard;vec3 q=normalize(n);if(!gl_FrontFacing)q=-q;gl_FragColor=vec4(nk>.5?q*.5+.5:vec3(clamp(z/3.+.5,0.,1.)),1.);}'}));
+    r.outputColorSpace=k==='color'?THREE.SRGBColorSpace:THREE.LinearSRGBColorSpace;r.setClearColor(0,0);r.render(s,c);out[k]=r.domElement.toDataURL('image/png');}
+  if(!parts[0].m)ms.forEach(m=>m.geometry.dispose());return out;};
+window.ready=1;
+</script>

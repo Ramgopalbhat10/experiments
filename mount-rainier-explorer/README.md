@@ -39,6 +39,7 @@ Any static file server works. Options go in the URL:
 | **1–8** or wheel (first person) | Gear: hands, map, compass, radio, camera, binoculars, flashlight, trekking poles |
 | Left click | Use held gear (unfold map, radio on/off, photo, binoculars, flashlight) |
 | Right mouse | Look through binoculars; the rangefinder shows distance, elevation and what you're looking at |
+| **Q** | Throw a stone: it bounces, clatters off trunks, splashes, or skips across a lake if thrown flat |
 | **C** / **E** | Make camp / camp menu: light the fire, cook, sleep, stargaze, pack up |
 | **G** | Lie back and stargaze (**X** toggles constellation lines) |
 | **Enter** | Radio the ranger in plain words (needs a Jev key, see below) |
@@ -75,7 +76,7 @@ Gamepads and touch screens (virtual joystick) also work.
 **Look (photo-real materials)**
 - Photo-scanned models from Poly Haven (CC0): mossy and grey boulders, rock faces, ferns, stumps, fallen trunks and branches, and small plants, simplified to three levels of detail and placed by the same ecology rules (ferns carpet the low forest, pebbles thicken on thin alpine soils).
 - Conifers are built from branch sprays baked from a scanned fir sapling's real needles: Douglas fir with open crowns and dead lower limbs, drooping hemlocks, and narrow subalpine fir spires, with bark-textured trunks, mid-distance meshes and impostors rendered from the same trees.
-- Huckleberry, vine maple and deciduous crowns use leaf clumps baked from a scanned shrub; the season's palette colours the real leaves (crimson huckleberry, gold vine maple).
+- Huckleberry, vine maple and deciduous crowns use sprays baked from scanned shrubs; the season's palette colours the real leaves (crimson huckleberry, gold vine maple).
 - Ground, trails, roads and buildings use scanned textures (grass, forest floor, cliff, talus, snow, gravel; plank siding, stone, shingles). Beyond the near field the ground takes its colour from Sentinel‑2 imagery with the satellite's own shading divided out.
 - A physically based atmosphere (Hillaire 2020: Rayleigh and Mie scattering, ozone, multiple scattering): the sky, the colour of the sunlight and sky light, and the aerial perspective that turns distant ridges blue come from one model, from noon through golden hour and twilight to the moonlit night.
 - Volumetric clouds raymarched through 3D Perlin-Worley noise with sunlit tops, flat grey bases and silver linings, temporally accumulated, and casting moving shadows across the terrain.
@@ -85,6 +86,13 @@ Gamepads and touch screens (virtual joystick) also work.
 - Conifer needles let light through when the sun is behind them and scatter it inside the crown; broadleaf crowns grow in lobes on real limbs. The forest floor is needle duff and moss.
 - Screen-space ambient occlusion (depth only, half resolution, medium and high quality) grounds shrubs, trees and rocks. Conifers are self-shadowed inside the crown.
 - Real night sky: bright-star catalogue and constellations rotated by local sidereal time for the in-game date, plus a Milky Way along the true galactic plane.
+
+**How it responds**
+- Plants bend aside as you push through them and spring back behind you; bushes, grass, sedges and ferns all share one set of touch points.
+- Boots leave lugged prints in snow and dirt, and kick up dust, snow, needles or spray depending on the ground. Wading slows you, and landing from a jump gives at the knees.
+- Loose stones and fir cones are rigid bodies: they roll when nudged, run on down steep slopes, bounce harder on rock than on duff, and sink or skip in water. Boots and stones send rings across the lakes and their reflections.
+- You can't stride off a cliff or straight up one: the hiker follows the edge.
+- Winter loads the conifers and roofs with snow, and vine maples stand bare.
 
 **Play**
 - First-person hands holding each item: an orange walkie-talkie with an LCD, a compass with a live needle, the topo map showing where you are, a disposable camera, binoculars, a flashlight and trekking poles.
