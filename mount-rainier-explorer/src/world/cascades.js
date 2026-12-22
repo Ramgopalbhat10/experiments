@@ -61,6 +61,9 @@ function trimScan(g) {
   return (g.userData.trimmed = r);
 }
 
+/** Samples kept along each drop's path. */
+const PATH_N = 128;
+
 export class Cascades {
   constructor(hf, paths, atmo, props = null) {
     this.hf = hf;
@@ -72,6 +75,7 @@ export class Cascades {
     this.group.name = 'cascades';
     this.items = [];
     this.detail = 1;   // level-of-detail reach, by quality
+    this.drops = 1;    // how many drops the falls are made of, by quality
     this.waterMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
       key: 'cascade2',
       pullToCamera: 0.9997,
@@ -99,6 +103,8 @@ export class Cascades {
         float torn = smoothstep(0.24, 0.62, texture2D(uMosaic, vec2(x * 0.2 + id * 5.1, t * 0.24 + 0.6)).b);
         body *= mix(1.0, smoothstep(0.26, 0.66, fib + 0.12) * (0.35 + 0.65 * torn), smoothstep(0.35, 0.8, fall));
         float froth = smoothstep(0.3, 0.8, c.r * 0.5 + b.a * 0.5);
+        // on the drop the foam is drawn by the web and the drops in front; the strand is the clear water under them
+        body *= mix(1.0, 0.3, smoothstep(0.3, 0.8, fall));
         float white = body * (0.45 + 0.55 * froth) * (0.75 + 0.35 * fall);
         diffuseColor.rgb = mix(vec3(0.07, 0.08, 0.082), vec3(0.88, 0.9, 0.91), clamp(white * 1.35, 0.0, 1.0));
         diffuseColor.a = clamp(max(body * (0.5 + 0.4 * froth), edge * 0.2), 0.0, 1.0) * smoothstep(0.0, 1.0, vFlow.y);
@@ -113,15 +119,67 @@ export class Cascades {
       vertexPars: 'attribute vec4 aVeil; varying vec4 vVeil;',
       vertexBegin: 'vVeil = aVeil;',
       fragmentPars: 'varying vec4 vVeil; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; uniform float uSeason;',
-      // vVeil: x metres across, y seconds of fall, z how much water runs here, w 0 lip .. 1 foot
+      // vVeil: x metres across, y metres of fall, z how much water runs here, w 0 lip .. 1 foot
       colorFragment: /* glsl */ `
-        float t = vVeil.y - uTime, x = vVeil.x;
-        float wav = (texture2D(uMosaic, vec2(x * 0.05, t * 0.17)).r - 0.5) * 2.2 + (texture2D(uMosaic, vec2(x * 0.21 + 0.4, t * 0.5)).g - 0.5) * 0.7;
-        float a1 = texture2D(uMosaic, vec2((x + wav) * 0.085, t * 0.16)).g, a2 = texture2D(uMosaic, vec2((x + wav) * 0.31 + 0.3, t * 0.33 + 0.2)).b, a3 = vnoise(vec2((x + wav * 0.4) * 5.0 + 7.0, t * 1.5)), a4 = mix(0.5, vnoise(vec2((x + wav * 0.2) * 14.0, t * 3.1)), 1.0 - smoothstep(0.03, 0.1, fwidth(x)));
-        float n = a1 * 0.52 + a2 * 0.28 + a3 * 0.12 + a4 * 0.08;
-        diffuseColor.rgb = vec3(0.8, 0.83, 0.85) * mix(0.62, 1.05, smoothstep(0.3, 0.75, a4 * 0.5 + a3 * 0.5));
-        diffuseColor.a = smoothstep(0.4, 0.8, n + vVeil.z * 0.2 - 0.08 + 0.14 * vVeil.w * vVeil.w) * smoothstep(0.02, 0.5, vVeil.z) * mix(0.6, 0.92, vVeil.w) * step(uSeason, 1.5);`,
+        // a web of foam carried down by the flow. The pattern is laid out in metres, not seconds, so it keeps
+        // its shape at any speed: two copies slide with the water and take turns while the other starts over
+        float x = vVeil.x, y = vVeil.y, amt = vVeil.z, spd = 1.6 + 6.2 * sqrt(vVeil.w);
+        float jit = vnoise(vec2(x * 0.22, y * 0.08)) * 0.7, web = 0.0, fine = 0.0;
+        for (int k = 0; k < 2; k++) {
+          float ph = fract(uTime * 0.9 + jit + float(k) * 0.5), wt = 1.0 - abs(2.0 * ph - 1.0);
+          vec2 q = vec2(x, y - spd * (ph - 0.5) / 0.9) + float(k) * vec2(17.3, 9.1);
+          q += (vec2(vnoise(q * vec2(1.3, 0.8)), vnoise(q * vec2(1.1, 0.9) + 5.0)) - 0.5) * vec2(0.9, 0.5);
+          float r1 = vnoise(q * vec2(2.6, 0.9)), r2 = vnoise(q * vec2(6.4, 2.4) + 3.0);
+          float g = vnoise(q * vec2(13.0, 6.5)) * 0.6 + vnoise(q * vec2(29.0, 15.0)) * 0.4;
+          web += wt * (r1 * 0.5 + r2 * 0.5); fine += wt * g;
+        }
+        fine = mix(0.5, fine, 1.0 - smoothstep(0.05, 0.16, fwidth(x)));
+        float sheet = web * 0.72 + fine * 0.42 + amt * 0.42;
+        float body = smoothstep(0.74, 1.08, sheet) * smoothstep(0.03, 0.4, amt);
+        diffuseColor.rgb = mix(vec3(0.3, 0.37, 0.4), vec3(0.78, 0.82, 0.84), smoothstep(0.78, 1.2, sheet + fine * 0.2));
+        diffuseColor.a = max(body * 0.88, 0.07 * smoothstep(0.1, 0.6, amt)) * step(uSeason, 1.5);`,
       lightsEnd: 'reflectedLight.directDiffuse *= 0.6; reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.07 + uAmbient * 0.1);',
+    });
+    // drops and clots of broken water, each following one simulated path down the rock (see _build)
+    this.dropMat = (tex, rows) => lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
+      key: 'drops',
+      uniforms: { uPath: { value: tex }, uRows: { value: rows } },
+      vertexPars: `attribute vec4 aDrop; varying vec4 vDrop; varying float vLit; uniform sampler2D uPath; uniform float uRows, uSeason;
+        vec4 dropAt(float s, float row) { float x = s * ${(PATH_N - 1).toFixed(1)}, i = floor(x); return mix(texelFetch(uPath, ivec2(int(i), int(row)), 0), texelFetch(uPath, ivec2(int(min(i + 1.0, ${(PATH_N - 1).toFixed(1)})), int(row)), 0), x - i); }`,
+      // aDrop: path, phase, size, seed. Texture: position, w = 10 x duration + how broken the water is
+      vertexBegin: `{
+        float dur = floor(texelFetch(uPath, ivec2(0, int(aDrop.x)), 0).w / 10.0) * 0.05;
+        float s = fract(uTime / dur + aDrop.y), ds = 0.012 / dur;
+        vec4 p0 = dropAt(s, aDrop.x), p1 = dropAt(min(s + ds, 1.0), aDrop.x), pm = dropAt(max(s - ds, 0.0), aDrop.x);
+        float broken = p0.w * 0.1 - floor(p0.w * 0.1);
+        vec3 h = fract(vec3(aDrop.w * 7.13, aDrop.w * 13.7, aDrop.w * 29.1)) - 0.5;
+        vec3 P = p0.xyz + h * (0.25 + 0.5 * broken) * vec3(1.0, 0.7, 1.0), Vt = p1.xyz - pm.xyz;
+        vec3 toE = cameraPosition - P; float dist = length(toE); toE /= dist;
+        vec3 ax = Vt - dot(Vt, toE) * toE; float al = length(ax); ax = al > 1e-4 ? ax / al : vec3(0.0, 1.0, 0.0);
+        vec3 sd = normalize(cross(ax, toE));
+        float r = aDrop.z * (0.7 + 0.8 * broken), px = dist * 0.0011, rr = max(r, px);
+        float tw = aDrop.w * 6.283; vec2 c = position.xy;
+        transformed = P + sd * c.x * rr + ax * c.y * (rr + min(al, 0.35) * 0.75);
+        vDrop = vec4(c, aDrop.w * 91.0, min(1.0, r / rr) * smoothstep(0.0, 0.04, s) * (1.0 - smoothstep(0.93, 1.0, s)) * mix(0.55, 1.0, broken) * step(uSeason, 1.5));
+        // water deep in the stream is shaded by the water in front; the thrown outer drops are bright
+        vLit = clamp(0.62 + dot(h * (0.25 + 0.5 * broken), normal) * 1.5 + 0.3 * fract(aDrop.w * 57.3) - 0.12, 0.3, 1.05);
+        if (uSeason > 1.5) transformed = P;
+      }`,
+      fragmentPars: 'varying vec4 vDrop; varying float vLit; uniform vec3 uLightColor, uAmbient;',
+      colorFragment: /* glsl */ `
+        // not a round puff: a ragged knot of water with drops flung off it
+        vec2 q = vDrop.xy * 1.7 + vDrop.z;
+        float rim = 1.0 - dot(vDrop.xy, vDrop.xy), kn = vnoise(q * 1.6) * 0.6 + vnoise(q * 4.3) * 0.4;
+        float k = rim * 0.75 + (kn - 0.5) * 1.5;
+        diffuseColor.rgb = mix(vec3(0.62, 0.72, 0.78), vec3(0.95, 0.96, 0.97), vLit) * vLit * mix(0.7, 1.12, smoothstep(0.3, 0.75, vnoise(q * 2.7 + 11.0) * 0.6 + vDrop.y * 0.25 + 0.2));
+        diffuseColor.a = smoothstep(0.32, 0.62, k) * smoothstep(0.0, 0.25, rim) * vDrop.w * 0.72;
+        if (diffuseColor.a < 0.01) discard;`,
+      lightsEnd: /* glsl */ `{
+        // drops scatter most of the light onward: they blaze against the sun
+        float fw = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 4.0);
+        reflectedLight.directDiffuse *= 0.72 + 1.3 * fw;
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.05 + uAmbient * 0.1);
+      }`,
     });
     this.poolMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
       key: 'pool2',
@@ -604,24 +662,102 @@ export class Cascades {
     water.receiveShadow = true;
     root.add(water);
 
+    // --- drops: water thrown down the real rock face, under gravity and drag, glancing off every
+    // ledge it meets and bursting on the pool. The paths are kept in a texture; the GPU runs thousands
+    // of drops along them.
+    const flow = new Float32Array(vnu * vnv);
+    {
+      let sd = (Math.abs(Math.round(it.x * 13 + it.z * 7)) % 99991) + 1;
+      const rn = () => (sd = (sd * 48271) % 2147483647) / 2147483647, gs = () => rn() + rn() + rn() - 1.5;
+      const rows = 320, tex = new Float32Array(rows * PATH_N * 4), dt = 1 / 120, streams = [];
+      for (let k = 0, n = Math.max(3, Math.round(W / 3.2)); k < n; k++) streams.push([((k + 0.5) / n - 0.5) * W * 0.5 + gs() * W * 0.05, k === Math.floor(n * 0.45) ? 2.6 : 0.5 + rn() * 1.2]);
+      const tot = streams.reduce((q, v) => q + v[1], 0);
+      for (let r = 0; r < rows; r++) {
+        let pick = rn() * tot, c = streams[0];
+        for (const q of streams) { c = q; if ((pick -= q[1]) < 0) break; }
+        const tu = c[0] + gs() * (rn() < 0.7 ? 0.42 : 1.1) * sc, P = [];
+        let a = -2.6, u = tu * 0.6, y = hAt(it.x + dx * a + ux * u, it.z + dz * a + uz * u) + 0.12, va = 1.7 + rn() * 1.1, vu = tu * 0.4 / (2.6 / va), vy = 0, br = 0.12, t = 0, wet = 0;
+        for (let n = 0; n < 1100; n++, t += dt) {
+          vy -= 9.81 * dt;
+          const v = Math.hypot(va, vu, vy), k = 1 - Math.min(0.5, v * 0.115 * dt);   // tops out near 9 m/s
+          va *= k; vu *= k; vy *= k;
+          a += va * dt; u += vu * dt; y += vy * dt;
+          br = Math.min(1, br * (1 - 0.35 * dt) + Math.max(0, -vy - 3) * 0.1 * dt);
+          if (a < 0.6 && y > it.h0 - 1.6) {
+            const bed = hAt(it.x + dx * a + ux * u, it.z + dz * a + uz * u) + 0.12;
+            if (y < bed) { y = bed; vy = 0; va = Math.max(va, 1.6); }
+          }
+          if (y < it.h0 - 0.5) {
+            const f = frontAt(u, y) + 0.12;
+            if (a < f && f - a < 3) {
+              const gu = clamp((frontAt(u + 0.2, y) - frontAt(u - 0.2, y)) / 0.4, -1.6, 1.6), gy = clamp((frontAt(u, y + 0.2) - frontAt(u, y - 0.2)) / 0.4, -2.5, 2.5), l = Math.hypot(1, gu, gy);
+              const na = 1 / l, nu2 = -gu / l, ny = -gy / l, vn = va * na + vu * nu2 + vy * ny;
+              a = f;
+              if (vn < 0) {
+                const e = 1 + (vn < -1.5 ? 0.12 + rn() * 0.38 : 0), hit = Math.min(1, Math.max(0, -vn - 0.8) * 0.3);
+                va -= e * vn * na; vu -= e * vn * nu2; vy -= e * vn * ny;
+                va += hit * rn() * 1.2; vu += hit * gs() * 2.4; vy += hit * rn() * 1.0;
+                br = Math.min(1, br + hit * 0.6);
+              }
+              vu *= 1 - 0.9 * dt; vy *= 1 - 0.5 * dt;
+              if (vy > -1.2) vy -= 5 * dt;
+            }
+          }
+          if (Math.abs(u) > uw * 0.9) vu *= -0.4, u = clamp(u, -uw * 0.9, uw * 0.9);
+          if (y < poolY && !wet) { wet = t; y = poolY; br = 1; const v0 = Math.min(8, -vy); vy = v0 * (0.12 + rn() * rn() * 0.5); va = va * 0.3 + gs() * v0 * 0.22 + 0.5; vu = vu * 0.3 + gs() * v0 * 0.25; }
+          if (wet && (y < poolY || t - wet > 0.9)) { P.push([a, u, y, br]); break; }
+          P.push([a, u, y, br]);
+        }
+        const dur = Math.max(1, Math.round(P.length * dt / 0.05));
+        for (let i = 0; i < PATH_N; i++) {
+          const q = i / (PATH_N - 1) * (P.length - 1), j = Math.min(P.length - 2, Math.floor(q)), g = q - j, A = P[j], B = P[j + 1], o2 = (r * PATH_N + i) * 4;
+          const sa = mix(A[0], B[0], g), su = mix(A[1], B[1], g), sy = mix(A[2], B[2], g);
+          tex[o2] = it.x + dx * sa + ux * su; tex[o2 + 1] = sy; tex[o2 + 2] = it.z + dz * sa + uz * su;
+          tex[o2 + 3] = dur * 10 + clamp(mix(A[3], B[3], g), 0, 0.98) * 9.9;
+        }
+        for (let i = 0; i < P.length; i += 2) {
+          const j = Math.floor((it.h0 - P[i][2]) / vc), m = Math.floor((P[i][1] + uw) / vc);
+          if (j >= 0 && j < vnv && m >= 0 && m < vnu) flow[j * vnu + m] += 1;
+        }
+        if (r % 40 === 39) yield;
+      }
+      const top = [...flow].filter((v) => v > 0).sort((p, q) => p - q), ref = top[Math.floor(top.length * 0.85)] || 1;
+      for (let i = 0; i < flow.length; i++) flow[i] = Math.min(1.3, flow[i] / ref);
+      const pt = new THREE.DataTexture(tex, PATH_N, rows, THREE.RGBAFormat, THREE.FloatType);
+      pt.needsUpdate = true;
+      const count = Math.round(clamp(W * H * 42, 5000, 15000) * this.drops), ad = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) { ad[i * 4] = Math.floor(rn() * rows); ad[i * 4 + 1] = rn(); ad[i * 4 + 2] = (0.03 + 0.15 * Math.pow(rn(), 3.2)) * Math.sqrt(sc); ad[i * 4 + 3] = rn(); }
+      const dg = new THREE.InstancedBufferGeometry();
+      dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+      dg.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap(() => [dx * 0.75, 0.66, dz * 0.75]), 3));
+      dg.setAttribute('aDrop', new THREE.InstancedBufferAttribute(ad, 4));
+      dg.setIndex([0, 1, 2, 0, 2, 3]);
+      dg.instanceCount = count;
+      dg.boundingSphere = new THREE.Sphere(new THREE.Vector3(it.x + dx * 4, it.h0 - H / 2, it.z + dz * 4), H * 0.6 + W + 8);
+      const drops = new THREE.Mesh(dg, this.dropMat(pt, rows));
+      drops.renderOrder = 9;
+      drops.receiveShadow = true;
+      drops.userData.tex = pt;
+      root.add(drops);
+    }
+    yield;
+
     // the veil: a loose curtain hung just proud of the rock, thick where the strands crowd
     {
-      let D = dens.map((v) => Math.min(v, 2));
+      let D = flow.map((v, i) => v * 0.85 + Math.min(dens[i], 2) * 0.12);
       const blur = (F, ku, kv) => { const o2 = new Float32Array(F.length); for (let j = 0; j < vnv; j++) for (let i = 0; i < vnu; i++) { let a = 0, w = 0; for (let q = -kv; q <= kv; q++) for (let p = -ku; p <= ku; p++) { const g = 1 / (1 + p * p + q * q * 0.3); a += (F[clamp(j + q, 0, vnv - 1) * vnu + clamp(i + p, 0, vnu - 1)]) * g; w += g; } o2[j * vnu + i] = a / w; } return o2; };
-      D = blur(D, 2, 3);
+      D = blur(D, 1, 2);
       const F = new Float32Array(vnu * vnv);
       for (let j = 0; j < vnv; j++) for (let i = 0; i < vnu; i++) F[j * vnu + i] = frontAt(-uw + (i + 0.5) * vc, it.h0 - j * vc);
       const F2 = blur(F, 2, 3), qp = [], qv = [], qi = [];
-      let time = 0, speed = 1.5;
       for (let j = 0; j < vnv; j++) {
         const drop = j * vc, w = clamp(drop / H, 0, 1);
         for (let i = 0; i < vnu; i++) {
           const u = -uw + (i + 0.5) * vc, q = j * vnu + i, a = Math.max(F2[q], F[q]) * 0.5 + F2[q] * 0.5 + 0.42 + 0.35 * w;
           qp.push(it.x + dx * a + ux * u, it.h0 - drop + 0.1, it.z + dz * a + uz * u);
-          qv.push(u, time, clamp(D[q] * (1.15 + 0.5 * w), 0, 1) * smoothstep(0, 1.5, drop) * (i === 0 || i === vnu - 1 ? 0 : 1), w);
+          qv.push(u, drop, clamp(D[q] * (1.0 + 0.3 * w), 0, 1) * smoothstep(0, 1.5, drop) * (i === 0 || i === vnu - 1 ? 0 : 1), w);
           if (i && j) qi.push(q - vnu - 1, q - 1, q, q - vnu - 1, q, q - vnu);
         }
-        speed = Math.min(8, speed + 3.2 * vc / speed); time += vc / speed;
       }
       const qg = new THREE.BufferGeometry();
       qg.setAttribute('position', new THREE.Float32BufferAttribute(qp, 3));
@@ -901,7 +1037,7 @@ export class Cascades {
         while (performance.now() - t0 < budget) if (it.job.next().done) { it.job = null; break; }
       } else if (d > DROP_AT && it.root) {
         this.group.remove(it.root);
-        it.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); });
+        it.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); if (o.userData.tex) { o.userData.tex.dispose(); o.material.dispose(); } });
         it.root = null;
       }
       if (it.root) live.push([d, it]);

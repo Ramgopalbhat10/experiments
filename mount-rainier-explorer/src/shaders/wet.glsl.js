@@ -11,7 +11,7 @@ export const WET_PARS = /* glsl */ `
     float w = uDamp * smoothstep(0.955, 0.99, flat_);
     if (w < 0.01) return;
     float n = vnoise(wp.xz * 0.37 + 3.0) * 0.5 + vnoise(wp.xz * 1.13) * 0.32 + vnoise(wp.xz * 4.1 + 9.0) * 0.18;
-    float t = 0.8 - 0.2 * w - 0.14 * hollow, fine = 1.0 - smoothstep(60.0, 160.0, dist);
+    float t = 0.8 - 0.2 * w - 0.14 * hollow, fine = 1.0 - smoothstep(35.0, 110.0, dist);
     gPuddle = smoothstep(t, t + 0.035, n) * w * fine;
     gDamp = max(gPuddle, smoothstep(t - 0.3, t, n) * uDamp * smoothstep(0.8, 0.97, flat_));
     albedo *= mix(1.0, 0.5, gDamp);
@@ -22,13 +22,15 @@ export const WET_PARS = /* glsl */ `
 export const WET_LIGHT = /* glsl */ `
   if (gDamp > 0.01) {
     vec3 Vq = normalize(cameraPosition - vWorldPos);
+    // far off, a lit speck smaller than a pixel would only sparkle
+    float near_ = 1.0 - smoothstep(50.0, 170.0, distance(cameraPosition, vWorldPos));
     // how much sun reaches this spot, read back from the shadowed light
     vec3 full_ = BRDF_Lambert(diffuseColor.rgb) * uLightColor * max(dot(nW_, uSunDir), 0.04);
     float sun_ = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(dot(full_, vec3(1.0)), 1e-5), 0.0, 1.0);
     // damp soil: a broad broken sheen toward the sun
     vec3 Rd = reflect(-Vq, normalize(nW_ + vec3(0.0, 0.35, 0.0)));
     float fd = 0.03 + 0.97 * pow(1.0 - max(dot(nW_, Vq), 0.0), 5.0);
-    reflectedLight.directDiffuse += uLightColor * sun_ * gDamp * (1.0 - gPuddle) * pow(max(dot(Rd, uSunDir), 0.0), 18.0) * (0.05 + fd) * 0.55;
+    reflectedLight.directDiffuse += uLightColor * sun_ * gDamp * (1.0 - gPuddle) * pow(max(dot(Rd, uSunDir), 0.0), 18.0) * (0.05 + min(fd, 0.5)) * 0.55 * near_;
     if (gPuddle > 0.01) {
       vec3 Nq = normalize(vec3(vnoise(vWorldPos.xz * 3.0 + uTime * 0.5) - 0.5, 60.0, vnoise(vWorldPos.zx * 3.0 - uTime * 0.4) - 0.5));
       vec3 Rq = reflect(-Vq, Nq);
