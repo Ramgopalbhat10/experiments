@@ -185,6 +185,8 @@ async function boot() {
   scene.add(lakes.mesh);
   const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, props));
   falls.cascades.terrain = terrain;
+  const rockReach = () => ({ low: 0.45, medium: 0.7, high: 1 }[quality]);
+  falls.cascades.detail = rockReach();
   scene.add(falls.group);
   const structures = new Structures(features, hf, atmo, geo, { assets: props ? ASSETS : null });
   scene.add(structures.group);
@@ -416,6 +418,7 @@ async function boot() {
     vegetation.setQuality(q);
     meadow.setQuality(q);
     flowers.setQuality(q);
+    falls.cascades.detail = rockReach();
     terrain.treeFar.value = vegetation.farRadius;
     if (terrain.N !== Q.terrainN) {
       scene.remove(terrain.group);

@@ -71,6 +71,7 @@ export class Cascades {
     this.group = new THREE.Group();
     this.group.name = 'cascades';
     this.items = [];
+    this.detail = 1;   // level-of-detail reach, by quality
     this.waterMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
       key: 'cascade2',
       pullToCamera: 0.9997,
@@ -803,7 +804,7 @@ export class Cascades {
     for (const { list, lods } of it.slabs) {
       const n = [0, 0, 0];
       for (const q of list) {
-        const d = q.c.distanceTo(eye), l = d < 42 ? 0 : d < 170 ? 1 : 2, im = lods[l];
+        const d = q.c.distanceTo(eye), l = d < 34 * this.detail ? 0 : d < 120 * this.detail ? 1 : 2, im = lods[l];
         im.setMatrixAt(n[l], q.m);
         im.setColorAt(n[l]++, _c.setScalar(q.tone));
       }
