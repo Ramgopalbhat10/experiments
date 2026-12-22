@@ -603,7 +603,7 @@ async function boot() {
     const now = performance.now() / 1000, dtE = Math.min(4, now - (adapt.t || 0));
     adapt.v = Math.hypot(cp.x - adapt.x, cp.z - adapt.z) > 60 ? shade : adapt.v + (shade - adapt.v) * (1 - Math.exp(-dtE * 0.9));
     adapt.x = cp.x; adapt.z = cp.z; adapt.t = now;
-    exposure = (dayExp * (1 + 0.6 * adapt.v) + (3.5 - dayExp) * n) * snowy;
+    exposure = THREE.MathUtils.lerp(dayExp * (1 + 0.75 * adapt.v), 4.4, n) * snowy;
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below
       const Tc = phys.transAt(6363.5, atmo.sunDir.y, cloudT);

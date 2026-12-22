@@ -183,13 +183,13 @@ export function leafyTree(cards, seed = 5) {
   const P = [], N = [], U = [], I = [], side = cards.by('shrub_side'), top = cards.by('shrub_top');
   const c0 = V(0, 0.58, 0), n = V(0, 0, 0);
   for (const t of tips) {
-    for (let k = 0; k < 11; k++) {
+    for (let k = 0; k < 8; k++) {
       const flat = k % 3 > 0, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
-      const w = (0.05 + rnd() * 0.045), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
-      const vary = 0.68 + rnd() * 0.62;
+      const w = (0.034 + rnd() * 0.04), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
+      const vary = 0.42 + rnd() * 0.95;
       const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
       const drop = (flat ? 0 : -h * 0.45) + (rnd() - 0.5) * 0.05;
-      const jx = (rnd() + rnd() - 1) * 0.1, jy = (rnd() + rnd() - 1) * 0.07, jz = (rnd() + rnd() - 1) * 0.1;
+      const jx = (rnd() + rnd() - 1) * 0.13, jy = (rnd() + rnd() - 1) * 0.1, jz = (rnd() + rnd() - 1) * 0.13;
       const at = (i, j) => V(t.x + jx + ux * w * i + vx * h * j, t.y + jy + drop + vy * h * j, t.z + jz + uz * w * i + vz * h * j);
       const q = [at(-0.5, flat ? -0.5 : 0), at(0.5, flat ? -0.5 : 0), at(0.5, flat ? 0.5 : 1), at(-0.5, flat ? 0.5 : 1)], uv = c.uv, e = 0.0012;
       const Q = [[uv[0] + e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + uv[3] - e], [uv[0] + e, uv[1] + uv[3] - e]];

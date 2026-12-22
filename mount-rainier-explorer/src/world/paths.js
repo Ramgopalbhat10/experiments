@@ -252,7 +252,7 @@ export class PathNetwork {
           gTrP = vec3(tn.x, 0.0, -tn.y) * near * (vKind > 1.5 ? 0.2 : 0.6);
         }
         #endif
-        if (uSeason > 1.5) c = mix(c, vec3(0.8, 0.82, 0.88), 0.35 * smoothstep(480.0, 860.0, vWorldPos.y));
+        if (uSeason > 1.5) c = mix(c, vec3(0.8, 0.82, 0.88), (0.5 + 0.4 * vnoise(vWorldPos.xz * vec2(0.9, 0.7)) * vnoise(vWorldPos.zx * 2.7)) * smoothstep(480.0, 860.0, vWorldPos.y));
         diffuseColor.rgb = c;
         diffuseColor.a = smoothstep(0.0, 0.06, edge);
         ${THIN}
@@ -293,7 +293,7 @@ export class PathNetwork {
         float deep = smoothstep(0.02, 0.4, edge);
         float stones = vnoise(q * 2.2 + 11.0) * 0.6 + vnoise(q * 5.1) * 0.4;
         vec3 c = mix(vec3(0.05, 0.045, 0.034) * (0.5 + stones), vec3(0.012, 0.024, 0.021), deep * 0.8);
-        vec3 V = normalize(cameraPosition - vWorldPos), N = normalize(vec3(gRip.x * near, 1.0, gRip.y * near));
+        vec3 V = normalize(cameraPosition - vWorldPos), N = normalize(normalize(vRibN) + vec3(gRip.x * near, 0.0, gRip.y * near));
         float fr = 0.02 + 0.98 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
         vec3 Rf = reflect(-V, N);
         // in the forest a stream mirrors its dark banks; only what looks steeply up finds the sky
@@ -301,9 +301,14 @@ export class PathNetwork {
         gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.92) * fr * 0.55 * (1.0 - foam);
         gSky += pow(max(dot(reflect(-V, N), uSunDir), 0.0), 180.0) * uSunColor * 2.0 * terrainShadowAt(vWorldPos) * near;
         gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), 0.4);
+        // down a rock step it is no longer a stream but a few white threads
+        float step_ = smoothstep(0.86, 0.7, normalize(vRibN).y);
+        float thr_ = smoothstep(0.42, 0.72, vnoise(vec2(q.x * 4.0 + 3.0 * vnoise(vec2(q.y * 0.35, 4.0)), q.y * 0.45 - t * 1.6)) * 0.6 + vnoise(vec2(q.x * 11.0, q.y * 1.2 - t * 3.0)) * 0.4);
+        foam = mix(foam, thr_, step_);
+        gSky *= 1.0 - 0.85 * step_;
         c = mix(c, vec3(0.6, 0.63, 0.63), foam * 0.8);
         diffuseColor.rgb = c;
-        diffuseColor.a = smoothstep(-0.01, 0.045, edge) * mix(0.66, 0.95, max(deep, foam));
+        diffuseColor.a = smoothstep(-0.01, 0.045, edge) * mix(0.66, 0.95, max(deep, foam)) * mix(1.0, 0.12 + 0.88 * thr_, step_);
         ${THIN}
       `,
       lightsEnd: 'reflectedLight.indirectDiffuse += gSky;',

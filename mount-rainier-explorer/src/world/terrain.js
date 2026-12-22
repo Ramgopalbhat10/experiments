@@ -603,16 +603,38 @@ export class Terrain {
               float up_ = vWorldPos.y - uShore.w, near_ = 1.0 - smoothstep(uShore.z * 0.95, uShore.z, distance(vWorldPos.xz, uShore.xy));
               if (near_ > 0.0 && up_ < 1.2 && up_ > -3.0 && uSeason < 1.5) {
                 float n_ = vnoise(vWorldPos.xz * 0.9) * 0.6 + vnoise(vWorldPos.xz * 4.3) * 0.4;
-                vec2 gp = vWorldPos.xz * 7.0, gi = floor(gp), gf = fract(gp) - 0.5;
-                float peb = hash12(gi), pd = length(gf + (vec2(hash12(gi + 3.1), hash12(gi + 7.7)) - 0.5) * 0.5) / (0.2 + 0.28 * peb);
+                vec2 gp = vWorldPos.xz * 6.0 + vec2(vnoise(vWorldPos.xz * 2.3), vnoise(vWorldPos.zx * 2.3 + 5.0)) * 5.0, gi = floor(gp), gf = fract(gp) - 0.5;
+                float peb = hash12(gi), pd = length(gf + (vec2(hash12(gi + 3.1), hash12(gi + 7.7)) - 0.5) * 0.7) / (0.1 + 0.36 * peb * peb);
                 float stone = (1.0 - smoothstep(0.7, 1.0, pd)) * (1.0 - smoothstep(8.0, 30.0, length(vWorldPos - cameraPosition)));
                 vec3 grav = vec3(0.1, 0.092, 0.078) * (0.6 + 0.6 * n_);
-                grav = mix(grav, vec3(0.15, 0.145, 0.135) * (0.4 + 1.1 * peb), stone * 0.85);
+                grav = mix(grav, vec3(0.125, 0.12, 0.11) * (0.5 + 0.8 * hash12(gi + 1.3)), stone * 0.7);
                 diffuseColor.rgb = mix(diffuseColor.rgb, grav, near_ * (1.0 - smoothstep(0.2, 0.62, up_ + (n_ - 0.5) * 0.5)) * 0.9);
                 diffuseColor.rgb *= mix(1.0, 0.4, near_ * (1.0 - smoothstep(0.04, 0.2, up_ + (n_ - 0.5) * 0.12)));
               }
             }
             #ifdef USE_PATCH
+            {
+              // jointed andesite: blocks of every size, each at its own angle, with dark cracks between
+              float am_ = max(gRock, 0.6) * smoothstep(0.86, 0.6, vPN.y);
+              if (am_ > 0.01) {
+                vec2 wq = abs(vPN.x) > abs(vPN.z) ? vWorldPos.zy : vWorldPos.xy;
+                wq += (vec2(vnoise(wq * 0.35), vnoise(wq * 0.35 + 9.0)) - 0.5) * 2.2 + (vec2(vnoise(wq * 1.7), vnoise(wq * 1.7 + 5.0)) - 0.5) * 0.4;
+                for (int o_ = 0; o_ < 2; o_++) {
+                  vec2 sc_ = o_ == 0 ? vec2(0.42, 0.62) : vec2(1.25, 1.7), cq = wq * sc_ + float(o_) * 17.0, ci = floor(cq), cf = fract(cq);
+                  float d1 = 9.0, d2 = 9.0; vec2 id_ = ci;
+                  for (int j_ = -1; j_ <= 1; j_++) for (int i_ = -1; i_ <= 1; i_++) {
+                    vec2 g_ = vec2(float(i_), float(j_)), h_ = vec2(hash12(ci + g_), hash12(ci + g_ + 31.7));
+                    vec2 r_ = abs(g_ + h_ * 0.8 + 0.1 - cf); float dd = max(r_.x, r_.y) + 0.35 * min(r_.x, r_.y);
+                    if (dd < d1) { d2 = d1; d1 = dd; id_ = ci + g_; } else d2 = min(d2, dd);
+                  }
+                  float fp_ = fwidth(cq.x) + fwidth(cq.y), fade_ = 1.0 - smoothstep(0.25, 0.9, fp_);
+                  float crack_ = 1.0 - smoothstep(0.03, 0.13 + fp_ * 0.5, d2 - d1), tone_ = hash12(id_ + 3.3);
+                  float k_ = am_ * fade_ * (o_ == 0 ? 1.0 : 0.65);
+                  diffuseColor.rgb *= mix(1.0, (0.62 + 0.66 * tone_) * mix(1.0, 0.28, crack_), k_);
+                  gP += (vec3(hash12(id_ + 7.1), hash12(id_ + 5.9), hash12(id_ + 1.7)) - 0.5) * 1.1 * k_;
+                }
+              }
+            }
               diffuseColor.rgb *= mix(vec3(1.0), vec3(0.3, 0.31, 0.32), vWet * (0.35 + 0.65 * gRock));
             #endif
           }

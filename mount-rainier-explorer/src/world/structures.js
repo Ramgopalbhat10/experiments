@@ -353,7 +353,12 @@ export class Structures {
           float sc = dt == 0.0 ? 0.0 : inversesqrt(dt);
           normal = normalize((T * (mapN.x * sc) + B * (mapN.y * sc)) * (1.0 - 0.85 * snowRoof) + N0 * mapN.z);
         }`,
-      lightsEnd: 'reflectedLight.indirectDiffuse += vec3(1.0, 0.62, 0.3) * uGlow * vWin * 1.6;',
+      // each room its own lamp: some bright, some a glow behind a curtain, most of the light low in the frame
+      lightsEnd: `{
+        float rm_ = fract(sin(dot(winCell, vec2(12.99, 78.23))) * 43758.55), cu_ = fract(rm_ * 17.3);
+        float in_ = vnoise(vB.yz * 5.0 + rm_ * 40.0) * 0.6 + vnoise(vB.yz * 13.0) * 0.4;
+        reflectedLight.indirectDiffuse += mix(vec3(1.0, 0.44, 0.13), vec3(1.0, 0.6, 0.27), cu_) * uGlow * vWin * (0.2 + 0.75 * rm_ * rm_) * (0.55 + 0.75 * in_);
+      }`,
     });
   }
 

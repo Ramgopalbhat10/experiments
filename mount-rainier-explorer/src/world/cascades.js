@@ -95,7 +95,7 @@ export class Cascades {
         float soft = min(0.3, fwidth(x) * 0.9);
         float body = smoothstep(0.4 - soft, 0.74 + soft * 0.5, n + (edge - 0.75) * 0.3) * smoothstep(0.02, 0.45, edge);
         // falling water is spun into fibres much finer than the strand, and torn along its length
-        float fib = texture2D(uMosaic, vec2(x * 3.1 + id * 3.0, t * 0.42 + 0.3)).g * 0.55 + texture2D(uMosaic, vec2(x * 7.3 + id, t * 0.9)).r * 0.45;
+        float fib = vnoise(vec2(x * 8.0 + id * 90.0, t * 1.7)) * 0.55 + mix(0.5, vnoise(vec2(x * 21.0 + id * 50.0, t * 4.0)), 1.0 - smoothstep(0.02, 0.07, fwidth(x))) * 0.45;
         float torn = smoothstep(0.24, 0.62, texture2D(uMosaic, vec2(x * 0.2 + id * 5.1, t * 0.24 + 0.6)).b);
         body *= mix(1.0, smoothstep(0.26, 0.66, fib + 0.12) * (0.35 + 0.65 * torn), smoothstep(0.35, 0.8, fall));
         float froth = smoothstep(0.3, 0.8, c.r * 0.5 + b.a * 0.5);
@@ -117,7 +117,7 @@ export class Cascades {
       colorFragment: /* glsl */ `
         float t = vVeil.y - uTime, x = vVeil.x;
         float wav = (texture2D(uMosaic, vec2(x * 0.05, t * 0.17)).r - 0.5) * 2.2 + (texture2D(uMosaic, vec2(x * 0.21 + 0.4, t * 0.5)).g - 0.5) * 0.7;
-        float a1 = texture2D(uMosaic, vec2((x + wav) * 0.085, t * 0.16)).g, a2 = texture2D(uMosaic, vec2((x + wav) * 0.31 + 0.3, t * 0.33 + 0.2)).b, a3 = texture2D(uMosaic, vec2((x + wav * 0.4) * 1.5 + 0.7, t * 0.3)).a, a4 = texture2D(uMosaic, vec2((x + wav * 0.2) * 4.1, t * 0.55 + 0.1)).g;
+        float a1 = texture2D(uMosaic, vec2((x + wav) * 0.085, t * 0.16)).g, a2 = texture2D(uMosaic, vec2((x + wav) * 0.31 + 0.3, t * 0.33 + 0.2)).b, a3 = vnoise(vec2((x + wav * 0.4) * 5.0 + 7.0, t * 1.5)), a4 = mix(0.5, vnoise(vec2((x + wav * 0.2) * 14.0, t * 3.1)), 1.0 - smoothstep(0.03, 0.1, fwidth(x)));
         float n = a1 * 0.52 + a2 * 0.28 + a3 * 0.12 + a4 * 0.08;
         diffuseColor.rgb = vec3(0.8, 0.83, 0.85) * mix(0.62, 1.05, smoothstep(0.3, 0.75, a4 * 0.5 + a3 * 0.5));
         diffuseColor.a = smoothstep(0.4, 0.8, n + vVeil.z * 0.2 - 0.08 + 0.14 * vVeil.w * vVeil.w) * smoothstep(0.02, 0.5, vVeil.z) * mix(0.6, 0.92, vVeil.w) * step(uSeason, 1.5);`,
@@ -412,7 +412,7 @@ export class Cascades {
         // rock the fall keeps wet is nearly black; the walls either side dry to pale grey
         const lat = Math.abs((x - it.x) * ux + (z - it.z) * uz), fwd = (x - it.x) * dx + (z - it.z) * dz;
         const soak = (1 - smoothstep(W * 0.2, W * 0.52, lat + (valueNoise(y * 0.3, x * 0.2) - 0.5) * W * 0.25)) * (1 - smoothstep(it.poolR + 2, it.poolR + 9, fwd));
-        const tone = (0.8 + rnd() * 0.36) * mix(1, 0.4, soak), squat = rnd() < 0.5 ? 1 : 0.85, v = new THREE.Vector3();
+        const tone = (0.72 + rnd() * 0.34) * mix(1, 0.42, soak), squat = rnd() < 0.5 ? 1 : 0.85, v = new THREE.Vector3();
         // the whole outline has to be backed by ground: slide it down, then shrink it, until no corner hangs in the air
         for (let tries = 0; tries < 9; tries++) {
           const m = new THREE.Matrix4().compose(new THREE.Vector3(x - nx_ * sink, y - 0.3 * k, z - nz_ * sink), q, new THREE.Vector3(s * squat, s, s));
@@ -446,11 +446,11 @@ export class Cascades {
       const key3 = (x, y, z) => `${Math.round(x / sp)},${Math.round(y / sp)},${Math.round(z / sp)}`, have = new Set();
       for (const q of slabs) { const e = q.m.elements; have.add(key3(e[12], e[13], e[14])); }
       const B = it.patch, step = sp * 0.5;
-      for (let x = B.x0 - 14; x < B.x1 + 14 && slabs.length < 1500; x += step) {
+      for (let x = B.x0 - 14; x < B.x1 + 14 && slabs.length < 2000; x += step) {
         for (let z = B.z0 - 14; z < B.z1 + 14; z += step) {
           const px = x + (rnd() - 0.5) * step, pz = z + (rnd() - 0.5) * step, h = hAt(px, pz);
           const gx = hAt(px + 2, pz) - h, gz = hAt(px, pz + 2) - h;
-          if (gx * gx + gz * gz < 3.6) continue;
+          if (gx * gx + gz * gz < 1.9) continue;
           // tall faces show several slabs over one step on the ground
           for (let y = h; y < h + Math.hypot(gx, gz) * step * 0.5; y += sp) {
             const id = key3(px, y, pz);
