@@ -145,6 +145,33 @@ vec2 strata(vec3 wp, float fw) {
   return w > 0.0 ? vec2(mix(0.5, s / w, min(1.0, w * 1.6)), mix(0.4, l / w, min(1.0, w * 1.6))) : vec2(0.5, 0.4);
 }
 
+// The mountain's own drainage: gullies, flutes and ribs running down the fall
+// line at every scale finer than the height data. Streaks come from smearing a
+// noise along the slope (a short line integral), so they always point downhill.
+// Returns the slope across the fall line (xy, world xz) and a height (-1..1).
+float smear(vec2 p, vec2 f, float s, float ln, int ch) {
+  float v = 0.0;
+  for (int i = -2; i <= 2; i++) {
+    vec4 t = texture2D(uMosaic, (p + f * (float(i) * ln)) / s);
+    v += ch == 0 ? t.r : t.g;
+  }
+  return v * 0.2;
+}
+vec3 gullies(vec2 p, vec2 f, float fw, float steep) {
+  vec2 x = vec2(-f.y, f.x);
+  vec3 o = vec3(0.0);
+  float ka = 1.0 - smoothstep(9.0, 34.0, fw), kb = 1.0 - smoothstep(2.0, 9.0, fw);
+  if (ka > 0.0) {
+    float a = smear(p + x * 7.0, f, 780.0, 34.0, 0), b = smear(p - x * 7.0, f, 780.0, 34.0, 0);
+    o += vec3(x * (b - a) * 14.0, a + b - 1.0) * ka;
+  }
+  if (kb > 0.0) {
+    float a = smear(p + x * 1.7, f, 170.0, 9.0, 1), b = smear(p - x * 1.7, f, 170.0, 9.0, 1);
+    o += vec3(x * (b - a) * 7.5, (a + b - 1.0) * 0.6) * kb;
+  }
+  return o * steep;
+}
+
 vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec2 uv = (wp.xz + uHFf.x) / (2.0 * uHFf.x);
   vec4 cov = texture2D(uCover, uv);
@@ -200,10 +227,13 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   rock = mix(rock, coneRock, cone);
   // rubble and scree: the same stone broken up, paler, sorted into fall-line streaks
   vec2 fall2 = normalize(n.xz + 1e-4);
-  float gully = fbm3(vec2(dot(wp.xz, vec2(-fall2.y, fall2.x)) * 0.05, dot(wp.xz, fall2) * 0.007));
-  vec3 talus = mix(srgb(vec3(0.46, 0.43, 0.39)), srgb(vec3(0.56, 0.51, 0.45)), n2);
-  talus = mix(talus, srgb(vec3(0.42, 0.33, 0.29)), smoothstep(0.35, 0.7, patchy) * (0.35 + 0.4 * cone));
-  talus *= mix(1.0, 0.72 + 0.56 * gully, smoothstep(0.05, 0.25, slope) * smoothstep(30.0, 200.0, camDist));
+  float steepK = smoothstep(0.03, 0.2, slope) * smoothstep(1250.0, 1600.0, h) * (1.0 - fst);
+  vec3 gl = steepK > 0.01 ? gullies(wp.xz, fall2, fw, steepK) : vec3(0.0);
+  float gully = clamp(0.5 + gl.z * 0.9, 0.0, 1.0);
+  vec3 talus = mix(srgb(vec3(0.37, 0.35, 0.33)), srgb(vec3(0.47, 0.44, 0.40)), n2);
+  talus = mix(talus, srgb(vec3(0.35, 0.28, 0.26)), smoothstep(0.35, 0.7, patchy) * (0.35 + 0.4 * cone));
+  // fines wash out pale down the gullies, coarse dark blocks stay on the ribs
+  talus *= 0.66 + 0.68 * gully;
   vec3 soil = srgb(vec3(0.36, 0.29, 0.21)) * (0.85 + 0.3 * n3);
 
   // --- plants -----------------------------------------------------------------
@@ -308,7 +338,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   // the snowline between them follows the ledges: white on the treads, dark on
   // the risers. That banding is what makes the mountain read as Rainier.
   float ledge = st.y - 0.45;
-  float bareAt = satRock * 1.05 + smoothstep(0.2, 0.52, slope) * 0.75 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 - ledge * 0.62;
+  float bareAt = satRock * 1.05 + smoothstep(0.18, 0.5, slope) * 0.85 + 0.1 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 - ledge * 0.55 - gl.z * 0.9;   // snow lies in the gullies, ribs blow clear
   float bare = smoothstep(0.52, 0.72, bareAt) * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? smoothstep(0.35, 0.6, slope) * 0.6 : 1.0);
   bare *= 1.0 - 0.8 * smoothstep(4050.0, 4250.0, h);
   vec3 bareRock = mix(rock, talus * mix(1.0, 0.8, cone), (1.0 - smoothstep(0.12, 0.35, slope)) * 0.7);
@@ -330,7 +360,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float len = 0.34 + 0.16 * r3, wide = (0.05 + 0.09 * r2) * (1.0 - smoothstep(len - 0.2, len, abs(cf.y - 0.5)));
   float aa = clamp(fw / 14.0, 0.02, 0.4);
   float crack = (1.0 - smoothstep(wide - aa * 0.5, wide + aa, du)) * step(0.12, r3) * step(0.001, wide);
-  float crev = field * mix(0.16, crack, 1.0 - smoothstep(3.0, 11.0, fw));
+  float crev = field * mix(0.16, crack, 1.0 - smoothstep(1.5, 5.5, fw));
   float lowIce = 1.0 - smoothstep(2100.0, 2700.0, hj);
   // wind and melt texture on the firn, and dust in late summer
   float sast = fbm3(vec2(along * 0.012, across * 0.05));
@@ -365,7 +395,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
     float keep = aVeg * (1.0 - fst) * autumn;
     vec3 target = mix(sat, c * clamp(sl / cl, 0.7, 1.35), keep);
     // rock keeps its strata and joints, leaning toward the imagery's tone
-    target = mix(target, c * mix(1.0, clamp(sl / cl, 0.6, 1.5), 0.45), max(aRock, bare) * (1.0 - fst * 0.5));
+    target = mix(target, c * mix(1.0, clamp(sl / cl, 0.6, 1.5), 0.45), max(max(aRock, bare), 0.65 * (1.0 - aVeg) * smoothstep(1500.0, 1800.0, h)) * (1.0 - fst * 0.5));
     // snow is blown out in the imagery: keep ours
     target = mix(target, c, white2);
     // its early-summer snowbanks have melted out by September: our ground instead
@@ -391,7 +421,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   // the ledges catch light and shade even where the mesh is too coarse to have them
   float shelf = max(aRock, bare) * (1.0 - max(snow, glacier));
   c *= mix(1.0, 0.72 + 0.5 * st.y, shelf * 0.7);
-  gP = P;
+  gP = P + vec3(gl.x, 0.0, gl.y) * mix(1.0, 0.45, max(snow, glacier)) * (1.0 - aVeg * 0.6);
   return c;
 }
 `;
@@ -490,9 +520,7 @@ export class Terrain {
             tn = normalize(vec3(tn.x - hx * tn.y, tn.y, tn.z - hz * tn.y));
           }
           #endif
-          #ifdef USE_DETAIL
-            tn = normalize(tn + gP);
-          #endif
+          tn = normalize(tn + gP);
           normal = normalize((viewMatrix * vec4(tn, 0.0)).xyz);
         `,
         lightsEnd: /* glsl */ `

@@ -8,6 +8,7 @@ import {
   coniferGeometry, broadleafGeometry, tuftGeometry, boulderGeometry, snagGeometry, logGeometry, makeImpostor,
   sprayConiferGeometry,
 } from './foliage.js';
+import { plantGeometry, plantMaterial, TWIG } from './meadow.js';
 import { boughConifer, bakeViews, FarTrees } from './conifers.js';
 
 const CELL = 100;
@@ -21,17 +22,17 @@ const PAL = {
   subalpine: [C('#2f5a3e'), C('#386443'), C('#2a5239'), C('#41693f')],
   decid: {
     summer: [C('#6a9a3a'), C('#78a844')],
-    autumn: [C('#e8b22a'), C('#f2c440'), C('#d9921e'), C('#c9b034')],
+    autumn: [C('#b8923a'), C('#c6a24a'), C('#a87c36'), C('#9c9444')],
     winter: [C('#7a7066')],
   },
   shrubMeadow: {
     summer: [C('#4f8a2e'), C('#5c9434'), C('#679c3a')],
-    autumn: [C('#c21a0e'), C('#d9300f'), C('#e8581a'), C('#a8170f'), C('#f07a22')],
+    autumn: [C('#7d2f20'), C('#8f3b1f'), C('#a35424'), C('#6b2b22'), C('#a8692c')],
     winter: [C('#6a5a50')],
   },
   shrubForest: {
     summer: [C('#4a8430'), C('#579038')],
-    autumn: [C('#e0400f'), C('#f07a18'), C('#e8b02a'), C('#c8260e')],
+    autumn: [C('#97431f'), C('#a86a28'), C('#9c8434'), C('#6f7a34'), C('#5a7033')],
     winter: [C('#54463e')],
   },
   grass: {
@@ -306,6 +307,11 @@ export class Vegetation {
     const decid = broadleafGeometry({ clumps: 190, crownY: 0.6, crownR: 0.36, trunkH: 0.62, seed: 5, rects: clumps, clumpScale: 0.3, lobes: 5 });
     swap('decid', mk(decid, q.nearCap / 2, leafMats));
     swap('decidFar', imp(decid, [capBark, capLeaf], 0.7, q.farCap / 4));
+    // understory and meadow bushes: vine maple, mountain ash, tall huckleberry
+    const bush = plantMaterial(atmo, cards.meadow.map, 'bush', TWIG, 0.03, 0.5);
+    for (const m of P.shrub) { this.group.remove(m); m.dispose(); }
+    P.shrub = [21, 34].map((seed) => mk(plantGeometry(cards.meadow, 'shrub_side', 'shrub_top',
+      { sides: 5, tops: 5, topAt: 0.62, topW: 0.32, spread: 0.3, seed }), q.shrubCap / 2, bush, false));
     // bunchgrass from the scanned tufts; the season's palette colours the real blades
     if (cards.grass) {
       const gr = cards.grass;
@@ -660,7 +666,7 @@ export class Vegetation {
       // pebbles and cobbles, most common on thin alpine soils and stream banks
       const pPeb = (0.03 + (1 - f) * 0.06 + smoothstep(1700, 2100, y) * 0.12 + (1 - n.y) * 0.3) * (1 - s);
       if (r2 < pPeb) { out.push(F_PEBBLE, x, y - 0.02, z, 0.08 + r3 * r3 * 0.45, r1 * 40); continue; }
-      if (r3 < m * 0.12 * (1 - f) && y < 2000) out.push(F_PLANT, x, y - 0.02, z, 1.4 + r2 * 1.8, r1 * 6.283);
+      if (r3 < m * 0.12 * (1 - f) && y < 1300) out.push(F_PLANT, x, y - 0.02, z, 1.4 + r2 * 1.8, r1 * 6.283);
     }
     c = Float32Array.from(out);
     if (this.fcache.size > (this.cacheLimit || 5000)) this.fcache.clear();

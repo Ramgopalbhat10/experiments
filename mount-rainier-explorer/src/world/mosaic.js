@@ -68,9 +68,9 @@ function samp(u, v, o) {
 
 // linear-light colours, from September photographs at Paradise
 const C = {
-  maroon: [0.15, 0.034, 0.026], crimson: [0.31, 0.042, 0.03], ash: [0.4, 0.13, 0.03],
-  heath: [0.05, 0.068, 0.024], heathDry: [0.1, 0.082, 0.036],
-  straw: [0.36, 0.245, 0.105], rust: [0.3, 0.145, 0.048], olive: [0.165, 0.17, 0.045],
+  maroon: [0.075, 0.032, 0.021], crimson: [0.15, 0.044, 0.025], ash: [0.23, 0.1, 0.03],
+  heath: [0.042, 0.06, 0.022], heathDry: [0.085, 0.074, 0.034],
+  straw: [0.225, 0.15, 0.066], rust: [0.2, 0.105, 0.04], olive: [0.105, 0.118, 0.036],
   sBush: [0.05, 0.1, 0.022], sBush2: [0.1, 0.15, 0.035], sGrass: [0.12, 0.19, 0.04], sGrass2: [0.2, 0.23, 0.065],
 };
 const g3 = (k) => `vec3(${C[k].map((v) => v.toFixed(4)).join(', ')})`;
@@ -102,8 +102,8 @@ Mosaic mosaicAt(vec2 p, float h, float season, float fw) {
     bush = mix(bush, ${g3('ash')}, smoothstep(0.66 - e, 0.7 + e, b.g * 0.6 + c.a * 0.4));
     heath = mix(${g3('heath')}, ${g3('heathDry')}, c.b * 0.6);
     float g = a.a * 0.45 + b.a * 0.55 + (L.b - 0.5) * 0.3;
-    grass = mix(${g3('olive')}, ${g3('rust')}, smoothstep(0.24, 0.5, g));
-    grass = mix(grass, ${g3('straw')}, max(smoothstep(0.52, 0.76, g), high * 0.7));
+    grass = mix(${g3('olive')}, ${g3('rust')}, smoothstep(0.28, 0.56, g));
+    grass = mix(grass, ${g3('straw')}, max(smoothstep(0.58, 0.84, g), high * 0.7));
   }
   m.col = mix(mix(grass, heath, m.heath), bush, m.huck) * (0.82 + 0.36 * c.a);
   return m;
@@ -137,8 +137,8 @@ export function mosaicAt(x, z, h, summer, out = {}) {
     mix3(_bush, _bush, C.ash, smoothstep(0.66 - e, 0.7 + e, b[1] * 0.6 + c[3] * 0.4));
     mix3(_heath, C.heath, C.heathDry, c[2] * 0.6);
     const g = a[3] * 0.45 + b[3] * 0.55 + (L[2] - 0.5) * 0.3;
-    mix3(_grass, C.olive, C.rust, smoothstep(0.24, 0.5, g));
-    mix3(_grass, _grass, C.straw, Math.max(smoothstep(0.52, 0.76, g), high * 0.7));
+    mix3(_grass, C.olive, C.rust, smoothstep(0.28, 0.56, g));
+    mix3(_grass, _grass, C.straw, Math.max(smoothstep(0.58, 0.84, g), high * 0.7));
   }
   const k = 0.82 + 0.36 * c[3];
   for (let i = 0; i < 3; i++) { _bush[i] *= k; _heath[i] *= k; _grass[i] *= k; }

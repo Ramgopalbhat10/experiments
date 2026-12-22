@@ -145,7 +145,7 @@ export class PhysicalAtmosphere {
    * haze scales the Mie (aerosol) density: 1 is Hillaire's clear-day default;
    * the Cascades in September are a little hazier.
    */
-  constructor(renderer, atmo, { haze = 1.1, skyW = 192, skyH = 108, apN = 32, apMaxKm = 160 } = {}) {
+  constructor(renderer, atmo, { haze = 0.7, skyW = 192, skyH = 108, apN = 32, apMaxKm = 160 } = {}) {
     this.renderer = renderer;
     this.atmo = atmo;
     this.p = {

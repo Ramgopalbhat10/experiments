@@ -200,7 +200,7 @@ async function boot() {
     high: { scale: 0.34, steps: 56, lightSteps: 5, detail: true, shadowSize: 256 },
   };
   const vclouds = params.get('clouds') === '0' ? null
-    : new VolumetricClouds(renderer, atmo, summit, { ...(CLOUDQ[quality] || CLOUDQ.medium), coverage: params.has('cover') ? +params.get('cover') : 0.55 });
+    : new VolumetricClouds(renderer, atmo, summit, { ...(CLOUDQ[quality] || CLOUDQ.medium), coverage: params.has('cover') ? +params.get('cover') : 0.5 });
   const clouds = new Clouds(atmo, summit);
   scene.add(clouds.mesh);
   // the sky dome's own cloud layer carries the sky; the cumulus billboards are opt-in (?puffs=1)
@@ -525,9 +525,14 @@ async function boot() {
     atmo.sunColor.copy(sun.color);
     u.uSunColor.value.copy(sun.color);
     hemi.intensity = 1;
-    hemi.color.setRGB(E[0], E[1], E[2]).multiplyScalar(SUN_E * SKY_BOOST).add(tmpColor.copy(atmo.hemiSky).multiplyScalar(atmo.hemiIntensity * n));
+    hemi.color.setRGB(E[0], E[1], E[2]).multiplyScalar(SUN_E * SKY_BOOST);
+    // shade is lit by more than the blue overhead: bright haze low in the sky, clouds and the
+    // snowfields all send back whiter light, so real shadows are cool, not blue
+    const skyL = 0.2126 * hemi.color.r + 0.7152 * hemi.color.g + 0.0722 * hemi.color.b;
+    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.5).multiplyScalar(1.3)
+      .add(tmpColor.copy(atmo.hemiSky).multiplyScalar(atmo.hemiIntensity * n));
     // light bounced off the ground: vegetation and soil, or snow
-    const albedo = atmo.season === 'winter' ? 0.55 : 0.12;
+    const albedo = atmo.season === 'winter' ? 0.55 : 0.18;
     const sunH = atmo.moon ? 0 : SUN_E * Math.max(0, atmo.sunDir.y);
     hemi.groundColor.setRGB(T[0] * sunH + E[0] * SUN_E, T[1] * sunH + E[1] * SUN_E, T[2] * sunH + E[2] * SUN_E).multiplyScalar(albedo * SKY_BOOST)
       .add(tmpColor.copy(atmo.hemiGround).multiplyScalar(atmo.hemiIntensity * n));

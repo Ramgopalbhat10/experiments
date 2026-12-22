@@ -100,7 +100,7 @@ float cloudDensity(vec3 p, float h, bool detail) {
   float df = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
   // wispy at the base, billowing toward the top
   float m = mix(df, 1.0 - df, clamp(hf * 5.0, 0.0, 1.0));
-  return remapC(base, m * 0.48, 1.0, 0.0, 1.0);
+  return remapC(base, m * 0.62, 1.0, 0.0, 1.0);
 }
 // height above the curved ground, so far cloud sinks to the horizon
 float cloudHeight(vec3 p, vec3 cam) {
@@ -112,7 +112,7 @@ float cloudHeight(vec3 p, vec3 cam) {
 export class VolumetricClouds {
   constructor(renderer, atmo, summit, {
     scale = 0.5, steps = 56, lightSteps = 6, detail = true, shadowSize = 256,
-    coverage = 0.55, base = 2500, top = 5600,
+    coverage = 0.5, base = 3050, top = 4900,
   } = {}) {
     this.renderer = renderer;
     this.atmo = atmo;
@@ -173,9 +173,9 @@ export class VolumetricClouds {
       uBase: { value: base }, uTop: { value: top },
       uCoverage: { value: coverage },
       uCloudTime: { value: 0 },
-      uWeatherSize: { value: 64000 },
-      uShapeSize: { value: 6500 },
-      uDetailSize: { value: 1000 },
+      uWeatherSize: { value: 41000 },
+      uShapeSize: { value: 4300 },
+      uDetailSize: { value: 720 },
       uDetailOn: { value: detail ? 1 : 0 },
       uWind: { value: new THREE.Vector2(7, 3) },
       uSummit: { value: new THREE.Vector2(summit.x, summit.z) },

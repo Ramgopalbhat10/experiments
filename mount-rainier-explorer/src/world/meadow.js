@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
 import { mosaicAt } from './mosaic.js';
-import { FLAG_LAKE, FLAG_ROAD } from './heightfield.js';
+import { FLAG_LAKE } from './heightfield.js';
 
 /*
  * The subalpine meadow: huckleberry and mountain ash thickets, heather mats and
@@ -25,7 +25,7 @@ const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top:
  * Crossed cards standing on the ground plus tilted ones laid over the top.
  * Unit footprint (about 1 m across) and unit height; aInfo = (gain, height).
  */
-function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, spread = 0.14, width = 1, seed = 5 }) {
+export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, seed = 5 }) {
   const P = [], NR = [], U = [], I = [], idx = [];
   const r = mulberry32(seed);
   const quad = (pts, uv, gain) => {
@@ -53,9 +53,11 @@ function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, sp
   }
   for (let i = 0; i < tops; i++) {
     const c = tc[i % tc.length], a = r() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-    const w = 0.44 * width * (0.9 + r() * 0.2), y0 = topAt * (0.82 + 0.36 * i / Math.max(1, tops - 1)), tilt = (0.1 + r() * 0.16) * (i % 2 ? -1 : 1);
-    const ox = (r() - 0.5) * spread, oz = (r() - 0.5) * spread;
-    const at = (u, v) => [ca * u - sa * v + ox, y0 + u * tilt, sa * u + ca * v + oz];
+    const w = topW * width * (0.85 + r() * 0.3), b = (i / tops) * Math.PI * 2 + r(), out = tops > 1 ? 0.24 : 0;
+    // each lies like a shingle on the dome: lower and steeper toward the outside
+    const ox = Math.cos(b) * out + (r() - 0.5) * spread * 0.5, oz = Math.sin(b) * out + (r() - 0.5) * spread * 0.5;
+    const y0 = topAt * (0.86 + 0.28 * r()), steep = tops > 1 ? 0.55 + r() * 0.35 : 0.1;
+    const at = (u, v) => { const X = ca * u - sa * v, Z = sa * u + ca * v; return [X + ox, Math.max(0.02, y0 - (X * Math.cos(b) + Z * Math.sin(b)) * steep), Z + oz]; };
     quad([at(-w, w), at(w, w), at(w, -w), at(-w, -w)], inset(c.uv), gainOf(c));
   }
   const g = new THREE.BufferGeometry();
@@ -66,6 +68,53 @@ function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, sp
   g.setIndex(idx);
   return g;
 }
+
+/** Card-plant material: the scan supplies leaf shapes and shading, the instance colour the season. */
+export function plantMaterial(atmo, map, key, stem, sway, foot) {
+  const m = lambert(atmo, { map, alphaTest: 0.38, side: THREE.DoubleSide }, {
+    key: `meadow-${key}`,
+    vertexPars: 'attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;',
+    colorVertex: 'vColor.rgb = vec3(1.0);',
+    vertexBegin: /* glsl */ `
+      vInfo = aInfo;
+      vTint = instanceColor;
+      {
+        // gusts roll across the meadow; each plant also trembles on its own
+        vec2 ip = instanceMatrix[3].xz;
+        float gust = sin(uTime * 0.9 - dot(ip, vec2(0.11, 0.07)) + 2.0 * vnoise(ip * 0.05 + uTime * 0.12));
+        float tremble = sin(uTime * 3.1 + ip.x * 2.3 + ip.y * 1.7);
+        float k = position.y * position.y * ${sway.toFixed(3)};
+        transformed.x += (gust * 0.75 + tremble * 0.25 + 0.4) * k;
+        transformed.z += (gust * 0.4 - tremble * 0.2) * k;
+      }`,
+    fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;',
+    colorFragment: /* glsl */ `
+      {
+        vec3 tx = diffuseColor.rgb;
+        // the scan gives leaf shapes, light and shade; the mosaic gives the colour.
+        // Woody stems and dry seed heads (redder than green) keep their own.
+        float l = dot(tx, vec3(0.3, 0.59, 0.11)) * vInfo.x;
+        float leaf = smoothstep(-0.012, 0.008, tx.g - tx.r);
+        vec3 stem = ${stem} * l;
+        // leaves in the sun at the top turn first and stay lighter than those underneath
+        vec3 tint = vTint * (0.12 + 0.88 * l) * mix(vec3(1.0), vec3(1.06, 1.0, 0.94), vInfo.y);
+        float foot = mix(${foot.toFixed(2)}, 1.12, smoothstep(0.0, 0.75, vInfo.y));
+        diffuseColor.rgb = mix(stem, tint, leaf) * foot;
+        // hold the cut-out's coverage as it shrinks into the mip chain
+        vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
+        diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))) * 0.3;
+      }`,
+    normalFragment: 'normal = normalize(vNormal);',
+    lightsEnd: /* glsl */ `{
+      float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 2.0);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.16 * back + 0.03) * vInfo.y;
+    }`,
+  });
+  m.alphaToCoverage = true;
+  return m;
+}
+
+export const TWIG = 'vec3(0.1, 0.075, 0.06)';
 
 export class MeadowCarpet {
   constructor(hf, paths, atmo, quality, cards = null) {
@@ -81,50 +130,8 @@ export class MeadowCarpet {
     this.setQuality(quality);
     const M = cards.meadow;
 
-    const material = (key, stem, sway, foot) => {
-      const m = lambert(atmo, { map: M.map, alphaTest: 0.38, side: THREE.DoubleSide }, {
-        key: `meadow-${key}`,
-        vertexPars: 'attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;',
-        colorVertex: 'vColor.rgb = vec3(1.0);',
-        vertexBegin: /* glsl */ `
-          vInfo = aInfo;
-          vTint = instanceColor;
-          {
-            // gusts roll across the meadow; each plant also trembles on its own
-            vec2 ip = instanceMatrix[3].xz;
-            float gust = sin(uTime * 0.9 - dot(ip, vec2(0.11, 0.07)) + 2.0 * vnoise(ip * 0.05 + uTime * 0.12));
-            float tremble = sin(uTime * 3.1 + ip.x * 2.3 + ip.y * 1.7);
-            float k = position.y * position.y * ${sway.toFixed(3)};
-            transformed.x += (gust * 0.75 + tremble * 0.25 + 0.4) * k;
-            transformed.z += (gust * 0.4 - tremble * 0.2) * k;
-          }`,
-        fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;',
-        colorFragment: /* glsl */ `
-          {
-            vec3 tx = diffuseColor.rgb;
-            // the scan gives leaf shapes, light and shade; the mosaic gives the colour.
-            // Woody stems and dry seed heads (redder than green) keep their own.
-            float l = dot(tx, vec3(0.3, 0.59, 0.11)) * vInfo.x;
-            float leaf = smoothstep(-0.012, 0.008, tx.g - tx.r);
-            vec3 stem = ${stem} * l;
-            // leaves in the sun at the top turn first and stay lighter than those underneath
-            vec3 tint = vTint * (0.35 + 0.65 * l) * mix(vec3(1.0), vec3(1.06, 1.0, 0.94), vInfo.y);
-            float foot = mix(${foot.toFixed(2)}, 1.12, smoothstep(0.0, 0.75, vInfo.y));
-            diffuseColor.rgb = mix(stem, tint, leaf) * foot;
-            // hold the cut-out's coverage as it shrinks into the mip chain
-            vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
-            diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))) * 0.3;
-          }`,
-        normalFragment: 'normal = normalize(vNormal);',
-        lightsEnd: /* glsl */ `{
-          float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 2.0);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.16 * back + 0.03) * vInfo.y;
-        }`,
-      });
-      m.alphaToCoverage = true;
-      return m;
-    };
-    const twig = 'vec3(0.1, 0.075, 0.06)', straw = 'vec3(0.34, 0.25, 0.13)';
+    const material = (...a) => plantMaterial(atmo, M.map, ...a);
+    const twig = TWIG, straw = 'vec3(0.2, 0.145, 0.078)';
     const shrubMat = material('shrub', twig, 0.05, 0.5), heathMat = material('heath', 'vTint', 0.015, 0.55), grassMat = material('grass', straw, 0.13, 0.5);
 
     const mk = (type, geo, mat, cap, sw, sh) => {
@@ -141,15 +148,15 @@ export class MeadowCarpet {
       return m;
     };
     const nc = this.q.nearCap, mc = this.q.midCap;
-    const heathCards = { sides: 3, tops: 2, topAt: 0.62, spread: 0.2 };
+    const heathCards = { sides: 3, tops: 3, topAt: 0.62, spread: 0.2 };
     this.near = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 2, topAt: 0.5, seed: 3 }), shrubMat, nc, 1.35, 0.72),
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 4, topAt: 0.52, topW: 0.34, seed: 3 }), shrubMat, nc, 1.35, 0.72),
       mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 1.0, 0.42),
       mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.3, seed: 11 }), grassMat, nc, 0.95, 0.42),
     ];
     this.mid = [
-      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 1, topAt: 0.62, seed: 4 }), shrubMat, mc, 2.3, 0.82),
-      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 1, topAt: 0.7, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
+      mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 2, topAt: 0.56, topW: 0.4, seed: 4 }), shrubMat, mc, 2.3, 0.82),
+      mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 1, topAt: 0.6, topW: 0.42, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
       mk(GRASS, plantGeometry(M, 'grass', null, { sides: 2, tops: 0, spread: 0.3, seed: 12 }), grassMat, mc, 2.0, 0.5),
     ];
     this.meshes = [...this.near, ...this.mid];
@@ -176,7 +183,7 @@ export class MeadowCarpet {
   /** How much of the ground plants cover here (0..1); fills n with the slope normal. */
   _cover(x, z, n, y) {
     const hf = this.hf;
-    if (hf.flagsAt(x, z) & (FLAG_LAKE | FLAG_ROAD) || hf.waterAt(x, z) > 0.2) return 0;
+    if (hf.flagsAt(x, z) & FLAG_LAKE || hf.waterAt(x, z) > 0.2) return 0;
     hf.normalAt(x, z, n);
     if (n.y < 0.58) return 0;
     const alpine = smoothstep(1900, 2250, y);
