@@ -74,6 +74,7 @@ export class Vegetation {
     this.atmo = atmo;
     // medium and high quality add a far sun-shadow cascade that the distant trees cast into
     this.farShadows = quality !== 'low';
+    this.vistas = [];   // [x0, z0, x1, z1, dx/len, dz/len, len]
     this.group = new THREE.Group();
     this.group.name = 'vegetation';
     this.cache = new Map();
@@ -424,6 +425,11 @@ export class Vegetation {
   }
 
   _inClearing(x, z) {
+    // the view from a falls overlook to the falls is kept open
+    for (const v of this.vistas) {
+      const t = clamp(((x - v[0]) * v[4] + (z - v[1]) * v[5]) / v[6], 0, 1);
+      if (Math.hypot(x - v[0] - (v[2] - v[0]) * t, z - v[1] - (v[3] - v[1]) * t) < 3.5 + 6 * t) return true;
+    }
     for (const c of this.clearings) if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
     return false;
   }

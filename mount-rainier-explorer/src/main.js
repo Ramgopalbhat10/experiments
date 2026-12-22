@@ -269,7 +269,12 @@ async function boot() {
         fx = (f.x + b[0]) / 2; fz = (f.z + b[2]) / 2;
         const fy = (f.y + b[1]) / 2;
         const v = falls.cascades.viewpoint(f, summit, paths);
-        if (v) return v;
+        if (v) {
+          // clear any trees in the way before the forest is planted there
+          const l = Math.hypot(v[2] - v[0], v[3] - v[1]);
+          if (!vegetation.vistas.some((q) => Math.hypot(q[0] - v[0], q[1] - v[1]) < 1)) vegetation.vistas.push([...v, (v[2] - v[0]) / l, (v[3] - v[1]) / l, l]);
+          return v;
+        }
         if (p.vx !== undefined) return [...dry(p.vx, p.vz), fx, fz];
         // pick a nearby, walkable spot with a clear view of the falls
         const off = p.standoff || 35;
@@ -330,6 +335,27 @@ async function boot() {
         fx = x + (q[0] - x) * 50; fz = z + (q[1] - z) * 50;
         return [x, z, fx, fz];
       }
+    }
+    if (p.kind === 'village') {
+      // stand back in the open: the buildings to one side, the mountain (or the valley) ahead
+      let best = null, bs = -Infinity;
+      const near = structures.polys.filter((q) => Math.hypot(q[0].x - x, q[0].y - z) < 320).map((q) => ({ x: q.reduce((s, v) => s + v.x, 0) / q.length, z: q.reduce((s, v) => s + v.y, 0) / q.length, r: Math.max(...q.map((v) => Math.hypot(v.x - q[0].x, v.y - q[0].y))) * 0.55 }));
+      for (let r = 0; r < 190; r += 9) for (let k = 0; k < 24; k++) {
+        const a = k / 24 * 6.283 + r, qx = p.x + Math.cos(a) * r, qz = p.z + Math.sin(a) * r;
+        if (hf.waterAt(qx, qz) > 0.2 || hf.slopeAt(qx, qz) > 0.12 || lakes.levelAt(qx, qz) !== null) continue;
+        const vx = summit.x - qx, vz = summit.z - qz, vl = Math.hypot(vx, vz);
+        let s = -r * 0.004 - hf.forestAt(qx, qz) * 1.5 - Math.min(20, paths.trailDist(qx, qz)) * 0.06, framed = 0;
+        for (const b of near) {
+          const dx = b.x - qx, dz = b.z - qz, d = Math.hypot(dx, dz) - b.r, along = (dx * vx + dz * vz) / (Math.hypot(dx, dz) * vl || 1);
+          if (d < 9) s -= 6;
+          if (along > 0.93 && d < 90) s -= 2.5;
+          if (along > 0.7 && along < 0.93 && d > 14 && d < 75) framed = Math.max(framed, 1.6 - Math.abs(d - 32) / 60);
+        }
+        for (let t = 12; t < 110; t += 7) s -= hf.forestAt(qx + vx / vl * t, qz + vz / vl * t) * 0.07;
+        s += framed;
+        if (s > bs) { bs = s; best = [qx, qz]; }
+      }
+      if (best) return [...best, summit.x, summit.z];
     }
     if (p.kind === 'lookout') {
       // step onto the catwalk side that faces the mountain

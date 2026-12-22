@@ -163,12 +163,12 @@ export class MeadowCarpet {
     this.near = [
       mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 4, topAt: 0.52, topW: 0.34, seed: 3 }), shrubMat, nc, 1.35, 0.72),
       mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 1.0, 0.42),
-      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.42, seed: 11 }), grassMat, nc, 0.95, 0.42),
+      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), grassMat, nc, 0.95, 0.42),
     ];
     this.mid = [
       mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 2, topAt: 0.56, topW: 0.4, seed: 4 }), shrubMat, mc, 2.3, 0.82),
       mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 1, topAt: 0.6, topW: 0.42, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
-      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.34, width: 0.9, splay: 0.3, seed: 12 }), grassMat, mc, 2.0, 0.5),
+      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.34, width: 0.9, splay: 0.2, seed: 12 }), grassMat, mc, 2.0, 0.5),
     ];
     this.meshes = [...this.near, ...this.mid];
   }

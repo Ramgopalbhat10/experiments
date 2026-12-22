@@ -148,6 +148,11 @@ export class PathNetwork {
   }
 
   _makeMaterials() {
+    // far off, a ribbon thinner than a pixel breaks into dots, and lowland forest hides it anyway
+    const THIN = `{
+        float px_ = 1.0 / max(fwidth(vRib.x), 1e-4), far_ = length(vWorldPos - cameraPosition);
+        diffuseColor.a *= smoothstep(0.6, 2.4, px_) * (1.0 - smoothstep(700.0, 1500.0, far_) * (1.0 - smoothstep(1500.0, 1700.0, vWorldPos.y)));
+      }`;
     const common = {
       vertexPars: 'attribute vec2 aRib; varying vec2 vRib;',
       vertexBegin: 'vRib = aRib;',
@@ -170,6 +175,7 @@ export class PathNetwork {
           diffuseColor.rgb = mix(vec3(0.07, 0.064, 0.056), vec3(0.1, 0.09, 0.078), n * 0.6 + grit * 0.4);
           diffuseColor.rgb *= 1.0 - smoothstep(0.12, 0.0, edge) * 0.35;
           diffuseColor.a = smoothstep(0.0, 0.03, edge);
+        ${THIN}
         } else {
           // packed tread down the middle, loose soil and pebbles at the margins
           vec3 tread = mix(vec3(0.13, 0.09, 0.055), vec3(0.2, 0.14, 0.09), n);
@@ -177,6 +183,7 @@ export class PathNetwork {
           diffuseColor.rgb = mix(margin, tread, smoothstep(0.1, 0.35, edge));
           diffuseColor.rgb *= 0.85 + 0.3 * step(0.8, grit);
           diffuseColor.a = smoothstep(0.0, 0.22 + 0.15 * n, edge) * 0.95;
+        ${THIN}
         }
         #ifdef USE_DETAIL
         {
@@ -248,6 +255,7 @@ export class PathNetwork {
         if (uSeason > 1.5) c = mix(c, vec3(0.8, 0.82, 0.88), 0.35);
         diffuseColor.rgb = c;
         diffuseColor.a = smoothstep(0.0, 0.06, edge);
+        ${THIN}
       `,
       normalFragment: `
         #ifdef USE_DETAIL
@@ -291,6 +299,7 @@ export class PathNetwork {
         c = mix(c, vec3(0.42, 0.45, 0.45), foam * 0.75);
         diffuseColor.rgb = c;
         diffuseColor.a = smoothstep(-0.02, 0.09, edge) * mix(0.72, 0.95, max(deep, foam));
+        ${THIN}
       `,
       lightsEnd: 'reflectedLight.indirectDiffuse += gSky;',
     });
@@ -579,7 +588,9 @@ class RibbonBuilder {
       this.nrm.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);
       this.rib.push(0, along, 1, along);
       this.kind.push(kind, kind);
-      if (i < count - 1) {
+      // no trail is painted down a cliff
+      const nx_ = rs[inx * 2], nz_ = rs[inx * 2 + 1], cliff = type !== 'stream' && i < count - 1 && Math.abs(hf.heightAt(nx_, nz_) - hf.heightAt(x, z)) > 1.1 * Math.hypot(nx_ - x, nz_ - z);
+      if (i < count - 1 && !cliff) {
         const a = base + i * 2;
         this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
