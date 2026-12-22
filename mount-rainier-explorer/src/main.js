@@ -69,7 +69,7 @@ async function boot() {
   const prog = [0, 0];
   // photo-scanned ground textures load alongside the heightfield (?detail=0 skips them)
   const detailLoad = params.get('detail') === '0' ? Promise.resolve(null)
-    : loadDetailTextures(ASSETS, quality === 'low' ? 512 : 1024).catch((e) => { console.warn('ground textures', e); return null; });
+    : loadDetailTextures(ASSETS, quality === 'low' ? 512 : 1024, { low: 2, medium: 4, high: 8 }[quality]).catch((e) => { console.warn('ground textures', e); return null; });
   // ?relief=0 leaves out the 10 m lidar relief
   await hf.load(ASSETS, (i, p) => {
     prog[i] = p;

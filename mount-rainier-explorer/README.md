@@ -22,12 +22,23 @@ Any static file server works. Options go in the URL:
 | `season` | `?season=summer` | `summer`, `autumn` (default) or `winter` |
 | `q` | `?q=high` | Graphics: `low`, `medium`, `high` |
 | `stats` | `?stats` | Show fps / draw calls |
+| `bench` | `?bench` | Run the benchmark (below); `?bench=0.3` runs a shorter one |
+| `scale` | `?scale=0.75` | Fix the internal resolution, as a share of the canvas, instead of letting the game choose |
+| `governor` | `?governor=0` | Never change resolution or detail to hold 60 fps |
 | `ao` | `?ao=0` | Turn ambient occlusion off |
 | `view` | `?view=third` | Start behind the hiker instead of first person |
 | `detail`, `props`, `sat`, `relief` | `?props=0` | Turn off the scanned ground textures, the scanned models and photo foliage, the satellite colour, or the 10 m lidar relief |
 | `shafts` | `?shafts=2` | Light-shaft strength (`0` turns them off) |
 | `clouds`, `cover` | `?clouds=0`, `?cover=0.8` | Turn the volumetric clouds off, or set how much of the sky they fill (0–1, default 0.55) |
 | `puffs` | `?puffs=1` | Add the old cumulus billboards around the summit |
+
+## Performance
+
+The game aims for a steady 60 fps. It times the GPU (or, in browsers without a GPU timer, watches for late frames) and lowers the internal resolution a little when a scene is too heavy, then raises it again when there is room. Only when the picture is already at its smallest does it drop extras such as ambient occlusion.
+
+To measure your machine, open `?bench` in Chrome or Edge, add `&q=high` or `&q=low` to test another setting, and leave the tab in front for about two minutes. It visits eight places, stands, turns right round and walks at each, then shows frame rate, slowest 1%, CPU and GPU time per frame, draw calls and triangles, with a button to copy the table. Add `&governor=0&scale=1` to test at full resolution throughout.
+
+How the work is kept small (`src/core/work.js`, `src/world/tiles.js`, `src/shadows.js`, `src/perf.js`): new ground is built a few milliseconds per frame, plants are held in tiles that are culled and simplified with distance, shadow maps are redrawn only when the hiker has moved on or the sun has, and nearly every shader is compiled before the first frame is shown.
 
 ## Controls
 
@@ -150,6 +161,8 @@ src/gameplay/         game (gear, energy, radio, camp menu), camp, viewmodel (ha
 src/ui/               HUD, paper map
 src/data/             places, radio lines, ranger line library
 src/audio.js          ambience + radio music
+src/perf.js           GPU timer, resolution governor, benchmark
+src/shadows.js        cached sun shadow maps; src/core/work.js: per-frame building budget
 src/post.js           HDR grade (AgX), SSAO, cloud composite, bloom, god rays, volumetric light
                       shafts (shadow-map ray march), binocular mask
 src/trailer/          ?trailer: shot list, live player and title overlay
@@ -176,6 +189,7 @@ python3 fetch_polyhaven.py        # CC0 scans into tools/.cache/polyhaven
 node build_models.mjs             # assets/models/*.json (glTF: split, simplified to LODs, meshopt)
 python3 build_textures.py         # assets/models/tex/*.webp
 node bake/bake_cards.mjs && python3 bake/pack_cards.py   # fir and leaf card atlases
+python3 bake/maple_cards.py ../../assets/tex   # vine maple sprays, drawn from scratch
 python3 ../build_satellite.py     # assets/satellite.webp from the Sentinel-2 tiles
 python3 ../build_detail.py        # assets/detail.webp: 10 m relief from zoom-14 3DEP tiles
 ```

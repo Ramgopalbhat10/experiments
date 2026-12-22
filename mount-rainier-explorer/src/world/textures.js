@@ -18,7 +18,7 @@ async function decode(url, size) {
   return g.getImageData(0, 0, size, size).data;
 }
 
-function arrayTexture(layers, size, srgb) {
+function arrayTexture(layers, size, srgb, sharp = 8) {
   const data = new Uint8Array(size * size * 4 * layers.length);
   layers.forEach((px, i) => data.set(px, i * size * size * 4));
   const t = new THREE.DataArrayTexture(data, size, size, layers.length);
@@ -28,14 +28,17 @@ function arrayTexture(layers, size, srgb) {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = sharp;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   return t;
 }
 
-/** Load the terrain layers (and the bark map) at `size` px. */
-export async function loadDetailTextures(assets, size = 1024) {
+/**
+ * Load the terrain layers (and the bark map) at `size` px. `sharp`: samples along a glancing view. The ground
+ * reads ten or so of these per pixel, so it is the dearest filtering in the game.
+ */
+export async function loadDetailTextures(assets, size = 1024, sharp = 8) {
   const base = `${assets}/tex`;
   const [cols, nors] = await Promise.all([
     Promise.all(TERRAIN_LAYERS.map((n) => decode(`${base}/${n}_c.webp`, size))),
@@ -45,13 +48,13 @@ export async function loadDetailTextures(assets, size = 1024) {
   const tex2d = (name, srgb) => {
     const t = loader.load(`${base}/${name}.webp`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = sharp;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
   return {
-    color: arrayTexture(cols, size, true),
-    normal: arrayTexture(nors, size, false),
+    color: arrayTexture(cols, size, true, sharp),
+    normal: arrayTexture(nors, size, false, Math.max(1, sharp / 2)),
     barkColor: tex2d('bark_c', true),
     barkNormal: tex2d('bark_n', false),
     trailColor: tex2d('trail_c', true),

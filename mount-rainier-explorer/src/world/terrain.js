@@ -230,9 +230,11 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
 #endif
 
   // --- rock -------------------------------------------------------------------
-  vec2 st = strata(wp, fmin * 0.7 + fw * 0.3);
+  // each kind of ground is worked out only where some of it shows: most pixels are one kind
+  bool stony = aRock > 0.002 || h > 1500.0;
+  vec2 st = stony ? strata(wp, fmin * 0.7 + fw * 0.3) : vec2(0.5, 0.4);
   float cone = smoothstep(1850.0, 2350.0, h);
-  float patchy = smoothstep(0.3, 0.75, fbm3(vec2(wp.x * 0.003 + h * 0.004, wp.z * 0.003)));
+  float patchy = !stony && (aVeg > 0.995 || fst > 0.995) ? 0.5 : smoothstep(0.3, 0.75, fbm3(vec2(wp.x * 0.003 + h * 0.004, wp.z * 0.003)));
   // grey and tan andesite low down; purple-brown, rust and charcoal on the volcano
   vec3 rock = mix(srgb(vec3(0.34, 0.32, 0.30)), srgb(vec3(0.60, 0.55, 0.48)), st.x * 0.75 + patchy * 0.25);
   vec3 coneRock = mix(srgb(vec3(0.21, 0.175, 0.185)), srgb(vec3(0.45, 0.35, 0.33)), st.x);
@@ -250,7 +252,9 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec3 soil = srgb(vec3(0.36, 0.29, 0.21)) * (0.85 + 0.3 * n3);
 
   // --- plants -----------------------------------------------------------------
-  Mosaic mo = mosaicAt(wp.xz, h, uSeason, fw);
+  Mosaic mo;
+  if (aVeg > 0.002) mo = mosaicAt(wp.xz, h, uSeason, fw);
+  else mo = Mosaic(0.0, 0.0, vec3(0.0));
   float band = smoothstep(1150.0, 1350.0, hj) * (1.0 - smoothstep(1880.0, 2080.0, hj));
   vec3 meadow = mo.col;
   // outside the shrub band: cured grass, heather and bare pumice
@@ -353,8 +357,11 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   // the snowline between them follows the ledges: white on the treads, dark on
   // the risers. That banding is what makes the mountain read as Rainier.
   float ledge = st.y - 0.45;
-  float bareAt = satRock * 1.05 + smoothstep(0.18, 0.5, slope) * 0.85 + 0.1 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 + (0.5 - fbm3(vec3(wp.x, wp.y * 0.6, wp.z).xz * 0.047 + wp.y * 0.021)) * 0.42 - ledge * 0.2 - gl.z * 0.9;   // snow lies in the gullies, ribs blow clear
-  float bare = smoothstep(0.5, 0.76, bareAt) * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? smoothstep(0.35, 0.6, slope) * 0.6 : 1.0);
+  float bare = 0.0;
+  if (h > 1500.0) {
+    float bareAt = satRock * 1.05 + smoothstep(0.18, 0.5, slope) * 0.85 + 0.1 + (0.5 - fbm3(wp.xz * 0.011)) * 0.5 + (0.5 - fbm3(vec3(wp.x, wp.y * 0.6, wp.z).xz * 0.047 + wp.y * 0.021)) * 0.42 - ledge * 0.2 - gl.z * 0.9;   // snow lies in the gullies, ribs blow clear
+    bare = smoothstep(0.5, 0.76, bareAt) * smoothstep(1500.0, 1900.0, h) * (uSeason > 1.5 ? smoothstep(0.35, 0.6, slope) * 0.6 : 1.0);
+  }
   bare *= 1.0 - 0.8 * smoothstep(4050.0, 4250.0, h);
   vec3 bareRock = mix(rock, talus * mix(1.0, 0.8, cone), (1.0 - smoothstep(0.12, 0.35, slope)) * 0.7);
   c = mix(c, bareRock, bare * white * smoothstep(1500.0, 1900.0, h));
@@ -363,6 +370,9 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   // Glaciers: late-season firn up high, bare grey-blue ice lower down, and
   // crevasse fields wherever the ice steepens (icefalls, the Nisqually and
   // Cowlitz headwalls) as long cracks across the flow, blue in their depths.
+  vec3 ice = snowCol;
+  float debris = 0.0;
+  if (glacier > 0.001) {
   float steep = smoothstep(0.03, 0.12, slope);
   float field = steep * smoothstep(0.32, 0.56, fbm3(wp.xz * 0.004 + 4.1));
   float along = dot(wp.xz, fall2), across = dot(wp.xz, vec2(-fall2.y, fall2.x));
@@ -382,11 +392,12 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec3 firn = mix(snowCol, srgb(vec3(0.82, 0.83, 0.83)), (1.0 - smoothstep(2700.0, 3700.0, h)) * smoothstep(0.35, 0.65, sast) * autumn * 0.8);
   firn *= 0.9 + 0.12 * sast;
   vec3 bareIce = mix(srgb(vec3(0.66, 0.71, 0.75)), srgb(vec3(0.50, 0.49, 0.47)), smoothstep(0.4, 0.7, n2) * 0.7);
-  vec3 ice = mix(firn, bareIce, lowIce);
+  ice = mix(firn, bareIce, lowIce);
   ice = mix(ice, srgb(vec3(0.27, 0.42, 0.55)), crev * 0.8);
   // rubble-covered snouts
-  float debris = max(smoothstep(1900.0, 1500.0, h) * smoothstep(0.35, 0.6, n1 + 0.2), satW * (1.0 - smoothstep(0.35, 0.62, sl)) * lowIce);
+  debris = max(smoothstep(1900.0, 1500.0, h) * smoothstep(0.35, 0.6, n1 + 0.2), satW * (1.0 - smoothstep(0.35, 0.62, sl)) * lowIce);
   ice = mix(ice, talus * 0.8, debris * 0.9);
+  }
 #ifdef USE_DETAIL
   if (near > 0.0 && max(snow, glacier) > 0.02) {
     Det s = detPlanar(wp, 5.0, 4.5, 0.35, 0.2);
