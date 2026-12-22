@@ -96,7 +96,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         }
         #endif
       }`,
-    fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;',
+    fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;\nuniform float uSeason;',
     colorFragment: /* glsl */ `
       {
         vec3 tx = diffuseColor.rgb;
@@ -112,6 +112,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         // hold the cut-out's coverage as it shrinks into the mip chain
         vec2 dx = dFdx(vMapUv * 2048.0), dy = dFdy(vMapUv * 2048.0);
         diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))) * 0.3;
+        ${key === 'spray' ? 'if (uSeason > 1.5) discard;' : ''}
       }`,
     normalFragment: 'normal = normalize(vNormal);',
     lightsEnd: /* glsl */ `{

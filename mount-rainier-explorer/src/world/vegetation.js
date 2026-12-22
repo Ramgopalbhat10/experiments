@@ -9,7 +9,7 @@ import {
   sprayConiferGeometry,
 } from './foliage.js';
 import { plantGeometry, plantMaterial, TWIG } from './meadow.js';
-import { leafyTree, boughConifer, bakeViews, FarTrees } from './conifers.js';
+import { leafyTree, boughConifer, bakeViews, FarTrees, SNOW_LOAD } from './conifers.js';
 
 const CELL = 100;
 const GCELL = 12;
@@ -246,7 +246,7 @@ export class Vegetation {
       vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide,
     }, {
       key: 'needles-bough', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: alpha,
-      vertexBegin: sway(0.008, 1.0), normalFragment: keepNormal, lightsEnd: translucency,
+      vertexBegin: sway(0.008, 1.0), fragmentPars: 'uniform float uSeason;', normalFragment: keepNormal + SNOW_LOAD, lightsEnd: translucency,
     });
     needles.alphaToCoverage = true;
     const mats = [bark, needles];
@@ -525,15 +525,15 @@ export class Vegetation {
     let wet = 0;
     for (let i = 0; i < 9; i++) wet = Math.max(wet, hf.waterAt(x0 + (i % 3 + 0.5) * CELL / 3, z0 + ((i / 3 | 0) + 0.5) * CELL / 3));
     if (wet < 0.3) return;
-    const rnd = mulberry32(hash2(cx * 13 + 3, cz * 29 + 1)), D = 22;
+    const rnd = mulberry32(hash2(cx * 13 + 3, cz * 29 + 1)), D = 34;
     for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) {
       const x = x0 + (i + rnd()) * CELL / D, z = z0 + (j + rnd()) * CELL / D, r1 = rnd(), r2 = rnd(), r3 = rnd();
       const w = hf.inside(x, z, 60) ? hf.waterAt(x, z) : 0;
       if (w < 0.3 || hf.flagsAt(x, z) & (FLAG_LAKE | FLAG_ROAD)) continue;
-      if (r1 > smoothstep(0.3, 0.6, w) * (0.12 + 0.75 * smoothstep(0.4, 0.7, fbm(x * 0.05, z * 0.05, 2)))) continue;
+      if (r1 > smoothstep(0.3, 0.6, w) * (0.2 + 0.8 * smoothstep(0.38, 0.62, fbm(x * 0.05, z * 0.05, 2)))) continue;
       const near = this.paths.nearest(x, z, 4, ['trail', 'road']);
       if (near && near.dist < 1.2) continue;
-      if (r2 > 0.985) { out.push(T_LOG, x, hf.heightAt(x, z) + 0.1, z, 7 + r3 * 9, r1 * 40, 0, r3); continue; }
+      if (r2 > 0.994) { out.push(T_LOG, x, hf.heightAt(x, z) + 0.1, z, 7 + r3 * 9, r1 * 40, 0, r3); continue; }
       const sc = 0.14 + r2 * r2 * r2 * r2 * 1.3 + r3 * 0.16;
       out.push(T_ROCK, x, hf.heightAt(x, z), z, sc, r3 * 40, R_GREY, r1);
     }
@@ -868,7 +868,6 @@ export class Vegetation {
               const v = (rr * 13.7) % 1;
               col.copy(this._pick(fir ? (y < 1050 ? PAL.photo.douglas : PAL.photo.hemlock) : PAL.photo.subalpine, v)).multiplyScalar(0.78 + ((rr * 31.3) % 1) * 0.4);
               if (young) col.setRGB(col.r * 1.25, col.g * 1.5, col.b * 0.95);   // new growth is a fresh yellow-green
-              if (winter) col.lerp(C('#e2e8ee'), 0.4).multiplyScalar(1.6);
               const K = this.kinds[k], w = s * (0.86 + v * 0.3);
               if (full) put(K.near, x, y, z, w, s, rot, col);
               else if (near) put(K.mid, x, y, z, w, s, rot, col);
@@ -881,6 +880,7 @@ export class Vegetation {
           } else if (t === T_DECID) {
             col.copy(this._pick(PAL.decid[season], rr)).multiplyScalar(0.62);
             if (season === 'autumn') col.r *= 0.8 + ((rr * 17.7) % 1) * 0.3;
+            if (winter && !near) continue;    // bare twigs are lost in the distance
             put(near ? P.decid : P.decidFar, x, y, z, s, s, rot, col);
           } else if (t === T_SNAG) {
             col.setRGB(1, 1, 1);

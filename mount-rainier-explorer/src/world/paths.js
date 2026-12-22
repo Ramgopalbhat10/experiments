@@ -262,7 +262,7 @@ export class PathNetwork {
       pullToCamera: 0.9991,
       vertexPars: `${common.vertexPars} attribute float aKind; varying vec3 vRibN; varying float vRibW;`,
       vertexBegin: `${common.vertexBegin} vRibN = normal; vRibW = aKind;`,
-      fragmentPars: `${common.fragmentPars} varying vec3 vRibN; varying float vRibW; vec2 gRip = vec2(0.0); vec3 gSky = vec3(0.0);`,
+      fragmentPars: `${common.fragmentPars} varying vec3 vRibN; varying float vRibW; uniform vec3 uAmbient; vec2 gRip = vec2(0.0); vec3 gSky = vec3(0.0);`,
       colorFragment: /* glsl */ `
         float edge = min(vRib.x, 1.0 - vRib.x);
         // the bank wanders in and out over stones
@@ -273,8 +273,8 @@ export class PathNetwork {
         // ripples ride the current; the bigger standing waves behind stones stay put
         float r1 = vnoise(vec2(q.x * 2.6, q.y * 1.1 - t)), r2 = vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 - t * 1.7));
         float stand = vnoise(q * vec2(0.9, 0.55) + 31.0);
-        gRip = (vec2(vnoise(vec2(q.x * 2.6 + 0.4, q.y * 1.1 - t)), vnoise(vec2(q.x * 2.6, q.y * 1.1 + 0.4 - t))) - r1) * 0.5
-          + (vec2(vnoise(vec2(q.x * 6.0 + 7.4, q.y * 2.4 - t * 1.7)), vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 + 0.4 - t * 1.7))) - r2) * 0.35;
+        gRip = (vec2(vnoise(vec2(q.x * 2.6 + 0.4, q.y * 1.1 - t)), vnoise(vec2(q.x * 2.6, q.y * 1.1 + 0.4 - t))) - r1) * 0.24
+          + (vec2(vnoise(vec2(q.x * 6.0 + 7.4, q.y * 2.4 - t * 1.7)), vnoise(vec2(q.x * 6.0 + 7.0, q.y * 2.4 + 0.4 - t * 1.7))) - r2) * 0.16;
         float near = 1.0 - smoothstep(40.0, 220.0, length(vWorldPos - cameraPosition));
         float foam = smoothstep(0.78 - swift * 0.3, 0.98 - swift * 0.25, stand * 0.62 + r2 * 0.3 + r1 * 0.2) * smoothstep(0.0, 0.12, edge);
         // clear snowmelt over dark cobbles, greener where it runs deep
@@ -283,7 +283,10 @@ export class PathNetwork {
         vec3 c = mix(vec3(0.05, 0.045, 0.034) * (0.5 + stones), vec3(0.012, 0.024, 0.021), deep * 0.8);
         vec3 V = normalize(cameraPosition - vWorldPos), N = normalize(vec3(gRip.x * near, 1.0, gRip.y * near));
         float fr = 0.02 + 0.98 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
-        gSky = mix(uHorizon, uZenith, clamp(reflect(-V, N).y * 1.6, 0.0, 1.0)) * fr * 0.55 * (1.0 - foam);
+        vec3 Rf = reflect(-V, N);
+        // in the forest a stream mirrors its dark banks; only what looks steeply up finds the sky
+        float wood = (1.0 - smoothstep(1450.0, 1650.0, vWorldPos.y)) * (1.0 - smoothstep(0.12, 0.6, Rf.y + 0.12 * (r1 - 0.5)));
+        gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * vec3(0.035, 0.05, 0.032), wood * 0.92) * fr * 0.55 * (1.0 - foam);
         gSky += pow(max(dot(reflect(-V, N), uSunDir), 0.0), 180.0) * uSunColor * 2.0 * terrainShadowAt(vWorldPos) * near;
         c = mix(c, vec3(0.42, 0.45, 0.45), foam * 0.75);
         diffuseColor.rgb = c;

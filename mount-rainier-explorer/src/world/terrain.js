@@ -266,7 +266,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec3 canopy = mix(srgb(vec3(0.075, 0.15, 0.10)), srgb(vec3(0.12, 0.20, 0.12)), n1);
   canopy = mix(canopy, srgb(vec3(0.13, 0.19, 0.12)), smoothstep(1300.0, 1800.0, h) * 0.6);
   // needle duff and moss under the conifers
-  vec3 duff = mix(srgb(vec3(0.31, 0.24, 0.17)), srgb(vec3(0.22, 0.27, 0.12)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
+  vec3 duff = mix(srgb(vec3(0.31, 0.24, 0.17)), srgb(vec3(0.25, 0.265, 0.14)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
   vec3 forest = mix(duff, canopy, smoothstep(uTreeFar * 0.55, uTreeFar * 0.95, camDist));
 
   vec3 gravel = mix(srgb(vec3(0.44, 0.42, 0.39)), srgb(vec3(0.33, 0.33, 0.32)), n2) * (0.85 + 0.3 * n3);
@@ -308,7 +308,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
       P = mix(P, m.p * near, aVeg);
     }
     if (fst > 0.02) {
-      Det f = detPlanar(wp, 1.0, 2.6, 0.9, 0.6);
+      Det f = detPlanar(wp, 1.0, 2.6, 0.9, 0.22);
       forest *= mix(vec3(1.0), f.c, near);
       P = mix(P, f.p * near, fst);
     }
@@ -563,7 +563,13 @@ export class Terrain {
             float nh = max(dot(Nw, normalize(Vw + uSunDir)), 0.0);
             float sheen = pow(nh, 40.0) * 0.45 + pow(nh, 6.0) * 0.06;
             float nearG = 1.0 - smoothstep(30.0, 300.0, length(vWorldPos - cameraPosition));
-            float glint = step(0.9965, hash12(floor(vWorldPos.xz * 7.0) + floor(vWorldPos.y * 7.0) * 3.1)) * pow(nh, 10.0) * 28.0 * nearG;
+            // one crystal per cell, a point about a pixel across; cells double with distance so they never swarm
+            float gd = length(vWorldPos - cameraPosition), gl = max(floor(log2(max(gd, 0.5) * 0.9)), -1.0);
+            vec2 gq = vWorldPos.xz * (42.0 / exp2(gl)), gc = floor(gq);
+            float gh = hash12(gc + gl * 17.0);
+            float gr = length(gq - gc - 0.25 - 0.5 * vec2(fract(gh * 91.7), fract(gh * 37.3)));
+            float glint = step(0.985, gh) * smoothstep(0.24, 0.05, gr) * pow(nh, 8.0) * 22.0 * nearG
+              * smoothstep(0.2, 0.9, sin(gh * 4000.0 + dot(cameraPosition, vec3(3.1, 2.3, 2.7))) );
             reflectedLight.directDiffuse *= 1.0 + gSnowSpec * (sheen + glint) * 3.2;
           }`,
         colorFragment: /* glsl */ `

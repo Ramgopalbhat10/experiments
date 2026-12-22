@@ -306,7 +306,7 @@ export class Structures {
       uniforms,
       vertexPars: 'attribute vec3 aB; attribute vec2 aW; varying vec3 vB; varying vec2 vW;',
       vertexBegin: 'vB = aB; vW = aW;',
-      fragmentPars: `uniform float uGlow; varying vec3 vB; varying vec2 vW;
+      fragmentPars: `uniform float uGlow, uSeason; float snowRoof = 0.0; varying vec3 vB; varying vec2 vW;
         uniform sampler2D uWallC, uWallN, uStoneC, uStoneN, uRoofC, uRoofN;
         ${SURF}
         float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }`,
@@ -329,6 +329,11 @@ export class Structures {
           diffuseColor.rgb = mix(room, sky, 0.12 + 0.5 * fres);
           vWin = step(0.35, hash12(winCell + 3.7));
         }
+        if (surf == 2 && uSeason > 1.5) {
+          // a deep winter roof: snow lies over the shingles, thinner and torn at the eave
+          float sn = smoothstep(0.1, 0.9, vB.z + vnoise(vWorldPos.xz * 1.7) * 0.7);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), sn * smoothstep(500.0, 950.0, vWorldPos.y)); snowRoof = sn;
+        }
         if (vB.x < 0.5) {
           // weather: boards bleached in streaks, damp and splashed with soil at the foot
           float streak = vnoise(vec2(vB.y * 1.7, vB.z * 0.22)) * 0.6 + vnoise(vec2(vB.y * 7.0, vB.z * 0.5)) * 0.4;
@@ -345,7 +350,7 @@ export class Structures {
           vec3 T = q1p * st0.x + q0p * st1.x, B = q1p * st0.y + q0p * st1.y;
           float dt = max(dot(T, T), dot(B, B));
           float sc = dt == 0.0 ? 0.0 : inversesqrt(dt);
-          normal = normalize(T * (mapN.x * sc) + B * (mapN.y * sc) + N0 * mapN.z);
+          normal = normalize((T * (mapN.x * sc) + B * (mapN.y * sc)) * (1.0 - 0.85 * snowRoof) + N0 * mapN.z);
         }`,
       lightsEnd: 'reflectedLight.indirectDiffuse += vec3(1.0, 0.62, 0.3) * uGlow * vWin * 1.6;',
     });

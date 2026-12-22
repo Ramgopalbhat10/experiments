@@ -537,7 +537,7 @@ async function boot() {
     // shade is lit by more than the blue overhead: bright haze low in the sky, clouds and the
     // snowfields all send back whiter light, so real shadows are cool, not blue
     const skyL = 0.2126 * hemi.color.r + 0.7152 * hemi.color.g + 0.0722 * hemi.color.b;
-    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.62).multiplyScalar(1.6)
+    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.72).multiplyScalar(1.6)
       .add(tmpColor.copy(atmo.hemiSky).multiplyScalar(atmo.hemiIntensity * n));
     // light bounced off the ground: vegetation and soil, or snow
     const albedo = atmo.season === 'winter' ? 0.55 : 0.18;
@@ -556,7 +556,7 @@ async function boot() {
     // exposure follows the light on level ground, like a photographer (a sunset stays darker than noon)
     const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     const Eg = sunH * lum(T) + SUN_E * lum(E);
-    const dayExp = THREE.MathUtils.clamp(5.4 * Math.pow(1.3 / Math.max(Eg, 1e-3), 0.7), 2, 30);
+    const dayExp = THREE.MathUtils.clamp(6.0 * Math.pow(1.3 / Math.max(Eg, 1e-3), 0.7), 2, 30);
     exposure = dayExp + (1.85 - dayExp) * n;
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below

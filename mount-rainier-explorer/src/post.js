@@ -270,8 +270,8 @@ export class Post {
           vec3 x2 = color * color, x4 = x2 * x2;
           color = 15.5 * x4 * x2 - 40.14 * x4 * color + 31.96 * x4 - 6.868 * x2 * color + 0.4298 * x2 + 0.1191 * color - 0.00232;
           // look: a little more contrast and colour than AgX's neutral base
+          color = pow(max(color, 0.0), vec3(1.2));
           float l = dot(color, vec3(0.2126, 0.7152, 0.0722));
-          color = pow(max(color, 0.0), vec3(1.18));
           color = l + 1.15 * (color - l);
           color = outset * color;
           color = pow(max(color, 0.0), vec3(2.2));
@@ -293,11 +293,13 @@ export class Post {
           c = mix(c, c * vec3(1.04, 1.0, 0.93), smoothstep(0.05, 0.8, lum) * uWarm);
           // night: dim areas lose colour and drift blue; firelight stays warm
           c = mix(c, vec3(lum) * vec3(0.72, 0.88, 1.22), uNight * 0.55 * (1.0 - smoothstep(0.02, 0.35, lum)));
+          // film and the eye both lose colour in deep shade: neutral, not blue asphalt and emerald moss
+          c = mix(vec3(lum), c, 1.0 - 0.34 * (1.0 - smoothstep(0.0, 0.3, lum)) * (1.0 - uNight));
           vec3 m = agx(c);
           float l = dot(m, vec3(0.299, 0.587, 0.114));
           m = clamp(m, 0.0, 1.0);
           float vig = 1.0 - smoothstep(0.35, 1.05, length(cc * vec2(1.05, 1.25)));
-          m *= mix(0.72, 1.0, vig);
+          m *= mix(0.82, 1.0, vig);
           if (uScope > 0.5) {
             // binocular mask: two overlapping circles
             vec2 p = vec2(cc.x * uAspect, cc.y);

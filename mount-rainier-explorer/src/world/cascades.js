@@ -309,7 +309,7 @@ export class Cascades {
 
     // --- rock: overlapping scanned slabs, set into the walls ---------------------------
     const slabs = [];
-    const lib = this.props?.byAsset, kinds = [lib?.mountainside?.[0], lib?.namaqualand_cliff_02?.[0]].filter(Boolean);
+    const lib = this.props?.byAsset, kinds = lib?.namaqualand_cliff_02 || [];
     if (kinds.length) {
       const k = clamp(0.52 + H / 75, 0.62, 1.35), sp = 5.0 * k;
       const slab = (x, z, y, nearFall) => {
@@ -317,7 +317,7 @@ export class Cascades {
         const e = 1.6 * k, gx = hAt(x + e, z) - hAt(x - e, z), gz = hAt(x, z + e) - hAt(x, z - e), g = Math.hypot(gx, gz);
         if (g / (2 * e) < 0.62) return;
         const nx_ = -gx / g, nz_ = -gz / g, back = Math.atan2(2 * e, g);   // how far the wall leans back
-        const p = kinds[rnd() < (nearFall ? 0.45 : 0.14) ? 0 : kinds.length - 1], s = k * (0.85 + rnd() * 0.45);
+        const p = kinds[Math.floor(rnd() * kinds.length)], s = k * (0.85 + rnd() * 0.45);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-back * 0.9, Math.atan2(nx_, nz_) + (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.5, 'YXZ'));
         const sink = (rnd() * 0.75 - 0.15) * k;
         slabs.push({ p, m: new THREE.Matrix4().compose(new THREE.Vector3(x - nx_ * sink, y - 0.3 * k, z - nz_ * sink), q, new THREE.Vector3(rnd() < 0.5 ? s : s * 0.85, s, s)), tone: 0.8 + rnd() * 0.36 });

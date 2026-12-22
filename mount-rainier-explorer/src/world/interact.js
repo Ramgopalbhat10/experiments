@@ -42,7 +42,7 @@ export class Interactions {
   surfaceAt(x, z) {
     const { hf, paths, atmo } = this;
     if (this.lakes.levelAt(x, z) !== null && this.lakes.levelAt(x, z) > hf.heightAt(x, z)) return 'water';
-    if (hf.snowAt(x, z) > 0.45 || hf.flagsAt(x, z) & FLAG_GLACIER || (atmo.season === 'winter' && hf.heightAt(x, z) > 800)) return 'snow';
+    if (hf.snowAt(x, z) > 0.45 || (hf.flagsAt(x, z) & FLAG_GLACIER && hf.snowAt(x, z) > 0.2) || (atmo.season === 'winter' && hf.heightAt(x, z) > 800)) return 'snow';
     const t = paths.nearest(x, z, 0.5, ['trail', 'road']);
     if (t && t.dist < 0.4) return t.line.type === 'road' || t.line.paved ? 'paved' : 'trail';
     const s = paths.nearest(x, z, 0.5, ['stream']);
@@ -201,9 +201,9 @@ export class Interactions {
     c.filter = 'blur(7px)'; c.fillStyle = '#fff'; sole(c, 5);
     const tex = (q) => { const t = new THREE.CanvasTexture(q); t.anisotropy = 4; return t; };
     const g = new THREE.PlaneGeometry(0.15, 0.32).rotateX(-Math.PI / 2);
-    const mat = lambert(this.atmo, { map: tex(cv), bumpMap: tex(bc), bumpScale: 2.2, transparent: true, depthWrite: false }, {
+    const mat = lambert(this.atmo, { map: tex(cv), bumpMap: tex(bc), bumpScale: 5, transparent: true, depthWrite: false }, {
       key: 'print', pullToCamera: 0.999,
-      colorFragment: 'diffuseColor.rgb = vColor.rgb * (0.45 + 1.1 * texture2D(bumpMap, vMapUv).r); diffuseColor.a = texture2D(map, vMapUv).a * 0.85;',
+      colorFragment: 'diffuseColor.rgb = vColor.rgb * (0.25 + 1.5 * texture2D(bumpMap, vMapUv).r); diffuseColor.a = texture2D(map, vMapUv).a * 0.85;',
     });
     const m = (this.printMesh = new THREE.InstancedMesh(g, mat, N_PRINT));
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N_PRINT * 3).fill(1), 3);
@@ -218,12 +218,10 @@ export class Interactions {
     _v.set(Math.sin(heading), 0, Math.cos(heading));
     _x.crossVectors(_n, _v).normalize();
     _z.crossVectors(_x, _n).normalize();
-    _m.makeBasis(_x.multiplyScalar(this.foot), _n, _z.negate());
+    _m.makeBasis(_x.negate(), _n, _z.negate());
     _m.setPosition(x, hf.heightAt(x, z) + (kind === 'trail' ? 0.135 : 0.012), z);
-    // mirrored soles flip the winding
-    if (this.foot < 0) { const e = _m.elements; e[0] = -e[0]; e[1] = -e[1]; e[2] = -e[2]; }
     m.setMatrixAt(i, _m);
-    m.setColorAt(i, kind === 'snow' ? _c.setRGB(0.62, 0.69, 0.8) : _c.setRGB(0.15, 0.115, 0.082));
+    m.setColorAt(i, kind === 'snow' ? _c.setRGB(0.6, 0.68, 0.82) : _c.setRGB(0.15, 0.115, 0.082));
     m.count = Math.min(N_PRINT, this.printN);
     m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
   }

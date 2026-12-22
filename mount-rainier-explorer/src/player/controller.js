@@ -220,7 +220,22 @@ export class Controller {
     }
     this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 6 : 9));
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
-    const moveDirX = mlen > 0.05 ? mx : hx, moveDirZ = mlen > 0.05 ? mz : hz;
+    let moveDirX = mlen > 0.05 ? mx : hx, moveDirZ = mlen > 0.05 ? mz : hz;
+    if (!this.fast && this.grounded && this.speed > 0.1) {
+      // no hiker strides off a cliff or straight up one: follow the edge instead, or stop
+      const y0 = hf.heightAt(this.pos.x, this.pos.z);
+      const steep = (x, z) => { const g = (hf.heightAt(this.pos.x + x * 0.7, this.pos.z + z * 0.7) - y0) / 0.7; return g > 1.15 || g < -1.35; };
+      if (steep(moveDirX, moveDirZ)) {
+        let ok = false;
+        for (const a of [0.5, -0.5, 0.95, -0.95, 1.35, -1.35]) {
+          const c = Math.cos(a), s = Math.sin(a), x = moveDirX * c - moveDirZ * s, z = moveDirX * s + moveDirZ * c;
+          if (steep(x, z)) continue;
+          moveDirX = x; moveDirZ = z; this.speed *= 1 - dt * 4 * Math.abs(a); ok = true;
+          break;
+        }
+        if (!ok) this.speed = hf.normalAt(this.pos.x, this.pos.z, _v).y < 0.68 ? Math.min(this.speed, 0.9) : 0;
+      }
+    }
 
     const prevX = this.pos.x, prevZ = this.pos.z;
     this.pos.x += moveDirX * this.speed * dt;

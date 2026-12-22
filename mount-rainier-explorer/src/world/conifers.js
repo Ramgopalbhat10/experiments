@@ -29,7 +29,7 @@ function bark(r0, r1, h, seg, color) {
 export function boughConifer(cards, {
   whorls = 26, perWhorl = 6, crownBase = 0.03, radius = 0.18, profile = (t) => 1 - t,
   droop = 0.35, upturn = 0.35, width = 1.0, segs = 3, sides = 0.8, ragged = 0.3, gaps = 0.08,
-  trunkR = 0.013, stubs = 0, seed = 1, leaderH = 0.13, barkColor = [0.17, 0.14, 0.12], fill = 0, split = false,
+  trunkR = 0.013, stubs = 0, seed = 1, leaderH = 0.13, barkColor = [0.115, 0.088, 0.07], fill = 0, split = false,
 }) {
   const rnd = mulberry32(seed);
   const tops = cards.by('bough_top'), drapes = cards.by('bough_side'), leads = cards.by('lead');
@@ -138,6 +138,14 @@ export function boughConifer(cards, {
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   g.setAttribute('aFoliage', new THREE.Float32BufferAttribute(F, 1));
   const wood = [bark(trunkR, trunkR * 0.15, 0.95, segs > 2 ? 9 : 5, barkColor)];
+  {
+    // inside the crown the trunk stands in the boughs' shade
+    const p = wood[0].attributes.position, c = wood[0].attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      const s = 1 - 0.72 * Math.min(1, Math.max(0, (p.getY(i) - crownBase) / 0.14 + 0.35));
+      c.setXYZ(i, c.getX(i) * s, c.getY(i) * s, c.getZ(i) * s);
+    }
+  }
   for (let i = 0; i < stubs; i++) {
     const y = 0.1 + rnd() * Math.max(0.02, crownBase - 0.08), l = 0.01 + rnd() * rnd() * 0.055;
     wood.push(bark(trunkR * 0.1, trunkR * 0.03, l, 3, [0.13, 0.11, 0.1]).rotateZ(-1.8 - rnd() * 0.5).rotateY(rnd() * 6.283).translate(0, y, 0));
@@ -175,11 +183,11 @@ export function leafyTree(cards, seed = 5) {
   const P = [], N = [], U = [], I = [], side = cards.by('shrub_side'), top = cards.by('shrub_top');
   const c0 = V(0, 0.58, 0), n = V(0, 0, 0);
   for (const t of tips) {
-    for (let k = 0; k < 3; k++) {
-      const flat = k === 2, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
-      const w = (0.13 + rnd() * 0.07) * (flat ? 0.8 : 1), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 0.7 : 1.571 + (rnd() - 0.5) * 0.7;
+    for (let k = 0; k < 4; k++) {
+      const flat = k > 0, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
+      const w = (0.1 + rnd() * 0.06), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
       const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
-      const drop = flat ? 0 : -h * 0.45;
+      const drop = (flat ? 0 : -h * 0.45) + (rnd() - 0.5) * 0.05;
       const at = (i, j) => V(t.x + ux * w * i + vx * h * j, t.y + drop + vy * h * j, t.z + uz * w * i + vz * h * j);
       const q = [at(-0.5, flat ? -0.5 : 0), at(0.5, flat ? -0.5 : 0), at(0.5, flat ? 0.5 : 1), at(-0.5, flat ? 0.5 : 1)], uv = c.uv, e = 0.0012;
       const Q = [[uv[0] + e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + uv[3] - e], [uv[0] + e, uv[1] + uv[3] - e]];
@@ -267,6 +275,15 @@ export function bakeViews(renderer, geometry, foliage, { cw = 160, ch = 384, bar
   return { color: color.texture, normal: normal.texture, R, H, size: [W, HH] };
 }
 
+/** Winter: snow lodged on the upper sides of the boughs (runs once `normal` is known). */
+export const SNOW_LOAD = /* glsl */ `
+  if (uSeason > 1.5) {
+    float up_ = dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vec3 sp_ = vWorldPos * vec3(1.5, 2.4, 1.5);
+    float s_ = smoothstep(0.2, 0.75, up_ + (vnoise(sp_.xz + sp_.y) - 0.5) * 1.1) * smoothstep(500.0, 950.0, vWorldPos.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.88), s_ * 0.86);
+  }`;
+
 const VIEW_GLSL = /* glsl */ `
   attribute vec4 aTree;             // x: cos, y: sin of the tree's yaw, z: width scale, w: height
   uniform vec2 uTreeRH;
@@ -328,7 +345,7 @@ export class FarTrees {
       vertexPars: `attribute vec3 aBase, aTint; varying vec3 vTint; ${VIEW_GLSL}`,
       vertexBegin: 'transformed = treeQuad(position.xy, aBase, cameraPosition - (aBase + vec3(0.0, 0.5 * aTree.w, 0.0))); vTint = aTint;',
       fragmentPars: `varying vec3 vTint; varying vec2 vUa, vUb, vYaw; varying float vMixV;
-        uniform sampler2D tTree, tTreeN; uniform vec2 uTreeTex; uniform vec3 uLightColor;`,
+        uniform sampler2D tTree, tTreeN; uniform vec2 uTreeTex; uniform vec3 uLightColor; uniform float uSeason;`,
       colorFragment: `${SAMPLE}
         diffuseColor.a = alpha_;
         vec3 alb_ = tC.rgb / max(tC.a, 0.05);
@@ -339,7 +356,8 @@ export class FarTrees {
           vec3 ln = nC.rgb / max(nC.a, 0.05) * 2.0 - 1.0;
           vec3 wn = vec3(ln.x * vYaw.x + ln.z * vYaw.y, ln.y, -ln.x * vYaw.y + ln.z * vYaw.x);
           normal = normalize((viewMatrix * vec4(normalize(wn), 0.0)).xyz);
-        }`,
+        }
+        ${SNOW_LOAD}`,
       lightsEnd: `{
           float back = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 3.0);
           reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * (0.10 * back + 0.03);
