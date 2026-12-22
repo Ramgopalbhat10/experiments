@@ -110,7 +110,7 @@ export class StarSky {
           float b = pow(2.512, -aMag);
           float tw = 0.75 + 0.25 * sin(uTime * (2.0 + fract(aMag * 13.1) * 5.0) + position.x * 400.0);
           float horizon = smoothstep(-0.02, 0.12, d.y);
-          vA = clamp(b * 2.2 * uBoost, 0.0, 1.0) * uStars * tw * horizon;
+          vA = clamp(pow(b, 0.52) * 1.25 * uBoost, 0.0, 1.0) * uStars * tw * horizon;
           vCol = color;
           gl_PointSize = clamp(1.4 + (3.0 - aMag) * 1.1 * uBoost, 1.2, 6.5);
           #include <logdepthbuf_vertex>

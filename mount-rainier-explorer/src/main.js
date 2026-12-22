@@ -557,7 +557,7 @@ async function boot() {
     const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     const Eg = sunH * lum(T) + SUN_E * lum(E);
     const dayExp = THREE.MathUtils.clamp(6.0 * Math.pow(1.3 / Math.max(Eg, 1e-3), 0.7), 2, 30);
-    exposure = dayExp + (1.85 - dayExp) * n;
+    exposure = dayExp + (2.7 - dayExp) * n;
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below
       const Tc = phys.transAt(6363.5, atmo.sunDir.y, cloudT);

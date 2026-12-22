@@ -226,8 +226,9 @@ export class MeadowCarpet {
         // under the conifers: salal, huckleberry and vine maple, thick in the light gaps, thin in deep shade
         let under = 0;
         if (p < 0.25 && y < 1560) {
-          const f = smoothstep(0.2, 0.6, hf.forestAt(x, z)) * (1 - smoothstep(1420, 1560, y));
-          if (f > 0 && !(hf.waterAt(x, z) > 0.2) && !(this.lakes && this.lakes.levelAt(x, z) !== null)) {
+          const wet = hf.waterAt(x, z);
+          const f = Math.max(smoothstep(0.2, 0.6, hf.forestAt(x, z)), smoothstep(0.03, 0.12, wet) * (1 - smoothstep(0.28, 0.42, wet))) * (1 - smoothstep(1420, 1560, y));
+          if (f > 0 && !(wet > 0.45) && !(this.lakes && this.lakes.levelAt(x, z) !== null)) {
             hf.normalAt(x, z, n);
             under = f * smoothstep(0.36, 0.66, fbm(x * 0.055, z * 0.055, 3)) * smoothstep(0.55, 0.72, n.y);
           }

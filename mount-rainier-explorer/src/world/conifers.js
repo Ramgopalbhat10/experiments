@@ -161,7 +161,7 @@ export function leafyTree(cards, seed = 5) {
   const rnd = mulberry32(seed), wood = [], tips = [];
   const UP = new THREE.Vector3(0, 1, 0), stick = (a, b, r0, r1) => {
     const d = b.clone().sub(a), L = d.length();
-    wood.push(bark(r0, r1, L, 6, [0.3, 0.28, 0.25]).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())).translate(a.x, a.y, a.z));
+    wood.push(bark(r0, r1, L, 6, [0.12, 0.108, 0.09]).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())).translate(a.x, a.y, a.z));
   };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   for (let s = 0; s < 3; s++) {
@@ -186,6 +186,7 @@ export function leafyTree(cards, seed = 5) {
     for (let k = 0; k < 4; k++) {
       const flat = k > 0, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
       const w = (0.1 + rnd() * 0.06), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.6 : 1.571 + (rnd() - 0.5) * 1.2;
+      const vary = 0.68 + rnd() * 0.62;
       const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
       const drop = (flat ? 0 : -h * 0.45) + (rnd() - 0.5) * 0.05;
       const at = (i, j) => V(t.x + ux * w * i + vx * h * j, t.y + drop + vy * h * j, t.z + uz * w * i + vz * h * j);
@@ -195,7 +196,9 @@ export function leafyTree(cards, seed = 5) {
         const p = q[i];
         n.copy(p).sub(c0); n.y = n.y * 0.8 + 0.12; n.normalize();
         P.push(p.x, p.y, p.z); N.push(n.x, n.y, n.z); U.push(...Q[i]);
-        I.push(flat ? 11.9 : 12.5, Math.min(1, 0.35 + p.distanceTo(c0) * 1.5));
+        // sprays differ in tone, and those deep in the crown sit in its shade
+        const dc = p.distanceTo(c0);
+        I.push((flat ? 11.9 : 12.5) * vary * (0.45 + 0.75 * Math.min(1, dc * 2.6)), Math.min(1, 0.2 + dc * 1.8));
       }
     }
   }

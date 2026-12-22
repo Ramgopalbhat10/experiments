@@ -22,7 +22,7 @@ const PAL = {
   subalpine: [C('#2f5a3e'), C('#386443'), C('#2a5239'), C('#41693f')],
   decid: {
     summer: [C('#6a9a3a'), C('#78a844')],
-    autumn: [C('#b8923a'), C('#c6a24a'), C('#a87c36'), C('#9c9444')],
+    autumn: [C('#8f8a3c'), C('#b09a48'), C('#7f8a3e'), C('#a8813c'), C('#6f7f3a')],
     winter: [C('#7a7066')],
   },
   shrubMeadow: {
