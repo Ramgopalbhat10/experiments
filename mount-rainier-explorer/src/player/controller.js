@@ -149,7 +149,7 @@ export class Controller {
   }
 
   teleport(x, z, faceX = null, faceZ = null) {
-    this.pos.set(x, this.hf.heightAt(x, z), z);
+    this.pos.set(x, this.hf.bridges?.deckAt(x, z) ?? this.hf.heightAt(x, z), z);
     this.vel.set(0, 0, 0);
     if (faceX !== null) {
       const dx = faceX - x, dz = faceZ - z;
@@ -170,6 +170,12 @@ export class Controller {
       run: gp.buttons[7]?.pressed || gp.buttons[10]?.pressed,
       jump: gp.buttons[0]?.pressed,
     };
+  }
+
+  /** What the hiker stands on: the ground, or a bridge deck unless they are wading underneath it. */
+  floorAt(x, z) {
+    const g = this.hf.heightAt(x, z), d = this.hf.bridges?.deckAt(x, z) ?? null;
+    return d !== null && d > g && this.pos.y > d - 0.9 ? d : g;
   }
 
   update(dt, time) {
@@ -208,7 +214,7 @@ export class Controller {
       const base = this.fast ? 38 : running ? 7.2 : 3.4;
       target = base * Math.min(1, mlen);
       // uphill costs effort; the Muir snowfield is a slog
-      const ahead = hf.heightAt(this.pos.x + mx * 1.5, this.pos.z + mz * 1.5) - hf.heightAt(this.pos.x, this.pos.z);
+      const ahead = this.floorAt(this.pos.x + mx * 1.5, this.pos.z + mz * 1.5) - this.floorAt(this.pos.x, this.pos.z);
       const grade = ahead / 1.5;
       if (!this.fast) target *= clamp(1 - Math.max(0, grade - 0.15) * (this.poles ? 0.55 : 0.9), 0.3, 1);
       if (!this.fast) target *= this.speedMul * this.wade;
@@ -223,8 +229,8 @@ export class Controller {
     let moveDirX = mlen > 0.05 ? mx : hx, moveDirZ = mlen > 0.05 ? mz : hz;
     if (!this.fast && this.grounded && this.speed > 0.1) {
       // no hiker strides off a cliff or straight up one: follow the edge instead, or stop
-      const y0 = hf.heightAt(this.pos.x, this.pos.z);
-      const steep = (x, z) => { const g = (hf.heightAt(this.pos.x + x * 0.7, this.pos.z + z * 0.7) - y0) / 0.7; return g > 1.15 || g < -1.35; };
+      const y0 = this.floorAt(this.pos.x, this.pos.z);
+      const steep = (x, z) => { const g = (this.floorAt(this.pos.x + x * 0.7, this.pos.z + z * 0.7) - y0) / 0.7; return g > 1.15 || g < -1.35; };
       if (steep(moveDirX, moveDirZ)) {
         let ok = false;
         for (const a of [0.5, -0.5, 0.95, -0.95, 1.35, -1.35]) {
@@ -248,11 +254,11 @@ export class Controller {
       this.structures.collide(this.pos, 0.35);
     }
     // wading limit: no swimming in glacial lakes
-    let ground = hf.heightAt(this.pos.x, this.pos.z);
+    let ground = this.floorAt(this.pos.x, this.pos.z);
     const lvl = this.lakes.levelAt(this.pos.x, this.pos.z);
     if (lvl !== null && lvl - ground > 0.7) {
       this.pos.x = prevX; this.pos.z = prevZ;
-      ground = hf.heightAt(this.pos.x, this.pos.z);
+      ground = this.floorAt(this.pos.x, this.pos.z);
       this.speed *= 0.5;
     }
     this.water = lvl !== null ? lvl : null;
@@ -327,7 +333,7 @@ export class Controller {
     for (let i = 1; i <= 4; i++) {
       const t = i / 4;
       const px = tgt.x + off.x * t, pz = tgt.z + off.z * t;
-      const g = this.hf.heightAt(px, pz) + 0.45;
+      const g = this.floorAt(px, pz) + 0.45;
       const py = tgt.y + off.y * t;
       if (py < g) pos.y = Math.max(pos.y, g + (1 - t) * 0.2);
     }

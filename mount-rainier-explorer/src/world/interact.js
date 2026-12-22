@@ -41,6 +41,7 @@ export class Interactions {
 
   surfaceAt(x, z) {
     const { hf, paths, atmo } = this;
+    if (hf.bridges?.deckAt(x, z) != null) return 'paved';
     if (this.lakes.levelAt(x, z) !== null && this.lakes.levelAt(x, z) > hf.heightAt(x, z)) return 'water';
     if (hf.snowAt(x, z) > 0.45 || (hf.flagsAt(x, z) & FLAG_GLACIER && hf.snowAt(x, z) > 0.2) || (atmo.season === 'winter' && hf.heightAt(x, z) > 800)) return 'snow';
     const t = paths.nearest(x, z, 0.5, ['trail', 'road']);

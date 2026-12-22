@@ -18,6 +18,7 @@ import { Wildflowers } from './world/flowers.js';
 import { Clouds } from './world/clouds.js';
 import { VolumetricClouds } from './world/volclouds.js';
 import { Structures } from './world/structures.js';
+import { Footbridges } from './world/footbridges.js';
 import { Character } from './player/character.js';
 import { Controller } from './player/controller.js';
 import { Post } from './post.js';
@@ -185,6 +186,9 @@ async function boot() {
   scene.add(lakes.mesh);
   const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, props));
   falls.cascades.terrain = terrain;
+  const bridges = new Footbridges(hf, paths, atmo);
+  hf.bridges = bridges;
+  scene.add(bridges.group);
   const rockReach = () => ({ low: 0.45, medium: 0.7, high: 1 }[quality]);
   falls.cascades.detail = rockReach();
   scene.add(falls.group);
@@ -509,7 +513,7 @@ async function boot() {
 
   vegetation.setClearings(PLACES.map((p) => {
     const [x, z] = arrival(p);
-    return { x, z, r: p.kind === 'forest' ? 6 : 16 };
+    return { x, z, r: p.kind === 'forest' ? 9 : 16 };
   }));
 
   // --- start -------------------------------------------------------------
@@ -692,6 +696,7 @@ async function boot() {
     meadow.update(focus);
     flowers.update(focus);
     paths.update(focus, QUALITY[quality].paths);
+    bridges.update(focus);
     falls.update(camera, dt);
     structures.update(atmo, controller.pos);
     stars.update(camera);
@@ -817,7 +822,7 @@ async function boot() {
     };
     tick();
   }
-  window.__rainier = { interact, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
+  window.__rainier = { interact, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
 }
 
 boot().catch((e) => {

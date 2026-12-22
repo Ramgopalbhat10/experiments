@@ -510,6 +510,7 @@ export class PathNetwork {
       const tx = (x1 - x0) / L, tz = (z1 - z0) / L;
       for (let d = carry; d < L; d += step) {
         const x = x0 + tx * d, z = z0 + tz * d;
+        if (hf.bridges?.deckAt(x, z, 1) != null) { prevPost = [null, null]; continue; }
         for (const side of [-1, 1]) {
           if (!ln.paved && rnd() > 0.45) continue;
           const off = ln.w / 2 + 0.12 + rnd() * (ln.paved ? 0.15 : 0.6);
@@ -601,7 +602,9 @@ class RibbonBuilder {
       this.kind.push(kind, kind);
       // no trail is painted down a cliff
       const nx_ = rs[inx * 2], nz_ = rs[inx * 2 + 1], cliff = type !== 'stream' && i < count - 1 && Math.abs(hf.heightAt(nx_, nz_) - hf.heightAt(x, z)) > 1.1 * Math.hypot(nx_ - x, nz_ - z);
-      if (i < count - 1 && !cliff) {
+      // nor one along a river bed under its bridge
+      const under = type === 'trail' && hf.bridges?.deckAt((x + nx_) / 2, (z + nz_) / 2, 1) != null;
+      if (i < count - 1 && !cliff && !under) {
         const a = base + i * 2;
         this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
