@@ -13,8 +13,9 @@ import { hash2, mulberry32, smoothstep } from '../core/noise.js';
 const CELL = 64, REACH = 900, WIDE = 1.5;
 
 export class Footbridges {
-  constructor(hf, paths, atmo) {
+  constructor(hf, paths, atmo, lakes) {
     this.hf = hf;
+    this.lakes = lakes;
     this.group = new THREE.Group();
     this.group.name = 'footbridges';
     this.list = [];
@@ -62,11 +63,18 @@ export class Footbridges {
     const pad = 3, L = d + pad * 2, ax = x0 - tx * pad, az = z0 - tz * pad;
     const e0 = hf.heightAt(ax, az), e1 = hf.heightAt(ax + tx * L, az + tz * L);
     if (Math.abs(e1 - e0) > L * 0.22 + 0.8) return;
+    // none past the edge of the playable map
+    const lim = hf.half - 310;
+    for (const s of [-5, L + 5]) if (Math.abs(ax + tx * s) > lim || Math.abs(az + tz * s) > lim) return;
+    // nor out into a lake
+    for (let s = -4; s <= L + 4; s += 2) if (this.lakes.levelAt(ax + tx * s, az + tz * s) !== null) return;
     const b = { ax, az, tx, tz, L, e0, e1, long: L > 24, mesh: null, mx, mz };
     // never dip into the bed on the way over
     b.rise = b.long ? 1.7 : 1.05;
     for (let s = 5; s < L - 5; s += 2) b.rise = Math.max(b.rise, hf.heightAt(ax + tx * s, az + tz * s) + 0.7 - (e0 + (e1 - e0) * s / L) + (b.long ? 0.5 : 0));
     if (b.rise > 3.2) return;
+    // where two trails meet at the water one bridge serves both: overlapping decks would make a step
+    for (let s = -3; s <= L + 3; s += 0.5) if (this.deckAt(ax + tx * s, az + tz * s, WIDE + 0.5) !== null) return;
     this.list.push(b);
     const r = L / 2 + 8;
     for (let j = Math.floor((mz - r) / CELL); j <= Math.floor((mz + r) / CELL); j++) for (let i = Math.floor((mx - r) / CELL); i <= Math.floor((mx + r) / CELL); i++) { const k = `${i},${j}`; if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(b); }

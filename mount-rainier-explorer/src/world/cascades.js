@@ -412,7 +412,10 @@ export class Cascades {
         // rock the fall keeps wet is nearly black; the walls either side dry to pale grey
         const lat = Math.abs((x - it.x) * ux + (z - it.z) * uz), fwd = (x - it.x) * dx + (z - it.z) * dz;
         const soak = (1 - smoothstep(W * 0.2, W * 0.52, lat + (valueNoise(y * 0.3, x * 0.2) - 0.5) * W * 0.25)) * (1 - smoothstep(it.poolR + 2, it.poolR + 9, fwd));
-        const tone = (0.72 + rnd() * 0.34) * mix(1, 0.42, soak), squat = rnd() < 0.5 ? 1 : 0.85, v = new THREE.Vector3();
+        // weathered faces are pale, seeps run down them in dark streaks, and freshly broken bays are darker again
+        const sl = (x - it.x) * ux + (z - it.z) * uz;
+        const seep = smoothstep(0.52, 0.8, valueNoise(sl * 0.17 + it.x, y * 0.03 + 5)), bay = smoothstep(0.35, 0.75, valueNoise(sl * 0.07 + 40, y * 0.09 + it.z));
+        const tone = (0.66 + rnd() * 0.3) * mix(1.06, 0.7, bay) * mix(1, 0.56, seep) * mix(1, 0.45, soak), squat = rnd() < 0.5 ? 1 : 0.85, v = new THREE.Vector3();
         // the whole outline has to be backed by ground: slide it down, then shrink it, until no corner hangs in the air
         for (let tries = 0; tries < 9; tries++) {
           const m = new THREE.Matrix4().compose(new THREE.Vector3(x - nx_ * sink, y - 0.3 * k, z - nz_ * sink), q, new THREE.Vector3(s * squat, s, s));

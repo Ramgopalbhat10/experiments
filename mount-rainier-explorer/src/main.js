@@ -186,7 +186,7 @@ async function boot() {
   scene.add(lakes.mesh);
   const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, props));
   falls.cascades.terrain = terrain;
-  const bridges = new Footbridges(hf, paths, atmo);
+  const bridges = new Footbridges(hf, paths, atmo, lakes);
   hf.bridges = bridges;
   scene.add(bridges.group);
   const rockReach = () => ({ low: 0.45, medium: 0.7, high: 1 }[quality]);
@@ -455,7 +455,7 @@ async function boot() {
   $('btn-map')?.addEventListener('click', () => { hud.togglePanel(null); map.toggle(); });
 
   const music = new MusicPlayer(audio);
-  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase() });
+  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), renderer });
   const game = new Game({
     controller, atmo, hf, audio, music, viewmodel, camp, stars, map, hud,
     fireLight, flashLight, places: PLACES, features,
@@ -513,7 +513,7 @@ async function boot() {
 
   vegetation.setClearings(PLACES.map((p) => {
     const [x, z] = arrival(p);
-    return { x, z, r: p.kind === 'forest' ? 9 : 16 };
+    return { x, z, r: p.kind === 'forest' ? 13 : 16 };
   }));
 
   // --- start -------------------------------------------------------------

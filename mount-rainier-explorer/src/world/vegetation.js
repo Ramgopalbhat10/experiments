@@ -443,6 +443,7 @@ export class Vegetation {
     }
     for (const c of this.clearings) if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
     // nothing grows through a roof
+    if (this.hf.bridges && this.hf.bridges.deckAt(x, z, 2.5) !== null) return true;
     for (const p of this.footprints || []) if (x > p[0] && x < p[2] && z > p[1] && z < p[3]) return true;
     return false;
   }
