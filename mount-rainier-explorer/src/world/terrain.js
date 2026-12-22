@@ -200,7 +200,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   veg = max(veg, fst * park * 0.95);
   fst *= 1.0 - park * 0.85;
   float valley = 1.0 - smoothstep(0.12, 0.3, slope);
-  float riv = smoothstep(0.55, 0.85, cov.a) * valley;
+  float riv = smoothstep(0.62, 0.9, cov.a + (n3 - 0.5) * 0.25) * valley;
   float aSoil = smoothstep(1700.0, 1150.0, h) * 0.7;
   float aRock = smoothstep(0.36, 0.56, slope + (n1 - 0.5) * 0.25 + (n3 - 0.5) * 0.12);
   float aVeg = veg * (1.0 - smoothstep(0.38, 0.56, slope + (n3 - 0.5) * 0.12));
@@ -269,7 +269,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec3 duff = mix(srgb(vec3(0.31, 0.24, 0.17)), srgb(vec3(0.22, 0.27, 0.12)), smoothstep(0.35, 0.75, n2)) * (0.75 + 0.4 * n3);
   vec3 forest = mix(duff, canopy, smoothstep(uTreeFar * 0.55, uTreeFar * 0.95, camDist));
 
-  vec3 gravel = mix(srgb(vec3(0.53, 0.51, 0.47)), srgb(vec3(0.42, 0.42, 0.41)), n2) * (0.85 + 0.3 * n3);
+  vec3 gravel = mix(srgb(vec3(0.44, 0.42, 0.39)), srgb(vec3(0.33, 0.33, 0.32)), n2) * (0.85 + 0.3 * n3);
 
   // --- scanned detail, only for what is actually here ---------------------------
   vec3 P = vec3(0.0);
@@ -315,6 +315,8 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
     if (riv > 0.02) {
       Det g = detPlanar(wp, 6.0, 2.2, 0.9, 0.4);
       gravel *= mix(vec3(1.0), g.c, near);
+      // bars sorted by the floods: sand, grit and cobble, damp near the channel
+      gravel *= 0.62 + 0.5 * smoothstep(0.3, 0.7, vnoise(wp.xz * 0.11) * 0.6 + vnoise(wp.xz * 0.45) * 0.4) + 0.14 * (vnoise(wp.xz * 3.1) - 0.5);
       P = mix(P, g.p * near, riv);
     }
   }

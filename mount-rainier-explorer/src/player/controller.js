@@ -43,6 +43,9 @@ export class Controller {
     this.onInterrupt = null;      // called when the player moves during stargazing
     this.bob = 0;
     this.onStep = null;
+    this.onLand = null;
+    this.wade = 1;                // current pulling at the legs (set by the game loop)
+    this.dip = 0; this.dipV = 0;  // knees give on landing
     this._lastStep = 0;
     this._bind();
   }
@@ -208,7 +211,7 @@ export class Controller {
       const ahead = hf.heightAt(this.pos.x + mx * 1.5, this.pos.z + mz * 1.5) - hf.heightAt(this.pos.x, this.pos.z);
       const grade = ahead / 1.5;
       if (!this.fast) target *= clamp(1 - Math.max(0, grade - 0.15) * (this.poles ? 0.55 : 0.9), 0.3, 1);
-      if (!this.fast) target *= this.speedMul;
+      if (!this.fast) target *= this.speedMul * this.wade;
       if (!this.fast && hf.snowAt(this.pos.x, this.pos.z) > 0.5) target *= 0.85;
       const h = Math.atan2(mx, mz);
       let dh = h - this.heading;
@@ -247,7 +250,11 @@ export class Controller {
     if (!this.grounded) {
       this.vel.y -= 19 * dt;
       this.pos.y += this.vel.y * dt;
-      if (this.pos.y <= ground) { this.pos.y = ground; this.vel.y = 0; this.grounded = true; }
+      if (this.pos.y <= ground) { 
+        const v = -this.vel.y;
+        this.pos.y = ground; this.vel.y = 0; this.grounded = true;
+        if (v > 2) { this.dipV -= Math.min(v, 12) * 0.2; this.onLand?.(v); }
+      }
     } else {
       // stick to the ground; walking off small ledges just follows the slope
       if (this.pos.y - ground > 1.2) { this.grounded = false; this.vel.y = 0; }
@@ -277,12 +284,16 @@ export class Controller {
       cam.fov += (this.fovTarget - cam.fov) * Math.min(1, dt * 10);
       cam.updateProjectionMatrix();
     }
+    this.dipV += (-this.dip * 150 - this.dipV * 17) * dt;
+    this.dip = clamp(this.dip + this.dipV * dt, -0.35, 0.1);
     if (this.mode === 'first' || this.stargaze) {
       const moving = Math.min(1, this.speed / 3);
       this.bob = this.stargaze ? 0 : Math.abs(Math.sin(this.char.stepPhase)) * 0.045 * moving;
       const eye = this.stargaze ? 0.45 : 1.62;
       const ground = this.water !== null ? Math.max(this.pos.y, this.water - 0.55) : this.pos.y;
-      cam.position.set(this.pos.x, ground + eye + this.bob, this.pos.z);
+      // weight shifts from foot to foot
+      const shift = this.stargaze ? 0 : Math.sin(this.char.stepPhase) * 0.022 * moving;
+      cam.position.set(this.pos.x + Math.cos(this.yaw) * shift, ground + eye + this.bob + this.dip, this.pos.z - Math.sin(this.yaw) * shift);
       const ce = Math.cos(this.look);
       cam.up.copy(UP);
       cam.lookAt(this.pos.x - Math.sin(this.yaw) * ce * 10, cam.position.y + Math.sin(this.look) * 10, this.pos.z - Math.cos(this.yaw) * ce * 10);

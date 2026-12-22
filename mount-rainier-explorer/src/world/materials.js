@@ -78,6 +78,26 @@ vec3 surfTri(vec3 wp, float scale, float bump, float sides) {
 }
 `;
 
+// Plants give way to the hiker: call with the plant's local vertex and its height above the root (m).
+const PUSH_GLSL = /* glsl */ `
+#ifdef USE_INSTANCING
+uniform vec4 uPush[4];
+vec3 plantPush(vec3 p, float reach) {
+  vec3 w = (instanceMatrix * vec4(p, 1.0)).xyz, root = instanceMatrix[3].xyz;
+  vec3 d = vec3(0.0);
+  float h = clamp((w.y - root.y) / reach, 0.0, 1.0);
+  if (h > 0.0) for (int i = 0; i < 4; i++) {
+    vec4 q = uPush[i];
+    vec2 o = mix(root.xz, w.xz, 0.6) - q.xz;
+    float r = length(o), f = (1.0 - smoothstep(0.1, 0.85, r)) * q.w * (1.0 - smoothstep(0.8, 2.0, abs(w.y - q.y)));
+    d += vec3(o.x / max(r, 0.05), -0.85 * abs(f), o.y / max(r, 0.05)) * f * vec3(0.42, step(0.0, f), 0.42) * h * min(reach, 1.0);
+  }
+  if (dot(d, d) < 1e-7) return vec3(0.0);
+  return inverse(mat3(instanceMatrix)) * d;
+}
+#endif
+`;
+
 export function stylize(material, atmo, opts = {}) {
   let extra = opts.uniforms || {};
   const surf = opts.surface && surfaceDetail ? opts.surface : null;
@@ -93,7 +113,7 @@ export function stylize(material, atmo, opts = {}) {
     let vs = shader.vertexShader;
     vs = vs.replace(
       '#include <common>',
-      `#include <common>\nvarying vec3 vWorldPos;\nuniform float uTime;\n${NOISE_GLSL}\n${opts.vertexPars || ''}`,
+      `#include <common>\nvarying vec3 vWorldPos;\nuniform float uTime;\n${NOISE_GLSL}\n${/plantPush/.test(opts.vertexBegin || '') ? PUSH_GLSL : ''}\n${opts.vertexPars || ''}`,
     );
     vs = vs.replace('#include <begin_vertex>', `#include <begin_vertex>\n${opts.vertexBegin || ''}`);
     vs = vs.replace('#include <color_vertex>', `#include <color_vertex>\n${opts.colorVertex || ''}`);

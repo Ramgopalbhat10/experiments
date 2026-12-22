@@ -48,6 +48,9 @@ export class Atmosphere {
       uNight: { value: 0 },
       uStars: { value: 0 },
       uTime: { value: 0 },
+      // the hiker's touch (world/interact.js): bent plants (xyz, strength) and lake rings (x, z, age, height)
+      uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
+      uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
       uTerrainShadow: { value: null },
       uWorld: { value: new THREE.Vector2(20480, 40960) },
       uShadowStrength: { value: 1 },
@@ -114,7 +117,7 @@ export class Atmosphere {
     u.uNight.value = 1 - smoothstep(-10, 2, el);
     // mist pools in the valleys around dawn and dusk and burns off by midday
     const morning = this.hours < 12 ? 1 : 0.65;
-    u.uMist.value = (0.25 + 0.75 * (1 - smoothstep(4, 22, el))) * morning;
+    u.uMist.value = (0.02 + 0.98 * (1 - smoothstep(4, 26, el))) * morning;
     this.sunColor.copy(a.sun).lerp(b.sun, t);
     this.sunIntensity = a.sunI + (b.sunI - a.sunI) * t;
     this.hemiSky.copy(a.hemiSky).lerp(b.hemiSky, t);

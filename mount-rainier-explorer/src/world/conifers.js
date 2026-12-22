@@ -29,7 +29,7 @@ function bark(r0, r1, h, seg, color) {
 export function boughConifer(cards, {
   whorls = 26, perWhorl = 6, crownBase = 0.03, radius = 0.18, profile = (t) => 1 - t,
   droop = 0.35, upturn = 0.35, width = 1.0, segs = 3, sides = 0.8, ragged = 0.3, gaps = 0.08,
-  trunkR = 0.013, stubs = 0, seed = 1, leaderH = 0.13, barkColor = [0.17, 0.14, 0.12], fill = 0,
+  trunkR = 0.013, stubs = 0, seed = 1, leaderH = 0.13, barkColor = [0.17, 0.14, 0.12], fill = 0, split = false,
 }) {
   const rnd = mulberry32(seed);
   const tops = cards.by('bough_top'), drapes = cards.by('bough_side'), leads = cards.by('lead');
@@ -39,12 +39,12 @@ export function boughConifer(cards, {
   const wob = (a, y) => 1 + lean.reduce((s, l) => s + Math.sin(a * l[1] + l[0]) * Math.sin(y * l[2] + l[3]), 0) * 0.07;
   const crownR = (t) => radius * Math.max(0.03, profile(t));
 
-  const bough = (y, a, L, W, roll, rect, isTop, slope) => {
+  const bough = (y, a, L, W, roll, rect, isTop, slope, from = null) => {
     const dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
     const [u0, v0, uw, vh] = rect.uv, ax = rect.axis ?? 0.5;
     const cr = Math.cos(roll), sr = Math.sin(roll);
     const rows = [];
-    let px = dx * trunkR * 0.6, py = y, pz = dz * trunkR * 0.6;
+    let px = from ? from[0] : dx * trunkR * 0.6, py = from ? from[1] : y, pz = from ? from[2] : dz * trunkR * 0.6;
     for (let k = 0; k <= segs; k++) {
       const q = k / segs;
       rows.push([px, py, pz, q]);
@@ -83,6 +83,7 @@ export function boughConifer(cards, {
         put(A, B, Bt, A, Bt, At);
       }
     }
+    return rows;
   };
 
   const top = 1 - leaderH * 0.72;
@@ -99,7 +100,16 @@ export function boughConifer(cards, {
       const L = crownR(tb) * wob(a, yb) * (1 + (rnd() - 0.6) * ragged) + 0.012;
       const rect = tops[Math.floor(rnd() * tops.length)];
       const slope = droop * (0.7 + rnd() * 0.6) * (1.1 - 0.75 * tb);
-      bough(yb, a, L, L * (rect.size[1] / rect.size[0]) * width, (rnd() - 0.5) * 0.5, rect, true, slope);
+      const ar = (rect.size[1] / rect.size[0]) * width;
+      if (split && L > radius * 0.25) {
+        // the long limbs of an old tree fork: a frond at the tip and side fronds along it,
+        // so its needles stay the size of needles
+        const limb = bough(yb, a, L * 0.62, L * 0.62 * ar * 0.9, (rnd() - 0.5) * 0.4, rect, true, slope);
+        for (const [q, turn, len] of [[segs, 0, 0.44], [segs - 1, 1, 0.46], [segs - 1, -1, 0.46], [1, 1, 0.42], [1, -1, 0.42]]) {
+          const r2 = tops[Math.floor(rnd() * tops.length)], l2 = L * len * (0.8 + rnd() * 0.4), p = limb[q];
+          bough(0, a + turn * (0.6 + rnd() * 0.45), l2, l2 * ar, (rnd() - 0.5) * 0.5, r2, true, slope * (0.8 + rnd() * 0.5), [p[0], p[1] - 0.001, p[2]]);
+        }
+      } else bough(yb, a, L, L * ar, (rnd() - 0.5) * 0.5, rect, true, slope);
       if (rnd() < sides && drapes.length) {
         const s = drapes[Math.floor(rnd() * drapes.length)];
         bough(yb - 0.001, a + (rnd() - 0.5) * 0.35, L * 0.97, L * (s.size[1] / s.size[0]) * width, Math.PI / 2 + (rnd() - 0.5) * 0.5, s, false, slope);
@@ -133,6 +143,64 @@ export function boughConifer(cards, {
     wood.push(bark(trunkR * 0.1, trunkR * 0.03, l, 3, [0.13, 0.11, 0.1]).rotateZ(-1.8 - rnd() * 0.5).rotateY(rnd() * 6.283).translate(0, y, 0));
   }
   return mergeGeometries([mergeGeometries(wood), g], true);
+}
+
+/**
+ * A small broad-leaved tree of unit height: a few leaning stems that fork into
+ * limbs, each ending in sprays of scanned leaves. Groups 0 = bark, 1 = leaves.
+ */
+export function leafyTree(cards, seed = 5) {
+  const rnd = mulberry32(seed), wood = [], tips = [];
+  const UP = new THREE.Vector3(0, 1, 0), stick = (a, b, r0, r1) => {
+    const d = b.clone().sub(a), L = d.length();
+    wood.push(bark(r0, r1, L, 6, [0.3, 0.28, 0.25]).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())).translate(a.x, a.y, a.z));
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (let s = 0; s < 3; s++) {
+    const az = s * 2.1 + rnd() * 0.8, lean = 0.05 + rnd() * 0.1;
+    let p = V(Math.cos(az) * 0.012, -0.01, Math.sin(az) * 0.012), r = 0.013 - s * 0.002;
+    const n = 5, topY = 0.86 - s * 0.12;
+    for (let k = 1; k <= n; k++) {
+      const q = k / n, w = lean + q * 0.12, b = V(Math.cos(az) * w + (rnd() - 0.5) * 0.03, topY * q, Math.sin(az) * w + (rnd() - 0.5) * 0.03);
+      stick(p, b, r, r * 0.8);
+      if (q > 0.3) for (let j = 0; j < 4; j++) {
+        const a = rnd() * 6.283, l = (0.12 + rnd() * 0.17) * (1.25 - q * 0.6), e = b.clone().add(V(Math.cos(a) * l, l * (0.25 + rnd() * 0.5), Math.sin(a) * l));
+        stick(b, e, r * 0.4, r * 0.12);
+        tips.push(e, b.clone().lerp(e, 0.6));
+      }
+      p = b; r *= 0.8;
+    }
+    tips.push(p);
+  }
+  const P = [], N = [], U = [], I = [], side = cards.by('shrub_side'), top = cards.by('shrub_top');
+  const c0 = V(0, 0.58, 0), n = V(0, 0, 0);
+  for (const t of tips) {
+    for (let k = 0; k < 3; k++) {
+      const flat = k === 2, c = flat ? top[Math.floor(rnd() * top.length)] : side[Math.floor(rnd() * side.length)];
+      const w = (0.13 + rnd() * 0.07) * (flat ? 0.8 : 1), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 0.7 : 1.571 + (rnd() - 0.5) * 0.7;
+      const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
+      const drop = flat ? 0 : -h * 0.45;
+      const at = (i, j) => V(t.x + ux * w * i + vx * h * j, t.y + drop + vy * h * j, t.z + uz * w * i + vz * h * j);
+      const q = [at(-0.5, flat ? -0.5 : 0), at(0.5, flat ? -0.5 : 0), at(0.5, flat ? 0.5 : 1), at(-0.5, flat ? 0.5 : 1)], uv = c.uv, e = 0.0012;
+      const Q = [[uv[0] + e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + uv[3] - e], [uv[0] + e, uv[1] + uv[3] - e]];
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const p = q[i];
+        n.copy(p).sub(c0); n.y = n.y * 0.8 + 0.12; n.normalize();
+        P.push(p.x, p.y, p.z); N.push(n.x, n.y, n.z); U.push(...Q[i]);
+        I.push(flat ? 11.9 : 12.5, Math.min(1, 0.35 + p.distanceTo(c0) * 1.5));
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry(), cnt = P.length / 3;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(cnt * 3).fill(1), 3));
+  g.setAttribute('aFoliage', new THREE.Float32BufferAttribute(new Float32Array(cnt).fill(1), 1));
+  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(I, 2));
+  const w = mergeGeometries(wood);
+  w.setAttribute('aInfo', new THREE.Float32BufferAttribute(new Float32Array(w.attributes.position.count * 2), 2));
+  return mergeGeometries([w, g], true);
 }
 
 /* ------------------------------------------------------------------------ */

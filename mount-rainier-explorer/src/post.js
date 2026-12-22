@@ -271,8 +271,8 @@ export class Post {
           color = 15.5 * x4 * x2 - 40.14 * x4 * color + 31.96 * x4 - 6.868 * x2 * color + 0.4298 * x2 + 0.1191 * color - 0.00232;
           // look: a little more contrast and colour than AgX's neutral base
           float l = dot(color, vec3(0.2126, 0.7152, 0.0722));
-          color = pow(max(color, 0.0), vec3(1.24));
-          color = l + 1.24 * (color - l);
+          color = pow(max(color, 0.0), vec3(1.18));
+          color = l + 1.15 * (color - l);
           color = outset * color;
           color = pow(max(color, 0.0), vec3(2.2));
           return clamp(toSRGB * color, 0.0, 1.0);

@@ -25,7 +25,7 @@ const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top:
  * Crossed cards standing on the ground plus tilted ones laid over the top.
  * Unit footprint (about 1 m across) and unit height; aInfo = (gain, height).
  */
-export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, seed = 5 }) {
+export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, splay = 0.06, seed = 5 }) {
   const P = [], NR = [], U = [], I = [], idx = [];
   const r = mulberry32(seed);
   const quad = (pts, uv, gain) => {
@@ -47,7 +47,7 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
   for (let i = 0; i < sides; i++) {
     const c = sc[i % sc.length], a = ((i + (r() - 0.5) * 0.35) / sides) * Math.PI;
     const ca = Math.cos(a), sa = Math.sin(a), off = sides > 1 ? (r() - 0.5) * 2 * spread : 0;
-    const w = 0.5 * width * (0.9 + r() * 0.2), h = 0.9 + r() * 0.2, lean = (r() - 0.5) * 0.12;
+    const w = 0.5 * width * (0.9 + r() * 0.2), h = 0.9 + r() * 0.2, lean = splay > 0.1 ? splay * (0.5 + r()) * (off > 0 ? 1 : -1) : (r() - 0.5) * splay * 2;
     const at = (u, y) => [ca * u - sa * (off + lean * y), y, sa * u + ca * (off + lean * y)];
     quad([at(-w, 0), at(w, 0), at(w, h), at(-w, h)], inset(c.uv), gainOf(c));
   }
@@ -86,6 +86,15 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
         float k = position.y * position.y * ${sway.toFixed(3)};
         transformed.x += (gust * 0.75 + tremble * 0.25 + 0.4) * k;
         transformed.z += (gust * 0.4 - tremble * 0.2) * k;
+        transformed += plantPush(transformed, 0.5);
+        #ifdef LEAN
+        {
+          // seen from above, upright cards go edge-on: let the blades fall away from the eye
+          vec3 to = instanceMatrix[3].xyz - cameraPosition;
+          float down = smoothstep(0.35, 0.95, -to.y / max(length(to), 0.1));
+          transformed += inverse(mat3(instanceMatrix)) * (vec3(to.x, -0.25 * length(to.xz), to.z) / max(length(to.xz), 0.3)) * down * position.y * 0.2;
+        }
+        #endif
       }`,
     fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;',
     colorFragment: /* glsl */ `
@@ -111,6 +120,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot) {
     }`,
   });
   m.alphaToCoverage = true;
+  if (key === 'grass') m.defines = { LEAN: '' };
   return m;
 }
 
@@ -152,12 +162,12 @@ export class MeadowCarpet {
     this.near = [
       mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 3, tops: 4, topAt: 0.52, topW: 0.34, seed: 3 }), shrubMat, nc, 1.35, 0.72),
       mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { ...heathCards, seed: 8 }), heathMat, nc >> 1, 1.0, 0.42),
-      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.3, seed: 11 }), grassMat, nc, 0.95, 0.42),
+      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.42, seed: 11 }), grassMat, nc, 0.95, 0.42),
     ];
     this.mid = [
       mk(SHRUB, plantGeometry(M, 'shrub_side', 'shrub_top', { sides: 2, tops: 2, topAt: 0.56, topW: 0.4, seed: 4 }), shrubMat, mc, 2.3, 0.82),
       mk(HEATH, plantGeometry(M, 'heath_side', 'heath_top', { sides: 2, tops: 1, topAt: 0.6, topW: 0.42, seed: 9 }), heathMat, mc >> 1, 2.1, 0.5),
-      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 2, tops: 0, spread: 0.3, seed: 12 }), grassMat, mc, 2.0, 0.5),
+      mk(GRASS, plantGeometry(M, 'grass', null, { sides: 3, tops: 0, spread: 0.34, width: 0.9, splay: 0.3, seed: 12 }), grassMat, mc, 2.0, 0.5),
     ];
     this.meshes = [...this.near, ...this.mid];
   }
@@ -211,12 +221,30 @@ export class MeadowCarpet {
         if (!hf.inside(x, z, 60)) continue;
         const y = hf.heightAt(x, z);
         const lake = this.lakes?.nearestLake(x, z, 40), wet = lake ? 1 - smoothstep(0.25, 1.3, y - lake.level) : 0;
-        const p = this._cover(x, z, n, y);
+        let p = this._cover(x, z, n, y);
+        // under the conifers: salal, huckleberry and vine maple, thick in the light gaps, thin in deep shade
+        let under = 0;
+        if (p < 0.25 && y < 1560) {
+          const f = smoothstep(0.2, 0.6, hf.forestAt(x, z)) * (1 - smoothstep(1420, 1560, y));
+          if (f > 0 && !(hf.waterAt(x, z) > 0.2) && !(this.lakes && this.lakes.levelAt(x, z) !== null)) {
+            hf.normalAt(x, z, n);
+            under = f * smoothstep(0.36, 0.66, fbm(x * 0.055, z * 0.055, 3)) * smoothstep(0.55, 0.72, n.y);
+          }
+        }
+        if (under > p) {
+          const tall = fbm(x * 0.02 + 9.1, z * 0.02, 2), type = r2 < 0.62 ? SHRUB : HEATH;
+          if (r1 > under * (type === SHRUB ? 0.55 : 0.8)) continue;
+          if (Math.min(this.paths.trailDist(x, z, 3), this.paths.clearance(x, z)) < 0.45 + r3 * 0.3) continue;
+          const v = 0.75 + r3 * 0.5, turn = !summer && r3 > 0.86;
+          const c = turn ? [0.2, 0.13, 0.025] : type === SHRUB ? [0.055, 0.088, 0.022] : [0.05, 0.07, 0.02];
+          out.push(type, x, y - 0.04, z, (0.55 + 0.7 * rnd()) * (0.7 + tall * 0.8), r3 * 40, c[0] * v, c[1] * v, c[2] * v, -n.x / n.y, -n.z / n.y);
+          continue;
+        }
         if (r1 > p * 1.15) continue;
         mosaicAt(x, z, y, summer, mo);
         // shrubs hold to the snow-free band; below and above it their place is grass
         const band = smoothstep(1150, 1350, y) * (1 - smoothstep(1980, 2100, y));
-        const dry = band * (1 - wet);
+        const dry = band * (lake ? smoothstep(0.8, 3.2, y - lake.level) : 1);
         const type = r2 < mo.huck * dry ? SHRUB : r2 < (mo.huck + mo.heath) * dry ? HEATH : GRASS;
         const trail = this.paths.trailDist(x, z, 3), room = type === SHRUB ? 0.6 : type === HEATH ? 0.4 : 0.06;
         if (Math.min(trail, this.paths.clearance(x, z)) < room + r3 * r3 * 0.4) continue;
@@ -230,7 +258,7 @@ export class MeadowCarpet {
         else if (type === GRASS) s *= 0.7 + 0.6 * smoothstep(0.0, 1.3, trail);        // trodden short beside the trail
         if (wet > 0) {
           // sedges and rushes stand taller and stay greener with their feet in the water
-          s *= 1 + wet * 0.45;
+          s *= 1 + wet * 0.12;
           for (let i = 0; i < 3; i++) col[i] += ([0.13, 0.14, 0.038][i] - col[i]) * wet * 0.7;
         }
         out.push(type, x, y - 0.03, z, s, r3 * 40, col[0] * v, col[1] * v, col[2] * v, -n.x / n.y, -n.z / n.y);

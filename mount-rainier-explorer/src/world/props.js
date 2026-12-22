@@ -53,6 +53,7 @@ const SWAY = /* glsl */ `
     float ph = instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
     float sw = (sin(uTime * 1.7 + ph) * 0.6 + sin(uTime * 3.1 + ph * 1.9) * 0.25) * 0.05 * max(position.y, 0.0);
     transformed.x += sw; transformed.z += sw * 0.6;
+    transformed += plantPush(transformed, 0.4);
   #endif`;
 
 /**

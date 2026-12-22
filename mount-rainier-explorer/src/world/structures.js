@@ -270,7 +270,7 @@ export class Structures {
     // which surface a fragment is on and where it samples:
     // 0 stone, 1 siding, 2 roof, 3 glass, 4 painted trim
     const SURF = /* glsl */ `
-      int surf; vec2 suv; float vWin; vec2 winCell;
+      int surf; vec2 suv; float vWin; vec2 winCell; float wallAO = 1.0;
       void surface() {
         vWin = 0.0;
         if (vB.x > 3.5) { surf = 3; suv = fract(vB.yz / vec2(1.2, 1.5)); winCell = floor(vB.yz / vec2(1.2, 1.5)); return; }  // glass pane
@@ -284,13 +284,21 @@ export class Structures {
           float sp = vW.x, hw = vW.y * 0.5 / sp;
           vec2 w = vec2(fract(u / sp), fract((v - 0.9) / 3.2));
           winCell = floor(vec2(u / sp, (v - 0.9) / 3.2));
-          float keep = step(0.18, hash12(winCell + vW.x * 7.1));
+          float bld = floor(vW.x * 50.0 + 0.5);
+          float keep = step(0.18, hash12(winCell + bld * 3.7));
           float inWin = keep * step(0.5 - hw, w.x) * step(w.x, 0.5 + hw) * step(0.2, w.y) * step(w.y, 0.72) * step(1.3, v);
           float t = 0.035 / sp * 3.0;
           float glassIn = step(0.5 - hw + t, w.x) * step(w.x, 0.5 + hw - t) * step(0.235, w.y) * step(w.y, 0.685)
             * (1.0 - step(abs(w.x - 0.5), 0.012)) * (1.0 - step(abs(w.y - 0.47), 0.008));
           if (glassIn * inWin > 0.5) { surf = 3; suv = w; }
           else if (inWin > 0.5) { surf = 4; suv = w; }
+          // the lintel and the eave above cast soft shade on the boards; a sill catches light
+          float ox = max(abs(w.x - 0.5) - hw, 0.0) * sp, below = (0.2 - w.y) * 3.2;
+          if (keep > 0.5 && v > 1.3 && inWin < 0.5) {
+            if (ox < 0.12 && below > 0.0 && below < 0.09) surf = 4;
+            else wallAO = 1.0 - 0.45 * exp(-ox * 9.0) * exp(-max(below - 0.09, 0.0) * 6.0) * step(0.0, below);
+          }
+          if (surf == 3) wallAO = 0.45 + 0.55 * smoothstep(0.0, 0.07, 0.685 - w.y) * smoothstep(0.0, 0.05, 0.5 + hw - t - w.x);
         } else { surf = 2; suv = vB.yz / 2.4; }
       }`;
     return lambert(atmo, { vertexColors: true, flatShading: true, side: THREE.DoubleSide }, {
@@ -320,6 +328,12 @@ export class Structures {
           sky = mix(vec3(dot(sky, vec3(0.333))), sky, 0.45) * 0.6;
           diffuseColor.rgb = mix(room, sky, 0.12 + 0.5 * fres);
           vWin = step(0.35, hash12(winCell + 3.7));
+        }
+        if (vB.x < 0.5) {
+          // weather: boards bleached in streaks, damp and splashed with soil at the foot
+          float streak = vnoise(vec2(vB.y * 1.7, vB.z * 0.22)) * 0.6 + vnoise(vec2(vB.y * 7.0, vB.z * 0.5)) * 0.4;
+          if (surf == 1) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum(diffuseColor.rgb)) * vec3(1.12, 1.05, 0.98), 0.45 * streak) * (0.8 + 0.4 * streak);
+          diffuseColor.rgb *= wallAO * mix(0.55, 1.0, smoothstep(-0.2, 0.9, vB.z));
         }`,
       normalFragment: `
         if (surf <= 2) {
@@ -351,8 +365,9 @@ export class Structures {
     const levels = b.l || (ext > 30 ? 2.5 : 1);
     const base = minH - 1.0;
     const top = maxH + levels * 3.2;
-    const wallCol = new THREE.Color(rnd() > 0.3 ? '#74563c' : '#7a746a').multiplyScalar(0.8 + rnd() * 0.3);
-    const roofCol = new THREE.Color(['#3d5a3e', '#4a3228', '#3a3f45', '#6b2e22'][Math.floor(rnd() * 4)]);
+    const wallCol = new THREE.Color(ext > 22 || rnd() > 0.3 ? '#5e4634' : '#6e675c').multiplyScalar(0.8 + rnd() * 0.3);
+    const roofCol = new THREE.Color(['#46513f', '#4a3a30', '#44474a', '#5a372c'][Math.floor(rnd() * 4)]);
+    const trimCol = wallCol.clone().multiplyScalar(1.5);
     const pos = [], col = [], bb = [], ww = [];
     const winSp = 2.4 + rnd() * 1.4, winW = Math.min(winSp * 0.55, 0.9 + rnd() * 0.7);
     const push = (x, y, z, c, k, u, v) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); bb.push(k, u, v); ww.push(winSp, winW); };
@@ -373,6 +388,12 @@ export class Structures {
       push(a.x, base, a.y, wallCol, 0, run, base - g0); push(c.x, base, c.y, wallCol, 0, run + L, base - g0); push(c.x, top, c.y, wallCol, 0, run + L, top - g0);
       push(a.x, base, a.y, wallCol, 0, run, base - g0); push(c.x, top, c.y, wallCol, 0, run + L, top - g0); push(a.x, top, a.y, wallCol, 0, run, top - g0);
       run += L;
+      // corner boards
+      const ux = (c.x - a.x) / L, uz = (c.y - a.y) / L, bw = 0.22, o = 0.05;
+      if (L > 1.5) for (const t of [0, L - bw]) {
+        const x0 = a.x + ux * t + uz * o, z0 = a.y + uz * t - ux * o, x1 = x0 + ux * bw, z1 = z0 + uz * bw;
+        quad([x0, g0 + 0.9, z0], [x1, g0 + 0.9, z1], [x1, top, z1], [x0, top, z0], trimCol, 2);
+      }
     }
     const plan = roofPlan(pts);
     const ctx = { rnd, top, g0, wallCol, roofCol, push, tri, quad, winSp, big: ext > 22, bb };

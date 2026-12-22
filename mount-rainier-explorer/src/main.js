@@ -28,6 +28,7 @@ import { Game } from './gameplay/game.js';
 import { Jev } from './gameplay/jev.js';
 import { Ranger } from './gameplay/ranger.js';
 import { HUD } from './ui/hud.js';
+import { Interactions } from './world/interact.js';
 import { PaperMap } from './ui/map.js';
 import { PLACES, REGIONS } from './data/places.js';
 
@@ -298,9 +299,9 @@ async function boot() {
           for (let r = 4; r < 700; r += 4) {
             const qx = L.cx + ux * r, qz = L.cz + uz * r;
             if (lakes.levelAt(qx, qz) !== null) continue;
-            const sx2 = qx + ux * 5, sz2 = qz + uz * 5;
+            const sx2 = qx + ux * 2.2, sz2 = qz + uz * 2.2;
             const above = hf.heightAt(sx2, sz2) - L.level;
-            if (above < 0.2) continue;
+            if (above < 0.12) continue;
             // facing the target across the lake, low to the water, clear sightline, not too steep
             const vx = tx - sx2, vz = tz - sz2, vl = Math.hypot(vx, vz) || 1;
             const across = -(ux * vx + uz * vz) / vl;
@@ -401,7 +402,7 @@ async function boot() {
     atmo,
     quality,
     onTravel: (p) => travel(p),
-    onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); bake.update(true); },
+    onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); interact.setSeason(); bake.update(true); },
     onQuality: applyQuality,
     onVolume: (v) => audio.setVolume(v),
     onFast: () => toggleFast(),
@@ -425,7 +426,7 @@ async function boot() {
   const ranger = new Ranger({
     jev: new Jev(), game, atmo, hf, paths, lakes, falls, places: PLACES, controller,
     travel: (p) => travel(p),
-    setSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); bake.update(true); },
+    setSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); interact.setSeason(); bake.update(true); },
     isAuto: () => !params.has('cine') && !document.body.classList.contains('trailer-mode'),
   });
   game.ranger = ranger;
@@ -451,6 +452,7 @@ async function boot() {
     if (e.code === 'KeyO') { map.toggle(false); hud.togglePanel('panel-settings'); }
     if (e.code === 'KeyH' || e.code === 'F1') { map.toggle(false); hud.togglePanel('panel-help'); }
     if (e.code === 'KeyF') toggleFast();
+    if (e.code === 'KeyQ' && controller.enabled) interact.throwStone();
     if (e.code === 'KeyP') takePhoto();
     if (e.code === 'KeyU') { hudHidden = !hudHidden; document.body.classList.toggle('hud-hidden', hudHidden); }
     if (e.code === 'KeyT') { atmo.timeScale = atmo.timeScale ? 0 : 10; $('set-flow').value = atmo.timeScale; }
@@ -535,7 +537,7 @@ async function boot() {
     // shade is lit by more than the blue overhead: bright haze low in the sky, clouds and the
     // snowfields all send back whiter light, so real shadows are cool, not blue
     const skyL = 0.2126 * hemi.color.r + 0.7152 * hemi.color.g + 0.0722 * hemi.color.b;
-    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.5).multiplyScalar(1.3)
+    hemi.color.lerp(tmpColor.setRGB(skyL * 1.02, skyL, skyL * 0.98), 0.62).multiplyScalar(1.6)
       .add(tmpColor.copy(atmo.hemiSky).multiplyScalar(atmo.hemiIntensity * n));
     // light bounced off the ground: vegetation and soil, or snow
     const albedo = atmo.season === 'winter' ? 0.55 : 0.18;
@@ -569,6 +571,7 @@ async function boot() {
   }
   const cloudT = [0, 0, 0];
   const cloudLight = { dir: new THREE.Vector3(), radiance: new THREE.Vector3(), ambTop: new THREE.Vector3(), ambBottom: new THREE.Vector3() };
+  const interact = new Interactions({ scene, hf, lakes, paths, atmo, vegetation, structures, controller, audio, camera });
   const statsEl = $('stats');
   controller.onStep = (speed) => {
     const x = controller.pos.x, z = controller.pos.z;
@@ -578,8 +581,12 @@ async function boot() {
     else if (paths.nearest(x, z, 1.2, ['trail', 'road'])) surf = 'trail';
     else if (hf.forestAt(x, z) > 0.4) surf = 'forest';
     else if (hf.meadowAt(x, z) > 0.3) surf = 'meadow';
+    const s = interact.surfaceAt(x, z);
+    if (s === 'stream') surf = 'water';
     audio.step(surf, speed);
+    interact.step(s, speed);
   };
+  controller.onLand = (v) => interact.land(v);
 
   // ?cine: offline "film" mode for trailers. The loop no longer runs on its
   // own; an external driver calls __cine.step(dt) once per video frame and
@@ -616,7 +623,9 @@ async function boot() {
 
     const panelOpen = map.open || hud.panel || $('camp-menu').classList.contains('open');
     controller.enabled = !panelOpen && $('intro').classList.contains('gone');
+    controller.wade = paths.nearest(controller.pos.x, controller.pos.z, 0.2, ['stream'])?.dist === 0 ? 0.62 : 1;
     controller.update(dt, t);
+    interact.update(dt);
     if (cineMode || trailerMode) cineCam();
     applyLights();
     vclouds?.update(dt, camera, cloudLight);
@@ -659,7 +668,7 @@ async function boot() {
       // sunlight scattering through the trees: strongest in the misty morning and low sun
       shafts: params.get('shafts') === '0' || atmo.moon ? null : {
         light: sun,
-        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.7 + 1.1 * u.uMist.value) * SHAFTS * expRef,
+        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.14 + 0.56 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 1.1 * u.uMist.value) * SHAFTS * expRef,
       },
     });
 
@@ -761,7 +770,7 @@ async function boot() {
     };
     tick();
   }
-  window.__rainier = { get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
+  window.__rainier = { interact, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
 }
 
 boot().catch((e) => {

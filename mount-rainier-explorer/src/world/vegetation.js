@@ -9,7 +9,7 @@ import {
   sprayConiferGeometry,
 } from './foliage.js';
 import { plantGeometry, plantMaterial, TWIG } from './meadow.js';
-import { boughConifer, bakeViews, FarTrees } from './conifers.js';
+import { leafyTree, boughConifer, bakeViews, FarTrees } from './conifers.js';
 
 const CELL = 100;
 const GCELL = 12;
@@ -55,7 +55,7 @@ const PAL = {
   },
 };
 
-const T_FIR = 0, T_SPIRE = 1, T_DECID = 2, T_SNAG = 3, T_SHRUB = 4, T_ROCK = 5, T_LOG = 6;
+const T_FIR = 0, T_SPIRE = 1, T_DECID = 2, T_SNAG = 3, T_SHRUB = 4, T_ROCK = 5, T_LOG = 6, T_SAPLING = 7;
 const STRIDE = 8; // type, x, y, z, scale, rot, role, rand
 // rock roles: which family of scanned rocks suits the spot
 const R_GREY = 0, R_MOSS = 1, R_BIG = 2, R_FACE = 3;
@@ -256,13 +256,14 @@ export class Vegetation {
     const cone = (t) => Math.pow(1 - t, 0.95) * (0.8 + 0.2 * Math.min(1, t * 6));
     const old = (t) => Math.pow(1 - t, 0.68) * (0.5 + 0.5 * Math.min(1, t * 3.2));
     const S = {
-      spire: { whorls: 27, perWhorl: 6, crownBase: 0.015, radius: 0.165, profile: candle, droop: 0.42, upturn: 0.4, width: 1.25, seed: 71, leaderH: 0.12, ragged: 0.35 },
-      spire2: { whorls: 23, perWhorl: 6, crownBase: 0.03, radius: 0.205, profile: cone, droop: 0.34, upturn: 0.42, width: 1.15, seed: 204, leaderH: 0.13, ragged: 0.5, gaps: 0.14 },
-      hemlock: { whorls: 24, perWhorl: 6, crownBase: 0.1, radius: 0.215, profile: cone, droop: 0.62, upturn: 0.12, width: 1.15, seed: 29, leaderH: 0.1, ragged: 0.45, gaps: 0.12, stubs: 4, trunkR: 0.012 },
-      douglas: { whorls: 27, perWhorl: 6, crownBase: 0.3, radius: 0.165, profile: old, droop: 0.42, upturn: 0.3, width: 1.2, seed: 11, leaderH: 0.075, ragged: 0.6, gaps: 0.2, stubs: 14, trunkR: 0.0135 },
+      spire: { whorls: 27, perWhorl: 6, crownBase: 0.015, radius: 0.165, profile: candle, droop: 0.42, upturn: 0.4, width: 1.25, seed: 71, leaderH: 0.12, ragged: 0.35, fill: 1 },
+      spire2: { whorls: 23, perWhorl: 6, crownBase: 0.03, radius: 0.205, profile: cone, droop: 0.34, upturn: 0.42, width: 1.15, seed: 204, leaderH: 0.13, ragged: 0.5, gaps: 0.14, fill: 1 },
+      hemlock: { whorls: 24, perWhorl: 6, crownBase: 0.1, radius: 0.215, profile: cone, droop: 0.62, upturn: 0.12, width: 1.15, seed: 29, leaderH: 0.1, ragged: 0.45, gaps: 0.12, stubs: 4, trunkR: 0.012, split: true, fill: 1 },
+      sapling: { whorls: 13, perWhorl: 5, crownBase: 0.06, radius: 0.33, profile: cone, droop: 0.3, upturn: 0.05, width: 1.1, seed: 77, leaderH: 0.16, ragged: 0.5, gaps: 0.12, trunkR: 0.011 },
+      douglas: { whorls: 27, perWhorl: 6, crownBase: 0.3, radius: 0.165, profile: old, droop: 0.42, upturn: 0.3, width: 1.2, seed: 11, leaderH: 0.075, ragged: 0.6, gaps: 0.2, stubs: 14, trunkR: 0.0135, split: true, fill: 1 },
     };
     // the mid level keeps the crown's outline and layering with a third of the triangles
-    const mid = (o) => boughConifer(fir, { ...o, whorls: Math.round(o.whorls * 0.62), perWhorl: 5, segs: 2, width: o.width * 1.45, sides: 0.55, stubs: 0 });
+    const mid = (o) => boughConifer(fir, { ...o, whorls: Math.round(o.whorls * 0.62), perWhorl: 5, segs: 2, width: o.width * 1.45, sides: 0.55, stubs: 0, split: false });
     const G = {};
     for (const k of Object.keys(S)) { G[k] = boughConifer(fir, S[k]); G[k + 'Mid'] = mid(S[k]); }
     const P = this.pools;
@@ -282,31 +283,12 @@ export class Vegetation {
     }
     this.photoTrees = true;
 
-    // broad-leaf trees and shrubs from real leaf clumps, coloured by the season's palette
-    const leaf = cards.leaf, clumps = leaf.rects.slice(0, 8);
-    const leafColor = `
-      {
-        vec2 ddx = dFdx(vMapUv * ${leaf.size.toFixed(1)}), ddy = dFdy(vMapUv * ${leaf.size.toFixed(1)});
-        float lod = max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy))));
-        diffuseColor.a *= 1.0 + lod * 0.3;
-        vec3 tx = texture2D(map, vMapUv).rgb;
-        float l = dot(tx, vec3(0.3, 0.59, 0.11));
-        diffuseColor.rgb = vColor.rgb * mix(vec3(l), tx, 0.15) * 3.6;
-      }`;
-    const leaves = lambert(atmo, {
-      map: leaf.map, normalMap: leaf.normalMap, normalScale: new THREE.Vector2(0.7, 0.7),
-      vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide,
-    }, {
-      key: 'leaves-photo', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: leafColor,
-      vertexBegin: sway(0.02, 1.6), normalFragment: keepNormal, lightsEnd: translucency,
-    });
-    leaves.alphaToCoverage = true;
-    const leafMats = [bark, leaves];
-    const capLeaf = new THREE.MeshLambertMaterial({ map: leaf.map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
-    capLeaf.color.setRGB(0.9, 0.8, 0.4);
-    const decid = broadleafGeometry({ clumps: 190, crownY: 0.6, crownR: 0.36, trunkH: 0.62, seed: 5, rects: clumps, clumpScale: 0.3, lobes: 5 });
-    swap('decid', mk(decid, q.nearCap / 2, leafMats));
-    swap('decidFar', imp(decid, [capBark, capLeaf], 0.7, q.farCap / 4));
+    // vine maple, alder and cottonwood: slender limbs carrying sprays of the scanned leaves
+    const spray = plantMaterial(atmo, cards.meadow.map, 'spray', 'vec3(0.2, 0.18, 0.15)', 0.03, 0.8);
+    const decid = leafyTree(cards.meadow, 5);
+    const capSpray = new THREE.MeshLambertMaterial({ map: cards.meadow.map, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(4.5, 5.2, 7) });
+    swap('decid', mk(decid, q.nearCap / 2, [bark, spray]));
+    swap('decidFar', imp(decid, [capBark, capSpray], 0.8, q.farCap / 4));
     // understory and meadow bushes: vine maple, mountain ash, tall huckleberry
     const bush = plantMaterial(atmo, cards.meadow.map, 'bush', TWIG, 0.03, 0.5);
     for (const m of P.shrub) { this.group.remove(m); m.dispose(); }
@@ -347,15 +329,6 @@ export class Vegetation {
       old.dispose();
       this.group.add(P.grass);
     }
-    const shrubs = [
-      broadleafGeometry({ clumps: 34, crownY: 0.45, crownR: 0.5, seed: 3, shrub: true, rects: clumps, clumpScale: 0.42 }),
-      broadleafGeometry({ clumps: 28, crownY: 0.35, crownR: 0.45, seed: 91, shrub: true, rects: clumps, clumpScale: 0.45 }),
-    ];
-    P.shrub.forEach((old, i) => {
-      this.group.remove(old);
-      old.dispose();
-      P.shrub[i] = mk(shrubs[i], q.shrubCap / 2, leafMats);
-    });
   }
 
   /**
@@ -528,6 +501,8 @@ export class Vegetation {
       }
     }
     this._parkland(cx, cz, rnd, out);
+    this._saplings(cx, cz, out);
+    this._riverbed(cx, cz, out);
     // shoreline boulders
     const sh = this.shore?.get(k);
     if (sh) {
@@ -542,6 +517,42 @@ export class Vegetation {
     if (this.cache.size > (this.cacheLimit || 4000)) this.cache.clear();
     this.cache.set(k, c);
     return c;
+  }
+
+  /** Cobbles, boulders and drift logs left on the river bars by the floods. */
+  _riverbed(cx, cz, out) {
+    const hf = this.hf, x0 = cx * CELL, z0 = cz * CELL;
+    let wet = 0;
+    for (let i = 0; i < 9; i++) wet = Math.max(wet, hf.waterAt(x0 + (i % 3 + 0.5) * CELL / 3, z0 + ((i / 3 | 0) + 0.5) * CELL / 3));
+    if (wet < 0.3) return;
+    const rnd = mulberry32(hash2(cx * 13 + 3, cz * 29 + 1)), D = 22;
+    for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) {
+      const x = x0 + (i + rnd()) * CELL / D, z = z0 + (j + rnd()) * CELL / D, r1 = rnd(), r2 = rnd(), r3 = rnd();
+      const w = hf.inside(x, z, 60) ? hf.waterAt(x, z) : 0;
+      if (w < 0.3 || hf.flagsAt(x, z) & (FLAG_LAKE | FLAG_ROAD)) continue;
+      if (r1 > smoothstep(0.3, 0.6, w) * (0.12 + 0.75 * smoothstep(0.4, 0.7, fbm(x * 0.05, z * 0.05, 2)))) continue;
+      const near = this.paths.nearest(x, z, 4, ['trail', 'road']);
+      if (near && near.dist < 1.2) continue;
+      if (r2 > 0.985) { out.push(T_LOG, x, hf.heightAt(x, z) + 0.1, z, 7 + r3 * 9, r1 * 40, 0, r3); continue; }
+      const sc = 0.14 + r2 * r2 * r2 * r2 * 1.3 + r3 * 0.16;
+      out.push(T_ROCK, x, hf.heightAt(x, z), z, sc, r3 * 40, R_GREY, r1);
+    }
+  }
+
+  /** Young hemlock and fir filling the light gaps of the lowland forest. */
+  _saplings(cx, cz, out) {
+    const hf = this.hf, x0 = cx * CELL, z0 = cz * CELL;
+    if (hf.heightAt(x0 + CELL / 2, z0 + CELL / 2) > 1500) return;
+    const rnd = mulberry32(hash2(cx * 31 + 5, cz * 17 + 9)), D = 13;
+    for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) {
+      const x = x0 + (i + rnd()) * CELL / D, z = z0 + (j + rnd()) * CELL / D, r1 = rnd(), r2 = rnd(), r3 = rnd();
+      const f = hf.inside(x, z, 60) ? hf.forestAt(x, z) : 0;
+      if (r1 > f * 0.85 * this.q.density * smoothstep(0.32, 0.6, fbm(x * 0.031 + 3.3, z * 0.031, 2)) * 1.5) continue;
+      if (hf.waterAt(x, z) > 0.25 || hf.flagsAt(x, z) & (FLAG_LAKE | FLAG_ROAD) || this._inClearing(x, z)) continue;
+      const y = hf.heightAt(x, z), sc = 1.4 + r2 * r2 * 7.5;
+      if (y > 1500 || this.paths.clearance(x, z) < 0.8 + sc * 0.2) continue;
+      out.push(T_SAPLING, x, y - 0.12, z, sc, r3 * 6.283, 0, r2 * 0.5 + r1 * 0.5);
+    }
   }
 
   /**
@@ -814,7 +825,7 @@ export class Vegetation {
             continue;
           }
           if (t === T_ROCK) {
-            if (dist > rockR) continue;
+            if (dist > (s < 0.45 ? 90 : rockR)) continue;
             if (SC) {
               const fam = SC.rock[role] || SC.rock[0];
               const v = fam[Math.floor(rr * 997) % fam.length];
@@ -844,18 +855,19 @@ export class Vegetation {
             }
             continue;
           }
-          if (dist > R) continue;
-          const fade = smoothstep(R, R * 0.82, dist);
+          if (dist > (t === T_SAPLING ? R * 0.3 : R)) continue;
+          const fade = t === T_SAPLING ? smoothstep(R * 0.3, R * 0.24, dist) : smoothstep(R, R * 0.82, dist);
           s *= 0.35 + 0.65 * fade;
           const near = dist < q.near, full = dist < q.lod0;
-          if (dist < 60) colliders.push(x, z, clamp(s * 0.012, 0.2, 0.7));
-          if (t === T_FIR || t === T_SPIRE) {
-            const fir = t === T_FIR;
+          if (dist < 60 && s > 6) colliders.push(x, z, clamp(s * 0.012, 0.2, 0.7));
+          if (t === T_FIR || t === T_SPIRE || t === T_SAPLING) {
+            const fir = t !== T_SPIRE, young = t === T_SAPLING;
             if (this.kinds) {
               // neighbouring stands lean to one species; single trees vary
-              const k = fir ? (y < 1050 ? (rr < 0.72 ? 'douglas' : 'hemlock') : 'hemlock') : (rr * 7.31) % 1 < 0.6 ? 'spire' : 'spire2';
+              const k = young ? 'sapling' : fir ? (y < 1050 ? (rr < 0.72 ? 'douglas' : 'hemlock') : 'hemlock') : (rr * 7.31) % 1 < 0.6 ? 'spire' : 'spire2';
               const v = (rr * 13.7) % 1;
               col.copy(this._pick(fir ? (y < 1050 ? PAL.photo.douglas : PAL.photo.hemlock) : PAL.photo.subalpine, v)).multiplyScalar(0.78 + ((rr * 31.3) % 1) * 0.4);
+              if (young) col.setRGB(col.r * 1.25, col.g * 1.5, col.b * 0.95);   // new growth is a fresh yellow-green
               if (winter) col.lerp(C('#e2e8ee'), 0.4).multiplyScalar(1.6);
               const K = this.kinds[k], w = s * (0.86 + v * 0.3);
               if (full) put(K.near, x, y, z, w, s, rot, col);
@@ -867,7 +879,8 @@ export class Vegetation {
               put(full ? (fir ? P.firNear : P.spireNear) : near ? (fir ? P.firMid : P.spireMid) : (fir ? P.firFar : P.spireFar), x, y, z, s, s, rot, col);
             }
           } else if (t === T_DECID) {
-            col.copy(this._pick(PAL.decid[season], rr));
+            col.copy(this._pick(PAL.decid[season], rr)).multiplyScalar(0.62);
+            if (season === 'autumn') col.r *= 0.8 + ((rr * 17.7) % 1) * 0.3;
             put(near ? P.decid : P.decidFar, x, y, z, s, s, rot, col);
           } else if (t === T_SNAG) {
             col.setRGB(1, 1, 1);

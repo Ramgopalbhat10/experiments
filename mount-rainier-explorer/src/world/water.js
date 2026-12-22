@@ -103,6 +103,7 @@ export class Lakes {
         ${HEIGHT_GLSL}
         uniform sampler2D uRefl;
         uniform mat4 uTexMat;
+        uniform vec4 uRip[8];
         uniform float uReflLevel, uReflOn, uSeason, uDebug;
         uniform vec3 uLightColor, uAmbient;
         varying vec3 vWorldPos;
@@ -124,6 +125,16 @@ export class Lakes {
           float breeze = smoothstep(0.42, 0.75, vnoise(wp.xz * vec2(0.012, 0.03) + vec2(uTime * 0.02, 0.0)));
           k *= 0.45 + 1.9 * breeze;
           vec3 N = normalize(vec3((w0 - waves(wp.xz + vec2(e, 0.0))) * k, 1.0, (w0 - waves(wp.xz + vec2(0.0, e))) * k));
+          // rings from boots and thrown stones
+          if (dist < 90.0) for (int i = 0; i < 8; i++) {
+            vec4 r = uRip[i];
+            if (r.w <= 0.0) continue;
+            vec2 o = wp.xz - r.xy;
+            float d = length(o), x = d - r.z * 0.95;
+            float s = sin(x * 11.0) * exp(-x * x * (2.2 / (1.0 + r.z * 0.5))) * r.w * exp(-r.z * 0.55) / (1.0 + d * 0.35) * smoothstep(0.0, 0.12, d);
+            N.xz += o / max(d, 0.05) * s * 0.3;
+          }
+          N = normalize(N);
           float depth = wp.y - heightBilinear(wp.xz);
           float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
           vec3 R = reflect(-V, N);

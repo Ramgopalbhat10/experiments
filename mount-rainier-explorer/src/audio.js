@@ -136,6 +136,11 @@ export class Ambience {
       meadow: ['bandpass', 3200, 0.07, 0.06],
       forest: ['lowpass', 700, 0.18, 0.07],
       water: ['highpass', 1500, 0.16, 0.12],
+      stone: ['bandpass', 2900, 0.2, 0.02],
+      wood: ['bandpass', 620, 0.4, 0.05],
+      splash: ['lowpass', 1500, 0.3, 0.22],
+      brush: ['highpass', 3600, 0.035, 0.16],
+      throw: ['bandpass', 900, 0.06, 0.12],
     }[surface] || ['bandpass', 1300, 0.12, 0.06];
     f.type = cfg[0];
     f.frequency.value = cfg[1] * (0.85 + Math.random() * 0.3);
