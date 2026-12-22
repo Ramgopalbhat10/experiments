@@ -134,8 +134,8 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
           {
             float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
             float big = vnoise(vWorldPos.xz * 0.13 + vWorldPos.y * 0.21), sm = vnoise(vWorldPos.xz * 0.9 - vWorldPos.y * 0.7);
-            vec3 tone = mix(vec3(0.165, 0.15, 0.134), vec3(0.25, 0.205, 0.155), smoothstep(0.35, 0.75, big));
-            diffuseColor.rgb = tone * vTone * pow(l / 0.075, 0.82);
+            vec3 tone = mix(vec3(0.13, 0.12, 0.108), vec3(0.2, 0.165, 0.125), smoothstep(0.35, 0.75, big));
+            diffuseColor.rgb = tone * vTone * pow(l / 0.075, 0.8);
             float u = abs(vWetP.x) + (sm - 0.5) * 0.16 + (big - 0.5) * 0.16;
             gWet = (1.0 - smoothstep(0.27, 0.42, u)) * smoothstep(-1.5, 0.5, vWetP.y) * (1.0 - smoothstep(6.0, 10.0, vWetP.y - vRun));
             // the damp fringe beside the water is where the moss is
@@ -144,6 +144,8 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
           }`,
         normalFragment: /* glsl */ `
           {
+            // far off, the scan's fine grain would only sparkle: let the big facets speak
+            normal = normalize(mix(normal, normalize(vNormal), 0.65 * smoothstep(25.0, 130.0, length(cameraPosition - vWorldPos))));
             vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
             float up = smoothstep(0.3, 0.75, wn.y + (vnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3) - 0.5) * 0.5);
             vec3 moss = mix(vec3(0.125, 0.105, 0.024), vec3(0.062, 0.072, 0.02), vnoise(vWorldPos.xz * 1.7)) * (0.7 + 0.6 * vnoise(vWorldPos.xz * 11.0 + vWorldPos.y * 9.0));

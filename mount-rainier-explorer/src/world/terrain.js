@@ -208,8 +208,8 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
 
 #ifdef USE_PATCH
   // gorge walls are rock whatever the 20 m land cover says
-  fst *= 1.0 - smoothstep(0.16, 0.34, slope);
-  aRock = max(aRock, smoothstep(0.24, 0.42, slope));
+  fst *= 1.0 - smoothstep(0.24, 0.42, slope);
+  aRock = max(aRock, smoothstep(0.3, 0.46, slope + (n3 - 0.5) * 0.1));
 #endif
   // --- the sky's view of it: rock ribs through the ice, moraines, stands -------
   vec3 sat = vec3(0.0);

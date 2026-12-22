@@ -68,9 +68,9 @@ function samp(u, v, o) {
 
 // linear-light colours, from September photographs at Paradise
 const C = {
-  maroon: [0.075, 0.032, 0.021], crimson: [0.15, 0.044, 0.025], ash: [0.23, 0.1, 0.03],
+  maroon: [0.072, 0.035, 0.024], crimson: [0.11, 0.045, 0.029], ash: [0.2, 0.096, 0.032],
   heath: [0.042, 0.06, 0.022], heathDry: [0.085, 0.074, 0.034],
-  straw: [0.225, 0.15, 0.066], rust: [0.2, 0.105, 0.04], olive: [0.105, 0.118, 0.036],
+  straw: [0.225, 0.155, 0.07], rust: [0.19, 0.11, 0.043], olive: [0.105, 0.118, 0.036],
   sBush: [0.05, 0.1, 0.022], sBush2: [0.1, 0.15, 0.035], sGrass: [0.12, 0.19, 0.04], sGrass2: [0.2, 0.23, 0.065],
 };
 const g3 = (k) => `vec3(${C[k].map((v) => v.toFixed(4)).join(', ')})`;
@@ -87,7 +87,7 @@ Mosaic mosaicAt(vec2 p, float h, float season, float fw) {
   float low = 1.0 - smoothstep(1230.0, 1400.0, h);
   float e = 0.025 + min(fw * 0.02, 0.22);
   Mosaic m;
-  float t = 0.535 + (0.5 - L.r) * 0.16 + high * 0.12 + low * 0.1;
+  float t = 0.585 + (0.5 - L.r) * 0.16 + high * 0.12 + low * 0.1;
   m.huck = smoothstep(t - e, t + e, a.r * 0.42 + b.r * 0.36 + c.r * 0.22);
   float th = 0.63 - high * 0.13;
   m.heath = smoothstep(th - e, th + e, a.g * 0.4 + b.g * 0.36 + c.g * 0.24) * (1.0 - m.huck);
@@ -123,7 +123,7 @@ export function mosaicAt(x, z, h, summer, out = {}) {
   const L = _L, a = _a, b = _b, c = _c, e = 0.025;
   const high = smoothstep(1800, 2020, h + (a[2] - 0.5) * 160);
   const low = 1 - smoothstep(1230, 1400, h);
-  const t = 0.535 + (0.5 - L[0]) * 0.16 + high * 0.12 + low * 0.1;
+  const t = 0.585 + (0.5 - L[0]) * 0.16 + high * 0.12 + low * 0.1;
   out.huck = smoothstep(t - e, t + e, a[0] * 0.42 + b[0] * 0.36 + c[0] * 0.22);
   const th = 0.63 - high * 0.13;
   out.heath = smoothstep(th - e, th + e, a[1] * 0.4 + b[1] * 0.36 + c[1] * 0.24) * (1 - out.huck);

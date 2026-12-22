@@ -111,7 +111,7 @@ function mergePrims(prims) {
   return { P, N, U, I };
 }
 
-function simplify(g, target) {
+function simplify(g, target, uvw = 1) {
   const tris = g.I.length / 3;
   const want = target <= 1 ? Math.round(tris * target) : Math.min(tris, target);
   if (want >= tris) return g;
@@ -119,12 +119,12 @@ function simplify(g, target) {
   const nv = g.P.length / 3;
   const attrs = new Float32Array(nv * 5);
   for (let i = 0; i < nv; i++) attrs.set([g.N[i * 3], g.N[i * 3 + 1], g.N[i * 3 + 2], g.U[i * 2], g.U[i * 2 + 1]], i * 5);
-  let [I] = MeshoptSimplifier.simplifyWithAttributes(g.I, g.P, 3, attrs, 5, [0.5, 0.5, 0.5, 1, 1], null, want * 3, 0.05, []);
-  if (I.length / 3 > want * 1.3) {
+  let [I] = MeshoptSimplifier.simplifyWithAttributes(g.I, g.P, 3, attrs, 5, [0.5, 0.5, 0.5, uvw, uvw], null, want * 3, uvw > 1 ? 1 : 0.05, []);
+  if (uvw === 1 && I.length / 3 > want * 1.3) {
     // the error bound or the topology held it back: allow more error
     [I] = MeshoptSimplifier.simplifyWithAttributes(g.I, g.P, 3, attrs, 5, [0.2, 0.2, 0.2, 0.5, 0.5], null, want * 3, 0.5, ['Permissive']);
   }
-  if (I.length / 3 > want * 1.3) {
+  if (uvw === 1 && I.length / 3 > want * 1.3) {
     // still stuck (UV islands, thin shells): collapse regardless of topology
     [I] = MeshoptSimplifier.simplifySloppy(g.I, g.P, 3, null, want * 3, 1);
   }
@@ -209,7 +209,7 @@ async function main() {
         const size = panel ? facePanel(g0, crop) : recentre(g0);
         const pname = part.name.replace(new RegExp(`^${id}_?`), '') || 'main';
         lod.forEach((target, li) => {
-          const g = simplify(g0, target);
+          const g = simplify(g0, target, panel ? 24 : 1);
           const prim = doc.createPrimitive()
             .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(g.P).setBuffer(buf))
             .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(g.N).setBuffer(buf))

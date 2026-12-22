@@ -257,6 +257,7 @@ export class VolumetricClouds {
         ${PA_VIEW_GLSL}
         ${DENSITY_GLSL}
         float viewZ(float d) {
+          if (uLog > 1.5) return d;            // already linear (a copy made by _linearDepth)
           if (uLog > 0.5) return exp2(d * log2(uFar + 1.0)) - 1.0;
           return (uFar * uNear / (uFar - uNear)) / (d + uNear / (uFar - uNear));
         }
@@ -408,16 +409,17 @@ export class VolumetricClouds {
     // --- composite: depth-aware upsample over the full-resolution scene ---------
     this.compMat = new THREE.ShaderMaterial({
       uniforms: {
-        tClouds: { value: null }, tDepth: { value: null },
+        tClouds: { value: null }, tDist: { value: null }, tDepth: { value: null },
         uNear: { value: 0.3 }, uFar: { value: 1000 }, uLog: { value: 0 }, uLowRes: { value: new THREE.Vector2(1, 1) },
       },
       vertexShader: VS,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tClouds, tDepth;
+        uniform sampler2D tClouds, tDist, tDepth;
         uniform float uNear, uFar, uLog;
         uniform vec2 uLowRes;
         varying vec2 vUv;
         float viewZ(float d) {
+          if (uLog > 1.5) return d;            // already linear (a copy made by _linearDepth)
           if (uLog > 0.5) return exp2(d * log2(uFar + 1.0)) - 1.0;
           return (uFar * uNear / (uFar - uNear)) / (d + uNear / (uFar - uNear));
         }
@@ -426,16 +428,32 @@ export class VolumetricClouds {
           vec2 p = vUv * uLowRes - 0.5;
           vec2 i = floor(p), f = p - i;
           vec4 acc = vec4(0.0);
-          float wsum = 0.0;
+          float wsum = 0.0, dist = 0.0;
           for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
             vec2 o = vec2(float(x), float(y));
             vec2 uv = (i + o + 0.5) / uLowRes;
             float zi = viewZ(texture2D(tDepth, uv).r);
             float bw = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
             float w = bw / (1e-3 + abs(zi - z) / max(z, 1.0) * 40.0) + 1e-5;
-            acc += texture2D(tClouds, uv) * w;
+            // where this frame's march met no cloud, last frames' may linger: leave them out
+            float di = texture2D(tDist, uv).r * 1000.0;
+            acc += (di > 0.0 ? texture2D(tClouds, uv) : vec4(0.0, 0.0, 0.0, 1.0)) * w;
+            dist = max(dist, di);
             wsum += w;
           }
+          if (z > min(0.9 * uFar, 64000.0) && wsum < 1.0) {
+            // a scrap of sky between branches whose neighbours were all tree: look further out
+            for (int k = 0; k < 12; k++) {
+              float a = float(k) * 2.4, r = 1.6 + float(k) * 0.55;
+              vec2 uv = (p + 0.5 + vec2(cos(a), sin(a)) * r) / uLowRes;
+              if (viewZ(texture2D(tDepth, uv).r) < min(0.9 * uFar, 64000.0)) continue;
+              float w = 60.0 / r;
+              acc += texture2D(tClouds, uv) * w;
+              wsum += w;
+            }
+          }
+          // nothing nearer than the cloud may be painted over by it
+          if (dist > 0.0) acc = mix(vec4(0.0, 0.0, 0.0, wsum), acc, smoothstep(0.45, 0.9, z / dist));
           gl_FragColor = acc / wsum;
         }`,
       transparent: true, depthTest: false, depthWrite: false,
@@ -514,13 +532,46 @@ export class VolumetricClouds {
     r.render(this.scene, this.cam);
   }
 
+  /**
+   * View depth copied out of a target's depth texture. A target without
+   * multisampling can't be drawn to while its own depth is being read (WebGL
+   * drops the draw as a feedback loop), so the composite reads this copy.
+   */
+  _linearDepth(target, camera) {
+    const r = this.renderer;
+    this.zRT ||= new Map();
+    let rt = this.zRT.get(target);
+    if (!rt) this.zRT.set(target, rt = new THREE.WebGLRenderTarget(target.width, target.height, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+    if (rt.width !== target.width || rt.height !== target.height) rt.setSize(target.width, target.height);
+    this.zMat ||= new THREE.ShaderMaterial({
+      uniforms: { tDepth: { value: null }, uNear: { value: 0.3 }, uFar: { value: 1000 }, uLog: { value: 0 } },
+      vertexShader: VS,
+      fragmentShader: `uniform sampler2D tDepth; uniform float uNear, uFar, uLog; varying vec2 vUv;
+        void main() {
+          float d = texture2D(tDepth, vUv).r;
+          gl_FragColor = vec4(min(65000.0, uLog > 0.5 ? exp2(d * log2(uFar + 1.0)) - 1.0 : (uFar * uNear / (uFar - uNear)) / (d + uNear / (uFar - uNear))));
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+    const u = this.zMat.uniforms;
+    u.tDepth.value = target.depthTexture;
+    u.uNear.value = camera.near; u.uFar.value = camera.far; u.uLog.value = this.logDepth ? 1 : 0;
+    this.mesh.material = this.zMat;
+    r.setRenderTarget(rt);
+    r.render(this.scene, this.cam);
+    return rt.texture;
+  }
+
   _composite(target, clouds, lowRT, depthTexture, camera) {
     const r = this.renderer, c = this.compMat.uniforms;
+    const linear = target.samples === 0 && depthTexture === target.depthTexture;
+    if (linear) depthTexture = this._linearDepth(target, camera);
     c.tClouds.value = clouds;
+    c.tDist.value = lowRT.textures[1];
     c.tDepth.value = depthTexture;
     c.uNear.value = camera.near;
     c.uFar.value = camera.far;
-    c.uLog.value = this.logDepth ? 1 : 0;
+    c.uLog.value = linear ? 2 : this.logDepth ? 1 : 0;
     c.uLowRes.value.set(lowRT.width, lowRT.height);
     this.mesh.material = this.compMat;
     r.setRenderTarget(target);

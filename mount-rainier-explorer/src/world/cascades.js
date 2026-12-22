@@ -55,7 +55,8 @@ export class Cascades {
         float edge = 1.0 - smoothstep(0.2, 1.0, abs(vFlow.x) + (b.r - 0.5) * 0.9);
         // threads and clots of white with the wet rock showing between them: soft where
         // the film is thin, bright only where it breaks up
-        float body = smoothstep(0.4, 0.74, n + (edge - 0.75) * 0.3) * smoothstep(0.02, 0.45, edge);
+        float soft = min(0.3, fwidth(x) * 0.9);
+        float body = smoothstep(0.4 - soft, 0.74 + soft * 0.5, n + (edge - 0.75) * 0.3) * smoothstep(0.02, 0.45, edge);
         float froth = smoothstep(0.3, 0.8, c.r * 0.5 + b.a * 0.5);
         float white = body * (0.45 + 0.55 * froth) * (0.75 + 0.35 * fall);
         diffuseColor.rgb = mix(vec3(0.07, 0.08, 0.082), vec3(0.8, 0.83, 0.84), clamp(white * 1.25, 0.0, 1.0));
@@ -158,6 +159,14 @@ export class Cascades {
     const nLedge = clamp(Math.round(H / 4.2), 3, 12);
     const ox = (seed % 997) * 3.1, oz = (seed % 787) * 2.3;
 
+    // trails and roads near the gorge keep the ground under them
+    const TN = 64, tx0 = lx - 150, tz0 = lz - 150, tc = 300 / TN, trail = new Float32Array((TN + 1) * (TN + 1));
+    for (let j = 0; j <= TN; j++) for (let i = 0; i <= TN; i++) trail[j * (TN + 1) + i] = this.paths.trailDist(tx0 + i * tc, tz0 + j * tc);
+    const trailAt = (x, z) => {
+      const fx = clamp((x - tx0) / tc, 0, TN - 1e-3), fz = clamp((z - tz0) / tc, 0, TN - 1e-3), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * (TN + 1) + i;
+      return mix(mix(trail[o], trail[o + 1], a), mix(trail[o + TN + 1], trail[o + TN + 2], a), b);
+    };
+
     /** depth fraction (0 rim .. 1 gorge floor), plus where we are along and across the creek */
     const out = { y: 0, s: 0, d: 0, p: 0 };
     const shape = (x, z, b) => {
@@ -172,7 +181,8 @@ export class Cascades {
       if (s > -4 && depth > 0) {
         const hw = W * 0.5 + clamp(s, 0, 40) * 0.2 + n2 * 9 * smoothstep(2, 14, s);
         const side = hw + run0 * 0.3 - ad;
-        const q = smin(s + n1 * 3.2 * smoothstep(1.5, 5, ad) + (ad / W) * 1.5, side + n1 * 4.5, 4);
+        const keep = mix(60, trailAt(x, z) - 2.2 + n1 * 1.5, smoothstep(W * 0.3, W * 0.62, ad));
+        const q = smin(keep, smin(s + n1 * 3.2 * smoothstep(1.5, 5, ad) + (ad / W) * 1.5, side + n1 * 4.5, 4), 3);
         // the side walls lie back a little more than the headwall
         const run = Math.max(2.2, depth * mix(batter, batter * 1.1 + 0.3, smoothstep(2, 14, s) * smoothstep(W * 0.3, W * 0.6, ad)));
         const t = clamp(q / run, 0, 1);
@@ -303,10 +313,11 @@ export class Cascades {
     if (kinds.length) {
       const k = clamp(0.52 + H / 75, 0.62, 1.35), sp = 5.0 * k;
       const slab = (x, z, y, nearFall) => {
+        if (this.paths.trailDist(x, z) < 3.6 * k + 1) return;
         const e = 1.6 * k, gx = hAt(x + e, z) - hAt(x - e, z), gz = hAt(x, z + e) - hAt(x, z - e), g = Math.hypot(gx, gz);
-        if (g / (2 * e) < 0.75) return;
+        if (g / (2 * e) < 0.62) return;
         const nx_ = -gx / g, nz_ = -gz / g, back = Math.atan2(2 * e, g);   // how far the wall leans back
-        const p = kinds[rnd() < (nearFall ? 0.9 : 0.72) ? 0 : kinds.length - 1], s = k * (0.85 + rnd() * 0.45);
+        const p = kinds[rnd() < (nearFall ? 0.45 : 0.14) ? 0 : kinds.length - 1], s = k * (0.85 + rnd() * 0.45);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-back * 0.9, Math.atan2(nx_, nz_) + (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.5, 'YXZ'));
         const sink = (rnd() * 0.75 - 0.15) * k;
         slabs.push({ p, m: new THREE.Matrix4().compose(new THREE.Vector3(x - nx_ * sink, y - 0.3 * k, z - nz_ * sink), q, new THREE.Vector3(rnd() < 0.5 ? s : s * 0.85, s, s)), tone: 0.8 + rnd() * 0.36 });
@@ -322,9 +333,9 @@ export class Cascades {
       yield;
       // side walls, out to where the gorge opens
       for (const side of [-1, 1]) {
-        for (let s = it.run0; s < it.exit * 0.94; s += sp) {
+        for (let s = it.run0 * 0.25; s < it.exit * 0.94; s += sp) {
           const [rx, rz] = at(s, side * (W * 0.5 + s * 0.2 + it.run0 * 1.5 + 7)), top = hAt(rx, rz), [fx, fz] = at(s, 0), foot = hAt(fx, fz);
-          for (let y = foot + 0.2 * sp; y < top - 0.45 * sp; y += sp * 0.92) {
+          for (let y = foot + 0.2 * sp; y < top - 0.12 * sp; y += sp * 0.92) {
             const ss = s + (rnd() - 0.5) * sp * 0.5, yy = y + (rnd() - 0.5) * sp * 0.4;
             for (let d = W * 0.2; d < W * 0.5 + 50; d += 0.4) { const [x, z] = at(ss, side * d); if (hAt(x, z) > yy) { slab(x, z, yy, false); break; } }
           }
@@ -421,8 +432,8 @@ export class Cascades {
       for (let y = last[2] - dy; y > poolY; y -= dy) {
         // slide toward the recesses, wander a little, stay on the headwall
         const g = clamp(frontAt(u + 0.35, y - 0.25) - frontAt(u - 0.35, y - 0.25), -1, 1);
-        vel = vel * 0.8 - g * dy * 0.42 + (valueNoise(y * 0.8 + ph, k * 7.7) - 0.5) * dy * 0.34;
-        u = clamp(u + clamp(vel, -dy, dy), -W * 0.4, W * 0.4);
+        vel = vel * 0.86 - g * dy * 0.2 + (valueNoise(y * 0.45 + ph, k * 7.7) - 0.5) * dy * 0.16;
+        u = clamp(u + clamp(vel, -dy * 0.7, dy * 0.7), -W * 0.4, W * 0.4);
         const f = frontAt(u, y);
         // off a ledge it keeps its outward speed; the rock pushes it out again
         out = f > a - 0.02 ? 0.05 : out * 0.9 - 0.004;

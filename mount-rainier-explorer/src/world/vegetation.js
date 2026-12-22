@@ -521,8 +521,8 @@ export class Vegetation {
         }
         const pRock = (1 - f) * (1 - m) * (0.12 + (1 - n.y) * 0.8) * (1 - s * 0.7);
         if (r3 < pRock && paths.clearance(x, z) > 3) {
-          const big = r4 > 0.93 ? 3.5 : 1;
-          const role = big > 1 ? (n.y < 0.8 ? R_FACE : R_BIG) : f > 0.35 ? R_MOSS : R_GREY;
+          const big = r4 > 0.95 && n.y > 0.78 && paths.clearance(x, z) > 14 ? 2.6 : 1;
+          const role = big > 1 ? R_BIG : f > 0.35 ? R_MOSS : R_GREY;
           out.push(T_ROCK, x, this.props ? y : y - 0.35 * big, z, (0.5 + r2 * 1.6) * big, r4 * 40, role, r1);
         }
       }
