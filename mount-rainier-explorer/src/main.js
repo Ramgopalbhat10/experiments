@@ -512,7 +512,7 @@ async function boot() {
   $('btn-map')?.addEventListener('click', () => { hud.togglePanel(null); map.toggle(); });
 
   const music = new MusicPlayer(audio);
-  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), renderer: onGPU ? null : renderer });
+  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), renderer });
   const game = new Game({
     controller, atmo, hf, audio, music, viewmodel, camp, stars, map, hud,
     fireLight, flashLight, places: PLACES, features,

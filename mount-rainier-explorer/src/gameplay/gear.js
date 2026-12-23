@@ -122,6 +122,7 @@ export function mesh(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
 /** What the gear reflects: the captured sky (world/skylight.js), the sun, a dark treeline and the ground, prefiltered. Rebuilt as the light changes. */
 export class GearSky {
   constructor(renderer) {
+    this.gpu = renderer?.isWebGPURenderer;
     this.pmrem = renderer && new THREE.PMREMGenerator(renderer);
     this.key = '';
     this.scene = new THREE.Scene();
@@ -154,6 +155,6 @@ export class GearSky {
     const rt = this.pmrem.fromScene(this.scene, 0, 0.1, 20);
     this.rt?.dispose();
     this.rt = rt;
-    target.environment = rt.texture;
+    (this.gpu ? target.userData : target).environment = rt.texture;   // (see gpu/program.js)
   }
 }

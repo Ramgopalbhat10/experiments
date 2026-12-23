@@ -32,6 +32,9 @@ attribute vec3 instanceColor;
 #ifdef USE_COLOR
 attribute vec3 color;
 #endif
+#ifdef USE_SKINNING
+attribute vec4 skinIndex; attribute vec4 skinWeight;
+#endif
 `;
 const FRAGMENT = `${EYE}vec4 linearToOutputTexel(vec4 value) { return value; }\n`;   // the grade does the conversion itself
 
@@ -54,12 +57,18 @@ const countLights = (s, n) => s
   .replace(/NUM_DIR_LIGHTS/g, n.dir.length).replace(/NUM_HEMI_LIGHTS/g, n.hemi.length)
   .replace(/NUM_POINT_LIGHTS/g, n.point.length).replace(/NUM_SPOT_LIGHTS/g, n.spot.length);
 
+/** three's texture slots, and what its shaders call them. */
+const MAPS = { map: 'MAP', alphaMap: 'ALPHAMAP', bumpMap: 'BUMPMAP', normalMap: 'NORMALMAP', emissiveMap: 'EMISSIVEMAP', roughnessMap: 'ROUGHNESSMAP', metalnessMap: 'METALNESSMAP',
+  clearcoatMap: 'CLEARCOATMAP', clearcoatNormalMap: 'CLEARCOAT_NORMALMAP', clearcoatRoughnessMap: 'CLEARCOAT_ROUGHNESSMAP' };
+/** What a metal or a lens reflects: a PMREMGenerator atlas. (userData, because three rebuilds every material when scene.environment changes.) */
+const surroundings = (material, scene) => material.envMap || scene.userData.environment || scene.environment || null;
+
 /** The finished GLSL of a material, and the uniform objects it reads. */
-function source(material, lights, { object, geometry, renderer }) {
+function source(material, lights, { object, geometry, renderer, scene }) {
   let shader;
   if (material.isShaderMaterial) shader = { uniforms: material.uniforms, vertexShader: material.vertexShader, fragmentShader: material.fragmentShader };
   else {
-    const lib = THREE.ShaderLib[material.isMeshLambertMaterial ? 'lambert' : material.isMeshBasicMaterial ? 'basic' : material.isMeshDepthMaterial ? 'depth' : ''];
+    const lib = THREE.ShaderLib[material.isMeshLambertMaterial ? 'lambert' : material.isMeshBasicMaterial ? 'basic' : material.isMeshDepthMaterial ? 'depth' : material.isMeshStandardMaterial ? 'physical' : ''];
     if (!lib) return null;
     shader = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
   }
@@ -72,14 +81,19 @@ function source(material, lights, { object, geometry, renderer }) {
     defines.USE_INSTANCING = '';
     if (object.instanceColor) defines.USE_INSTANCING_COLOR = '';
   }
+  if (object?.isSkinnedMesh) defines.USE_SKINNING = '';
   if (!material.isShaderMaterial) {
     if (material.isMeshDepthMaterial) defines.DEPTH_PACKING = 3200;
-    if (material.map) Object.assign(defines, { USE_MAP: '', MAP_UV: 'uv' });
-    if (material.alphaMap) Object.assign(defines, { USE_ALPHAMAP: '', ALPHAMAP_UV: 'uv' });
-    if (material.bumpMap) Object.assign(defines, { USE_BUMPMAP: '', BUMPMAP_UV: 'uv' });
-    if (material.normalMap) Object.assign(defines, { USE_NORMALMAP: '', USE_NORMALMAP_TANGENTSPACE: '', NORMALMAP_UV: 'uv' });
+    for (const [k, name] of Object.entries(MAPS)) if (material[k]) { defines[`USE_${name}`] = ''; defines[`${name}_UV`] = 'uv'; }
+    if (material.normalMap) defines.USE_NORMALMAP_TANGENTSPACE = '';
+    for (const k of ['clearcoat', 'iridescence', 'sheen']) if (material[k] > 0) defines[`USE_${k.toUpperCase()}`] = '';
+    const env = material.isMeshStandardMaterial && surroundings(material, scene);
+    if (env) {
+      const h = env.image.height, mip = Math.log2(h) - 2;
+      Object.assign(defines, { USE_ENVMAP: '', ENVMAP_TYPE_CUBE_UV: '', ENVMAP_MODE_REFLECTION: '', CUBEUV_MAX_MIP: `${mip}.0`, CUBEUV_TEXEL_HEIGHT: `${1 / h}`, CUBEUV_TEXEL_WIDTH: `${1 / (3 * Math.max(2 ** mip, 112))}` });
+    }
     if (material.alphaTest > 0) defines.USE_ALPHATEST = '';
-    if (material.isMeshLambertMaterial && lights.dirShadow.length) Object.assign(defines, { USE_SHADOWMAP: '', SHADOWMAP_TYPE_PCF: '' });
+    if ((material.isMeshLambertMaterial || material.isMeshStandardMaterial) && lights.dirShadow.length) Object.assign(defines, { USE_SHADOWMAP: '', SHADOWMAP_TYPE_PCF: '' });
     if (!material.transparent && material.blending === THREE.NormalBlending) defines.OPAQUE = '';
     if (material.side === THREE.DoubleSide) defines.DOUBLE_SIDED = '';
     if (material.side === THREE.BackSide) defines.FLIP_SIDED = '';
@@ -96,6 +110,7 @@ const BUILT_IN = {
   viewMatrix: ({ camera }) => camera.matrixWorldInverse,
   projectionMatrix: ({ camera }) => camera.projectionMatrix,
   cameraPosition: ({ camera }, out) => out.setFromMatrixPosition(camera.matrixWorld),
+  bindMatrix: ({ object }) => object.bindMatrix, bindMatrixInverse: ({ object }) => object.bindMatrixInverse,
   isOrthographic: ({ camera }) => (camera.isOrthographicCamera ? 1 : 0),
   modelMatrix: ({ object }) => object.matrixWorld,
   modelViewMatrix: ({ object, camera }, out) => out.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld),
@@ -108,7 +123,10 @@ const PROPERTIES = {
   diffuse: (m) => m.color, opacity: (m) => m.opacity,
   emissive: (m, out) => out.setRGB(m.emissive.r, m.emissive.g, m.emissive.b).multiplyScalar(m.emissiveIntensity),
   alphaTest: (m) => m.alphaTest, normalScale: (m, out) => { out.copy(m.normalScale); if (m.side === THREE.BackSide) out.negate(); },
-  bumpScale: (m) => m.bumpScale, bumpMapTransform: (m) => slot(m.bumpMap), mapTransform: (m) => slot(m.map), normalMapTransform: (m) => slot(m.normalMap), alphaMapTransform: (m) => slot(m.alphaMap),
+  clearcoatNormalScale: (m, out) => { out.copy(m.clearcoatNormalScale); if (m.side === THREE.BackSide) out.negate(); },
+  sheenColor: (m, out) => { out.copy(m.sheenColor).multiplyScalar(m.sheen); },
+  iridescenceThicknessMinimum: (m) => m.iridescenceThicknessRange[0], iridescenceThicknessMaximum: (m) => m.iridescenceThicknessRange[1],
+  envMapRotation: (m, out, scene) => out.setFromMatrix4(m4.makeRotationFromEuler(m.envMap ? m.envMapRotation : scene.environmentRotation)).transpose(), envMapIntensity: (m, out, scene) => (m.envMap ? m.envMapIntensity : scene.environmentIntensity),
   ambientLightColor: (m, out) => out.setRGB(0, 0, 0),
 };
 const view = (l, camera, out) => out.setFromMatrixPosition(l.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
@@ -165,7 +183,7 @@ class StageNode extends GPU.Node {
     }
     // an attribute the geometry lacks reads as zero, which is what GL gives
     for (const g of io.attributes) if (P.nodes[g.name].columns) before.push(`g_${g.name} = mat4x4<f32>(${P.nodes[g.name].columns.map((c) => c.build(builder, 'vec4')).join(', ')});`);
-    else if (P.nodes[g.name].isInstance || builder.hasGeometryAttribute(g.name)) before.push(`g_${g.name} = ${P.nodes[g.name].build(builder, g.type)};`);
+    else if (P.nodes[g.name].isInstance || builder.hasGeometryAttribute(g.name)) before.push(`g_${g.name} = ${isWhole(builder.geometry, g.name) ? `vec4<f32>(${P.nodes[g.name].build(builder, 'uvec4')})` : P.nodes[g.name].build(builder, g.type)};`);
     // the fragment stage decides which varyings are worth sending
     const sent = P.fragment.io.varyings.map((v) => v.name);
     for (const g of io.varyings) {
@@ -185,12 +203,20 @@ class StageNode extends GPU.Node {
     for (const s of io.special) if (!SPECIAL[s]) throw new Error(`${s} is not supported`);
     const wgsl = emit(ast, io, { stage, uniforms, textures, flipY: !flip });
     builder.getCodeFromNode(this, 'void').code = `${extra.join('\n')}\n${wgsl}\n`;
+    // a point is a pair of triangles as wide as gl_PointSize (WebGPU's own points are one pixel)
+    if (P.point) {
+      if (stage === 'vertex') after.push(`let corner = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0))[${builder.getVertexIndex()} % 6u];`,
+        `g_gl_Position = vec4<f32>(g_gl_Position.xy + corner * g_gl_PointSize * g_gl_Position.w / ${P.nodes.viewport.build(builder)}, g_gl_Position.zw);`, `${P.point.build(builder)} = vec2<f32>(corner.x, -corner.y) * 0.5 + 0.5;`);
+      else if (io.special.has('gl_PointCoord')) before.push(`g_gl_PointCoord = ${P.point.build(builder)};`);
+    }
     if (stage === 'vertex' && flip) after.push('g_gl_Position.y = -g_gl_Position.y;');
     for (const line of [...before, 'f_main();', ...after]) builder.addLineFlowCode(line, this);
     return `g_${out}`;
   }
 }
 
+/** Bone numbers come as whole numbers, which GL would turn into floats by itself. */
+const isWhole = (geometry, name) => name === 'skinIndex' && !(geometry.attributes.skinIndex?.array instanceof Float32Array);
 const twins = new WeakMap(), packed = new WeakMap(), plane = new THREE.Plane();
 
 /** A further output of a fragment stage, which has run by the time this is asked for. */
@@ -206,6 +232,8 @@ class Program {
     if (!src) throw new Error(`${material.type} is not covered yet`);
     this.material = material;
     this.renderer = builder.renderer;
+    this.scene = builder.scene;
+    this.skeleton = builder.object.skeleton;
     this.toCanvas = builder.renderer.getRenderTarget() === null;
     for (const stage of ['vertex', 'fragment']) {
       const ast = parse(src[stage]);
@@ -221,7 +249,12 @@ class Program {
     for (const stage of ['vertex', 'fragment']) {
       const { io, ast } = this[stage];
       for (const g of io.uniforms) this.nodes[g.name] ||= this._uniform(g, src.uniforms[g.name], lights, ast);
-      for (const g of io.attributes) this.nodes[g.name] ||= this._instanced(g.name, builder.object) || attribute(g.name, g.type);
+      for (const g of io.attributes) this.nodes[g.name] ||= this._instanced(g.name, builder.object) || attribute(g.name, isWhole(builder.geometry, g.name) ? 'uvec4' : g.type);
+    }
+    if (builder.object.isPoints) {
+      this.point = varyingProperty('vec2', 'pointCoord');
+      const size = new THREE.Vector2();
+      this.nodes.viewport = uniform(size).onObjectUpdate(({ renderer }) => { const t = renderer.getRenderTarget() || renderer.domElement; size.set(t.width, t.height); });
     }
     this.nodes.canvasHeight = uniform(1).onObjectUpdate(({ renderer }) => renderer.domElement.height);
   }
@@ -231,6 +264,7 @@ class Program {
     for (const g of io.uniforms) { const n = this.nodes[g.name]; out.push(n.members ? this.lightData : n); }
     for (const g of io.varyings) if (this.varyings[g.name]) out.push(this.varyings[g.name]);
     if (io.special.has('gl_FragCoord')) out.push(this.nodes.canvasHeight);
+    if (this.point) out.push(this.point, this.nodes.viewport);
     return out;
   }
 
@@ -273,7 +307,7 @@ class Program {
   }
 
   _uniform(g, own, lights, ast) {
-    const { material, renderer } = this, { name, type } = g;
+    const { material, renderer, skeleton } = this, { name, type } = g;
     if (name === 'clippingPlanes') {
       const list = Array.from({ length: lights.clip }, () => new THREE.Vector4());
       return uniformArray(list, 'vec4').onUpdate(({ camera }) => list.forEach((v, i) => {
@@ -288,6 +322,9 @@ class Program {
       const l = lights.dirShadow[+nth[2]];
       own = nth[1] === 'Map' ? { get value() { return mapOf(l, renderer).depthTexture; } } : { value: l.shadow.matrix };
     }
+    if (name === 'boneTexture') own = { get value() { if (!skeleton.boneTexture) skeleton.computeBoneTexture(); return skeleton.boneTexture; }, touch: () => skeleton.update() };
+    if (name === 'dfgLUT') own = { value: dfg() };
+    if (name === 'envMap' && !own) { const { scene } = this; own = { get value() { return surroundings(material, scene); } }; }
     if (!own && !material.isShaderMaterial && type.startsWith('sampler') && material[name]) own = { get value() { return material[name]; } };
     if (type.startsWith('sampler')) {
       if (!own) throw new Error(`no texture for ${name}`);
@@ -297,7 +334,7 @@ class Program {
       if (!own.value) value.needsUpdate = true;
       const node = volume ? texture3D(value, vec3(0)) : texture(value, vec2(0));
       node.setUpdateMatrix(false);
-      node.update = () => { if (own.value && node.value !== own.value) node.value = own.value; };
+      node.update = () => { own.touch?.(); if (own.value && node.value !== own.value) node.value = own.value; };
       // (three turns a texture node's updates off again while building it, thinking them only good for flipping)
       Object.defineProperty(node, 'updateType', { get: () => GPU.NodeUpdateType.OBJECT, set() {} });
       return node;
@@ -320,9 +357,11 @@ class Program {
       }
       return node;
     }
-    const out = type === 'vec3' && PROPERTIES[name] ? new THREE.Color() : blank(type), t = type === 'bool' ? 'uint' : type;
+    // anything else three's shaders ask for is a property of the material, or the transform of one of its textures
+    const from = !material.isShaderMaterial && (PROPERTIES[name] || (/Transform$/.test(name) && ((m) => slot(m[name.slice(0, -9)])) || (name in material && ((m) => m[name]))));
+    const out = type === 'vec3' && from ? new THREE.Color() : blank(type), t = type === 'bool' ? 'uint' : type;
     if (BUILT_IN[name]) return uniform(out, t).onObjectUpdate((frame) => BUILT_IN[name](frame, out));
-    if (PROPERTIES[name] && !material.isShaderMaterial) return uniform(out, out.isColor ? 'color' : t).onObjectUpdate(() => PROPERTIES[name](material, out));
+    if (from) return uniform(out, out.isColor ? 'color' : t).onObjectUpdate(() => from(material, out, this.scene));
     throw new Error(`no value for uniform ${name}`);
   }
 }
@@ -335,6 +374,8 @@ class GLSLMaterial extends GPU.NodeMaterial {
     for (const k of ['name', 'side', 'transparent', 'blending', 'blendSrc', 'blendDst', 'blendEquation', 'blendSrcAlpha', 'blendDstAlpha', 'blendEquationAlpha', 'depthTest', 'depthWrite']) this[k] = material[k];
     this.fog = this.lights = false;
   }
+
+  setupVertex() { return this.vertexNode; }   // three's own would add the instance buffers and bones a second time
 
   setup(builder) {
     try {
@@ -353,12 +394,12 @@ class GLSLMaterial extends GPU.NodeMaterial {
 /** Teach a WebGPURenderer (after init) to draw GLSL materials. */
 export function adopt(renderer) {
   const library = renderer.library, standard = library.fromMaterial.bind(library);
-  library.fromMaterial = (m) => (m.isShaderMaterial || m.isMeshLambertMaterial || m.isMeshBasicMaterial || m.isMeshDepthMaterial ? new GLSLMaterial(m) : standard(m));
+  library.fromMaterial = (m) => (m.isShaderMaterial || m.isMeshLambertMaterial || m.isMeshBasicMaterial || m.isMeshStandardMaterial || m.isMeshDepthMaterial ? new GLSLMaterial(m) : standard(m));
 
   // two materials with the same shader still have uniforms of their own, and a material drawn both
   // to the canvas and to a texture needs one of each
   const nodes = renderer._nodes, key = nodes.getForRenderCacheKey.bind(nodes);
-  nodes.getForRenderCacheKey = (o) => (o.material.isNodeMaterial ? key(o) : `${key(o)}:${o.material.id}:${o.context.renderTarget ? 't' : 'c'}${renderer.clippingPlanes?.length || 0}${o.object.isInstancedMesh ? `:${o.object.id}:${o.geometry.id}` : ''}`);   // (instances are buffers of the mesh)
+  nodes.getForRenderCacheKey = (o) => (o.material.isNodeMaterial ? key(o) : `${key(o)}:${o.material.id}:${o.context.renderTarget ? 't' : 'c'}${renderer.clippingPlanes?.length || 0}${surroundings(o.material, o.scene) ? 'e' : ''}${o.object.isInstancedMesh ? `:${o.object.id}:${o.geometry.id}` : o.object.isSkinnedMesh ? `:${o.object.id}` : ''}`);   // (instances are buffers of the mesh)
 
   // three checks a classic material's known properties for changes; ours are in its uniforms, so always look
   const create = nodes._createNodeBuilder.bind(nodes);
@@ -368,14 +409,57 @@ export function adopt(renderer) {
   const pipelines = renderer.backend.pipelineUtils, primitive = pipelines._getPrimitiveState.bind(pipelines);
   pipelines._getPrimitiveState = (object, geometry, material) => {
     const d = primitive(object, geometry, material);
+    if (object.isPoints) { d.topology = 'triangle-list'; d.cullMode = 'none'; }
     if (renderer.getRenderTarget() !== null && !material.isNodeMaterial) d.frontFace = d.frontFace === 'ccw' ? 'cw' : 'ccw';
     return d;
   };
+  // points are drawn as instances of a pair of triangles (see StageNode)
+  const drawObject = renderer.renderObject.bind(renderer);
+  renderer.renderObject = (object, scene, camera, geometry, ...rest) => {
+    if (object.isPoints && !geometry.isInstancedBufferGeometry) {
+      const g = new THREE.InstancedBufferGeometry();
+      for (const [k, a] of Object.entries(geometry.attributes)) g.setAttribute(k, new THREE.InstancedBufferAttribute(a.array, a.itemSize, a.normalized));
+      g.instanceCount = geometry.attributes.position.count;
+      g.setDrawRange(0, 6);
+      g.boundingSphere = geometry.boundingSphere; g.boundingBox = geometry.boundingBox;
+      geometry = object.geometry = g;
+    }
+    drawObject(object, scene, camera, geometry, ...rest);
+  };
+
+  // what three.js's own helpers (PMREMGenerator) ask of a WebGLRenderer
+  renderer.state ||= { buffers: { depth: { getReversed: () => renderer.reversedDepthBuffer } } };
+
   // how this renderer knows to draw into a volume's slices
   const aim_ = renderer.setRenderTarget.bind(renderer);
   renderer.setRenderTarget = (t, ...rest) => { if (t?.isWebGL3DRenderTarget) t.isRenderTarget3D = true; aim_(t, ...rest); };
 
   shadowMaps(renderer);
   return renderer;
+}
+
+/** The split-sum table behind three's physical materials (scale and bias of F0, by roughness and N.V), which it keeps to itself. */
+let table = null;
+function dfg() {
+  if (table) return table;
+  const N = 16, S = 512, data = new Uint16Array(N * N * 2), half = THREE.DataUtils.toHalfFloat;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const rough = (x + 0.5) / N, nv = (y + 0.5) / N, a = Math.max(rough * rough, 1e-3), a2 = a * a, vx = Math.sqrt(1 - nv * nv);
+    let A = 0, B = 0;
+    for (let i = 0; i < S; i++) {
+      let bits = i, r = 0;
+      for (let k = 0.5; bits; bits >>= 1, k /= 2) if (bits & 1) r += k;
+      const phi = 2 * Math.PI * (i + 0.5) / S, ct = Math.sqrt((1 - r) / (1 + (a2 - 1) * r)), st = Math.sqrt(1 - ct * ct);
+      const vh = vx * st * Math.cos(phi) + nv * ct, nl = 2 * vh * ct - nv;
+      if (nl <= 0 || vh <= 0) continue;
+      const vis = 0.5 / (nl * Math.sqrt(nv * nv * (1 - a2) + a2) + nv * Math.sqrt(nl * nl * (1 - a2) + a2)), w = vis * 4 * vh * nl / ct, f = (1 - vh) ** 5;
+      A += (1 - f) * w; B += f * w;
+    }
+    data[(y * N + x) * 2] = half(A / S); data[(y * N + x) * 2 + 1] = half(B / S);
+  }
+  table = new THREE.DataTexture(data, N, N, THREE.RGFormat, THREE.HalfFloatType);
+  table.minFilter = table.magFilter = THREE.LinearFilter;
+  table.needsUpdate = true;
+  return table;
 }
 const MARK = { isNode: true };
