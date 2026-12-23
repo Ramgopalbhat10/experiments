@@ -9,16 +9,16 @@ struct TerrainShade {                       // height of the shadow over every p
   enum { N = 1024 }; float *S; const World *W; f3 sun; bool ready = false;
   void init(const World *w) { W = w; S = (float *)alloc(N * N * 4); }
   void sweep(f3 s) {
-    sun = s; float hl = sqf(s.x * s.x + s.z * s.z), tan = s.y / mx(hl, 1e-4f), c = 2 * W->half / N; const float *h = W->hm[1]; bool xm = absf(s.x) >= absf(s.z);
+    sun = s; float hl = sqf(s.x * s.x + s.z * s.z), tan = s.y / mx(hl, 1e-4f), c = 2 * W->half / N; const u16 *h = W->hm[1]; bool xm = absf(s.x) >= absf(s.z);
     float a = xm ? s.x : s.z, b = xm ? s.z : s.x, k = b / mx(absf(a), 1e-5f), drop = c * sqf(1 + k * k) * tan; int d = a > 0 ? 1 : -1, i = d > 0 ? N - 1 : 0;
     #define AT(i, j) (xm ? (j) * N + (i) : (i) * N + (j))
-    for (int n = 0; n < N; n++, i -= d) for (int j = 0; j < N; j++) { float y = -1e4f; if (n) { float q = clampf(j + k, 0, N - 1.01f); int q0 = (int)q; float f = q - q0; y = mix(S[AT(i + d, q0)], S[AT(i + d, q0 + 1)], f) - drop; } S[AT(i, j)] = mx(h[AT(i, j)], y); }
+    for (int n = 0; n < N; n++, i -= d) for (int j = 0; j < N; j++) { float y = -1e4f; if (n) { float q = clampf(j + k, 0, N - 1.01f); int q0 = (int)q; float f = q - q0; y = mix(S[AT(i + d, q0)], S[AT(i + d, q0 + 1)], f) - drop; } S[AT(i, j)] = mx(World::hv(h[AT(i, j)]), y); }
     #undef AT
     ready = true;
   }
   float at(float x, float y, float z) const {
-    float c = 2 * W->half / N, gx = clampf((x + W->half) / c - 0.5f, 0, N - 1.01f), gz = clampf((z + W->half) / c - 0.5f, 0, N - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j; const float *p = S + j * N + i, *h = W->hm[1] + j * N + i;
-    float s = mix(mix(p[0], p[1], a), mix(p[N], p[N + 1], a), b), g = mix(mix(h[0], h[1], a), mix(h[N], h[N + 1], a), b); return 1 - smooth(4, 26, (s - g) - mx(y - g, 0) * 0.8f);
+    float c = 2 * W->half / N, gx = clampf((x + W->half) / c - 0.5f, 0, N - 1.01f), gz = clampf((z + W->half) / c - 0.5f, 0, N - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j; const float *p = S + j * N + i; const u16 *h = W->hm[1] + j * N + i;
+    float s = mix(mix(p[0], p[1], a), mix(p[N], p[N + 1], a), b), g = mix(mix(World::hv(h[0]), World::hv(h[1]), a), mix(World::hv(h[N]), World::hv(h[N + 1]), a), b); return 1 - smooth(4, 26, (s - g) - mx(y - g, 0) * 0.8f);
   }
 };
 struct TreeShade { virtual float at(float x, float y, float z, float texel) const = 0; };

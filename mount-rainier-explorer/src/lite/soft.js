@@ -70,12 +70,15 @@ export class SoftRenderer {
     const world = { heights: hf.heights, relief: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) };
     const low = this.threads < 3;
     this.worker.postMessage({ do: 'init', canvas: off, url: this.url, assets: this.assets, threads: this.threads, maxPix: 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, world }, [off, world.segs.buffer]);
+    this.land = hf;
     this.kindId = new Map(Object.keys(lite.kinds).map((k, i) => [k, i]));
     return (this.up = new Promise((r, j) => { this._ready = r; this._fail = j; }));
   }
   post(m, t) { this.worker.postMessage(m, t || []); }
   _reply(m) {
-    if (m.ready) { this.ready = true; this.memory = m.memory; this._ready(m); return; }
+    if (m.ready) { this.ready = true; this.memory = m.memory;
+      if (m.memory) this.land.share(m.memory.buffer, { heights: m.at.heights, detail: m.at.relief, cover: m.at.cover, flags: m.at.flags });   // one copy of the park between us
+      this.land = null; this._ready(m); return; }
     if (m.error) { console.error('renderer:', m.error); this._fail?.(new Error(m.error)); return; }
     if (m.photo) { this.photo?.(m.photo); return; }
     if (m.done) {
@@ -131,7 +134,7 @@ export class SoftRenderer {
     e.key = key;
     const flags = (m.side === THREE.DoubleSide ? 1 : 0) | (m.isMeshBasicMaterial ? 2 : 0) | (m.alphaTest > 0 ? 4 : 0) | (m.transparent || L.blend ? 8 : 0) | (L.water ? 16 | 1 : 0) | (L.foam ? 64 : 0) | (held ? 32 : 0) | (L.still ? 128 : 0);
     e.flags = L.water ? flags & ~8 : flags;
-    this.post({ do: 'mat', id: e.id, color: [c.r * k, c.g * k, c.b * k], tex, flags: e.flags, alpha: op, cut: m.alphaTest || 0, emis: E ? [m.emissive.r * E, m.emissive.g * E, m.emissive.b * E] : [0, 0, 0], scroll: L.scroll || [0, 0] });
+    this.post({ do: 'mat', id: e.id, color: [c.r * k, c.g * k, c.b * k], tex, flags: e.flags, alpha: op, cut: L.cut || m.alphaTest || 0, emis: E ? [m.emissive.r * E, m.emissive.g * E, m.emissive.b * E] : [0, 0, 0], scroll: L.scroll || [0, 0] });
     return e.id;
   }
   /** A geometry as pieces small enough to cull, per material group. */
@@ -291,6 +294,8 @@ export class SoftRenderer {
     rgb(33, u.uNightZenith.value); rgb(36, u.uNightHorizon.value); rgb(39, u.uSunDisk.value); q[42] = SUN_E;
     q[43] = 0.05 * n; rgb(44, u.uNightHorizon.value, 0.8);
     if (clouds) { put(47, clouds.radiance); put(50, clouds.ambTop); put(53, clouds.ambBottom); }
+    { const g = R.grade, l = this.graded; if (g && (!l || Math.abs(l[0] - g.warm) > 0.04 || Math.abs(l[1] - g.night) > 0.03 || (l[1] !== g.night && (g.night === 0 || g.night === 1)))) { this.graded = [g.warm, g.night]; this.post({ do: 'grade', wb: g.wb.toArray(), warm: g.warm, night: g.night }); } }
+    for (let i = 0; i < 10; i++) { const l = u.uLamp.value[i]; q[120 + i * 4] = l.x; q[121 + i * 4] = l.y; q[122 + i * 4] = l.z; q[123 + i * 4] = l.w; }
     q[59] = globalThis.__dbg || 0; q[115] = 0; q[116] = u.uMist.value; if (R.cirrus) put(117, R.cirrus); if (R.rays > 0.01) { rgb(112, sun.color, R.rays); q[115] = 140; } q[57] = jump ? 1 : 0; q[58] = this.wet ? 1 : 0;
     for (let i = 0; i < 8; i++) { const r = u.uRip.value[i]; q[60 + i * 4] = r.x; q[61 + i * 4] = r.y; q[62 + i * 4] = r.z; q[63 + i * 4] = r.w; }
     const A = u.uWoodAir.value; q[92] = A.x; q[93] = A.y; q[94] = A.z; q[95] = A.w;

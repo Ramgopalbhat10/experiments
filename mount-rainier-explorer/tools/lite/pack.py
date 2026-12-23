@@ -92,6 +92,7 @@ def bay(out, wall, paint):
     d.rectangle([x0, y0, x1, y1], fill=q); d.rectangle([x0 - 8, y1, x1 + 8, y1 + 7], fill=q)
     for y in range(y0 + f, y1 - f): t = (y - y0) / (y1 - y0); d.line([x0 + f, y, x1 - f, y], fill=enc(np.array([.075, .1, .13]) * (1 - t) ** 1.5 + np.array([.028, .031, .034])))
     m = (x0 + x1) // 2; d.rectangle([m - 2, y0, m + 2, y1], fill=q); m = (y0 + y1) // 2; d.rectangle([x0, m - 2, x1, m + 2], fill=q)
+    g = Image.new('L', w.size, 255); e = ImageDraw.Draw(g); e.rectangle([x0 + f, y0 + f, x1 - f, y1 - f], fill=128); m = (x0 + x1) // 2; e.rectangle([m - 2, y0, m + 2, y1], fill=255); m = (y0 + y1) // 2; e.rectangle([x0, m - 2, x1, m + 2], fill=255); w.putalpha(g)   # half clear where a lamp shines through
     w.save(O + out, quality=84, method=6)
 bay('wall_p.webp', '6d6d63', (.055, .17, .12)); bay('wall_b.webp', '50392a', (.36, .33, .27)); bay('wall_t.webp', '665f54', (.36, .33, .27))
 print(sum(os.path.getsize(O + f) for f in os.listdir(O)) / 1e6, 'MB'); print({f: os.path.getsize(O + f) // 1000 for f in os.listdir(O)})

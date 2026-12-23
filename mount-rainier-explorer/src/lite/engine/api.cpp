@@ -79,7 +79,7 @@ API void lake(int i, float x, float z, float r, float level) { if (i < 64) { C.l
 API void season(int s, float snow) { W.season = s; W.snowline = snow; for (int l = 0; l < Clip::LV; l++) for (int k = 0; k < Clip::NB * Clip::NB; k++) if (!C.lv[l].want[k] && C.lv[l].kx[k] != 1 << 28) { C.lv[l].want[k] = 1; C.lv[l].nw++; } wantPano = true; }
 API void clouds(float cover, float oro, float time, float sx, float sz, int on) { CL.cover = cover; CL.oro = oro; CL.time = time; CL.sx = sx; CL.sz = sz; CL.on = on; wantPano = true; C.spoil(Clip::LV - 1); }
 static void mips(u32 **px, int w, int h, int lv) { for (int l = 1; l < lv; l++) { int a = imx(1, w >> (l - 1)), ww = imx(1, w >> l), hh = imx(1, h >> l), hs = imx(1, h >> (l - 1)); if (!px[l]) px[l] = (u32 *)alloc(ww * hh * 4); for (int y = 0; y < hh; y++) for (int x = 0; x < ww; x++) { int x1 = imn(x * 2 + 1, a - 1), y0 = imn(y * 2, hs - 1), y1 = imn(y * 2 + 1, hs - 1); const u8 *q[4] = {(u8 *)&px[l - 1][y0 * a + x * 2], (u8 *)&px[l - 1][y0 * a + x1], (u8 *)&px[l - 1][y1 * a + x * 2], (u8 *)&px[l - 1][y1 * a + x1]}; u8 *o = (u8 *)&px[l][y * ww + x]; for (int k = 0; k < 4; k++) o[k] = (q[0][k] + q[1][k] + q[2][k] + q[3][k] + 2) >> 2; } } }
-API int addKind(int id, float R, float H, int cw, int ch, int az, int els, u32 *c, u32 *n) { Kind &k = F.kinds[id]; int lv = 1; while (lv < 7 && (cw >> lv) >= 4 && (ch >> lv) >= 4 && !((cw >> (lv - 1)) & 1) && !((ch >> (lv - 1)) & 1)) lv++; k.R = R; k.H = H; k.cw = cw; k.ch = ch; k.az = az; k.els = els; k.lv = lv; k.c[0] = c; k.n[0] = n; mips(k.c, cw * az, ch * els, lv); mips(k.n, cw * az, ch * els, lv); F.nk = imx(F.nk, id + 1); return lv; }
+API int addKind(int id, float R, float H, int cw, int ch, int az, int els, u32 *c, u32 *n) { Kind &k = F.kinds[id]; int lv = 1; while (lv < 7 && (cw >> lv) >= 4 && (ch >> lv) >= 4 && !((cw >> (lv - 1)) & 1) && !((ch >> (lv - 1)) & 1)) lv++; k.R = R; k.H = H; k.cw = cw; k.ch = ch; k.az = az; k.els = els; k.lv = lv; k.c[0] = c; k.n[0] = 0; k.n[1] = n; mips(k.c, cw * az, ch * els, lv); mips(k.n + 1, cw / 2 * az, ch / 2 * els, lv - 1); F.nk = imx(F.nk, id + 1); return lv; }
 API void setSet(int i, const Inst *p, int n, int kind, float r0, float r1, float soft, float shadow, float x, float y, float z, float rad, int on) { F.sets[i] = {p, n, kind, r0, r1, soft, shadow, {x, y, z}, rad, on != 0}; F.ns = imx(F.ns, i + 1); }
 API void setOn(int i, int on) { F.sets[i].on = on; }
 API void addTex(int i, int w, int h, u32 *px, int alpha) { Tex &t = F.tex[i]; if (t.w != w || t.h != h) for (int l = 0; l < 12; l++) t.px[l] = 0; int lv = 1; while (lv < 11 && (w >> lv) > 0 && (h >> lv) > 0) lv++; t.w = w; t.h = h; t.lv = lv; t.alpha = alpha; t.px[0] = px; mips(t.px, w, h, lv); }
@@ -90,7 +90,7 @@ API Obj *objects() { return F.objs; }
 API void patch(int i, float x0, float z0, float x1, float z1, float step, int nx, int nz, float *h) { W.patch[i] = {x0, z0, x1, z1, step, nx, nz, h, 0}; }
 API void patches(int n) { W.npatch = n; for (int l = 0; l < Terr::L; l++) F.terr.have[l] = false; for (int l = 0; l < 10; l++) for (int k = 0; k < Clip::NB * Clip::NB; k++) if (C.lv[l].ready[k] && !C.lv[l].want[k]) { float s = Clip::texel(l) * Clip::B, x = C.lv[l].kx[k] * s, z = C.lv[l].kz[k] * s; for (int p = 0; p < n; p++) if (x < W.patch[p].x1 && x + s > W.patch[p].x0 && z < W.patch[p].z1 && z + s > W.patch[p].z0) { C.lv[l].want[k] = 1; C.lv[l].nw++; break; } } }
 API void shadows() { wantShade = true; }      // trees have come or gone
-API void grade(float r, float g, float b) { F.grade({r, g, b}); }
+API void grade(float r, float g, float b, float warm, float night) { F.grade({r, g, b}, warm, night); }
 API u8 *pixels() { return F.out; }
 API float heightAt(float x, float z) { return W.height(x, z); }
 API int stats(int i) { if (i >= 10) return i == 10 ? sh.n - sh.ended : i == 11 ? sh.on : i < 30 ? C.lv[i - 12].nw : C.lv[i - 30].ns; return i == 0 ? F.nt[0] : i == 1 ? F.nord : i == 2 ? F.no : i == 3 ? (int)(heap >> 20) : i == 4 ? paStep : F.ns; }
@@ -98,16 +98,18 @@ static f3 V(int i) { return {params[i], params[i + 1], params[i + 2]}; }
 static float ang(f3 a, f3 b) { return acosf_(dot(a, b)) * 180 / PI; }
 static f3 litSun = {0, -2, 0}, litC = {0, 0, 0}, skySun = {0, -2, 0};
 // ---- a frame: call between pause() and resume()
+static bool stalePano = false;
 API int frame(int no) {
   const float *q = params; Cam K; K.e = V(0); K.r = V(3); K.u = V(6); K.f = V(9); K.F = q[12]; K.W = (int)q[13]; K.H = (int)q[14]; K.cx = K.W * 0.5f; K.cy = K.H * 0.5f; float t = q[15], dt = t - F.time; F.time = t; F.no = no;
   L.sun = V(16); L.sunC = V(19); L.up = V(22); L.down = V(25); L.expo = q[28]; f3 sun = V(29); P.nightK = q[32]; P.night0 = V(33); P.night1 = V(36); P.sunDisk = V(39); P.sunE = q[42]; F.fogD = q[43]; F.fogC = V(44) * L.expo; F.rayC = V(112) * L.expo; F.rayMax = q[115]; P.mist = q[116]; P.cshift = V(117); F.woodC = V(92); F.wood.w = q[95]; CL.rad = V(47); CL.a0 = V(50); CL.a1 = V(53); CL.ld = L.sun; CL.time += dt > 0 && dt < 1 ? dt : 0;
   for (int i = 0; i < 8; i++) { F.rings[i] = V(60 + i * 4); F.ringW[i] = q[63 + i * 4]; }
-  F.lampOn = q[96] > 0 || q[102] > 0; F.fireC = V(96); F.fireP = V(99); F.torchC = V(102); F.torchP = V(105); F.torchD = V(108);
+  F.lampOn = q[96] > 0 || q[102] > 0; F.fireC = V(96); F.fireP = V(99); F.torchC = V(102); F.torchP = V(105); F.torchD = V(108); F.glow = q[32]; F.snowRoof = W.season > 1 && K.e.y > 600; F.nlamp = 0; if (F.glow > 0.02f) for (int i = 0; i < 10; i++) if (q[123 + i * 4] > 0) { F.lampP[F.nlamp] = V(120 + i * 4); F.lampW[F.nlamp++] = q[123 + i * 4]; } F.lampOn |= F.nlamp > 0;
   F.cam = K; S.camR = 6360 + mx(K.e.y, 0) * 0.001f + 0.001f; bool jump = !up || q[57] > 0.5f; f3 d = K.e - P.eye[imx(P.cur, 0)]; float far = sqf(dot(d, d)); bool onIt = false; if (paStep >= 0) { f3 o = K.e - P.eye[paB]; onIt = dot(o, o) < 200 * 200; }
   if (far > 200 && !onIt) { jump = true; up = false; first1 = true; }   // somewhere else altogether: no picture until its ground is there
   C.centre(K.e.x, K.e.z); if (up) for (int l = 0; l < Terr::L; l++) F.terr.place(l, W, K.e, false);
   // the light has moved on: shade the hills afresh, then relight the ground bit by bit
-  f3 dc = L.sunC - litC; if (ang(L.sun, litSun) > 0.35f || absf(dc.x) + absf(dc.y) + absf(dc.z) > 0.04f * (litC.x + litC.y + litC.z) + 0.004f) { litSun = L.sun; litC = L.sunC; if (L.sunC.x + L.sunC.y > 1e-4f) TS.sweep(L.sun); C.spoil(Clip::LV - 1); wantPano = true; }
+  f3 dc = L.sunC - litC; if (ang(L.sun, litSun) > 0.35f || absf(dc.x) + absf(dc.y) + absf(dc.z) > 0.04f * (litC.x + litC.y + litC.z) + 0.004f) { litSun = L.sun; litC = L.sunC; if (L.sunC.x + L.sunC.y > 1e-4f) TS.sweep(L.sun); C.spoil(Clip::LV - 1); wantPano = true; stalePano = true; }
+  if (stalePano && paStep < 0) { int ns = 0; for (int l = 5; l < Clip::LV; l++) ns += C.lv[l].ns; if (!ns) { stalePano = false; wantPano = true; } }   // the far view was drawn from ground still in the old light
   { f3 e = K.e - shAt; e.y = 0; if ((wantShade || dot(e, e) > 30 * 30 || ang(L.sun, shSun) > 1.2f) && !sh.on) { wantShade = false; TR.start(K.e, L.sun); sh.start(TR.jobs()); shAt = K.e; shSun = L.sun; } if (sh.over()) { sh.on = false; TR.cur = TR.nxt; C.spoil(9); } }
   if (paStep == 3 && pa[3].over()) { int nw = 0; for (int l = 5; l < Clip::LV; l++) nw += C.lv[l].nw; if (nw == 0 || up) { bool first = !up; P.cur = paB; mixT = first ? 1 : 0; paStep = -1; up = true; } }
   if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }

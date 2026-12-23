@@ -792,7 +792,7 @@ async function boot() {
     const expRef = 1.85 / light.exposure;
     // sunlight scattering through the trees: strongest in the misty morning and low sun
     const um = atmo.uniforms.uMist.value, damp = atmo.moon ? 0 : THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * um) * SHAFTS * LOOK.shafts * expRef;
-    if (soft) soft.frame(scene, camera, { rays: damp, cirrus: sky.material.uniforms.uShift.value, atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
+    if (soft) soft.frame(scene, camera, { rays: damp, grade: light.grade(), cirrus: sky.material.uniforms.uShift.value, atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
     else post.render(scene, camera, t, {
       overlay: view.overlay, scope: view.scope,
       sun: { uv: sunScreen.set(sunUV.x * 0.5 + 0.5, sunUV.y * 0.5 + 0.5), strength: rays * Math.sqrt(expRef), color: atmo.sunColor },
@@ -879,7 +879,6 @@ async function boot() {
     soft.setQuality(chosen);
     setProgress(0.94, 'Painting the mountain…');
     await soft.up;
-    soft.post({ do: 'grade', wb: light.wb.toArray() });
     await soft.shown(() => frameStep(1 / 60));   // until there is a picture
     await ready();
   }

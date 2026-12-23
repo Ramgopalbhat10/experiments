@@ -132,7 +132,28 @@ export class Heightfield {
     return (((a + (b - a) * fx) * (1 - fz) + (c + (e - c) * fx) * fz) - 128) * 0.1;
   }
 
+  /** Read the park from memory shared with the no-GPU renderer; the copies here can go. */
+  share(buffer, at) {
+    for (const k in at) { const a = this[k]; this[k] = new a.constructor(buffer, at[k], a.length); }
+    this.heightTex.image.data = this.heights; this.coverTex.image.data = this.cover; if (this.detailTex) this.detailTex.image.data = this.detail;
+    this.normalTex.image.data = this.normals = null; this.shared = true;
+  }
+
+  /** What `normals` holds, straight from the heights. */
+  _normalFrom(x, z, out) {
+    const R = this.res, h = this.heights, gx = clamp((x + this.half) / this.cell - 0.5, 0, R - 1.001), gz = clamp((z + this.half) / this.cell - 0.5, 0, R - 1.001);
+    const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
+    out.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const a = i + (k & 1), b = j + (k >> 1), w = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fz : 1 - fz), c = b * R;
+      const dx = (h[c + Math.min(a + 1, R - 1)] - h[c + Math.max(a - 1, 0)]) / (2 * this.cell), dz = (h[Math.min(b + 1, R - 1) * R + a] - h[Math.max(b - 1, 0) * R + a]) / (2 * this.cell), q = w / Math.sqrt(dx * dx + 1 + dz * dz);
+      out.x -= dx * q; out.y += q; out.z -= dz * q;
+    }
+    return out.normalize();
+  }
+
   _buildNormals(z0 = 0, z1 = this.res - 1, x0 = 0, x1 = this.res - 1) {
+    if (this.shared) return;
     const R = this.res, h = this.heights, c = this.cell;
     const nrm = this.normals || (this.normals = new Uint8Array(R * R * 4));
     for (let z = z0; z <= z1; z++) {
@@ -338,6 +359,7 @@ export class Heightfield {
         return out.set(this.heightAt(x - e, z) - this.heightAt(x + e, z), 2 * e, this.heightAt(x, z - e) - this.heightAt(x, z + e)).normalize();
       }
     }
+    if (this.shared) return this._normalFrom(x, z, out);
     const nx = this._bilinear(this.normals, 4, 0, x, z) * 2 - 1;
     const ny = this._bilinear(this.normals, 4, 1, x, z);
     const nz = this._bilinear(this.normals, 4, 2, x, z) * 2 - 1;
