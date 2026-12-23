@@ -78,9 +78,11 @@ export class Daylight {
     let cover = 0;
     for (let i = 0; i < 6; i++) cover += Math.min(1, hf.forestAt(cp.x + Math.cos(i * 1.047) * 14, cp.z + Math.sin(i * 1.047) * 14) * 1.5) / 6;
     const shade = THREE.MathUtils.smoothstep(cover, 0.25, 0.85) * THREE.MathUtils.smoothstep(hf.heightAt(cp.x, cp.z) + 45 - cp.y, 0, 25);
-    const now = performance.now() / 1000, dtE = Math.min(4, now - (adapt.t || 0));
-    adapt.v = Math.hypot(cp.x - adapt.x, cp.z - adapt.z) > 60 ? shade : adapt.v + (shade - adapt.v) * (1 - Math.exp(-dtE * 0.9));
-    adapt.x = cp.x; adapt.z = cp.z; adapt.t = now;
+    // by the game's clock, so a filmed frame does not depend on how long it took to draw
+    const now = u.uTime.value, moved = Math.hypot(cp.x - adapt.x, cp.z - adapt.z) > 60 || Math.abs(atmo.hours - adapt.h) > 0.5;
+    const dtE = moved || adapt.t === undefined ? 4 : THREE.MathUtils.clamp(now - adapt.t, 0, 4);
+    adapt.v = moved ? shade : adapt.v + (shade - adapt.v) * (1 - Math.exp(-dtE * 0.9));
+    adapt.x = cp.x; adapt.z = cp.z; adapt.t = now; adapt.h = atmo.hours;
     // the light in that air is what the sky and sunlit crowns let through
     { const A = u.uAmbient.value, k = 0.022, s = u.uLightColor.value; u.uWoodAir.value.set(A.r * k + s.r * 0.0022, A.g * k * 1.03 + s.g * 0.0024, A.b * k * 0.86 + s.b * 0.0014, LOOK.air * adapt.v); }
     u.uSkyInfo.value.y = hf.heightAt(cp.x, cp.z);

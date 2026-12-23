@@ -59,7 +59,7 @@ async function draw(mode) {
       const a = Math.atan2(V.x, V.z) - yaw * rad, p = pitch * rad, { x, z } = R.controller.pos, y = Math.max(R.hf.heightAt(x, z), R.lakes.levelAt(x, z) ?? -1e9) + 1.7 + +up;
       C.cam = { pos: [x, y, z], look: [x + Math.sin(a) * Math.cos(p) * 100, y + Math.sin(p) * 100, z + Math.cos(a) * Math.cos(p) * 100], fov: 60 };
       for (let i = 0; i < 4; i++) R.paths.update(R.controller.pos, 2);
-      for (let i = 0; i < 7; i++) { R.shadows?.touch(); C.step(1 / 60); }   // some work is spread over frames
+      for (let i = 0; i < 4; i++) { R.shadows?.touch(); C.step(1 / 60); }
       return document.getElementById('scene').toDataURL('image/png');   // in the same task as the draw, or the canvas is already cleared
     }, spec.split(','));
     const png = Buffer.from(url.split(',')[1], 'base64');
