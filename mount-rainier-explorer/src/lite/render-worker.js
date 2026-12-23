@@ -1,5 +1,6 @@
 // The no-GPU renderer's own thread: owns the canvas and the WebAssembly module, shares the work of a
 // frame with helper threads when the page may use shared memory, and uses idle time for the slow parts.
+import { blood } from '../blood/park.js';
 let X, mem, ctx, canvas, threads = 1, W = 0, H = 0, img, id = 0, lost = false;
 const free = new Map(), size = new Map();
 /** Memory in pieces of a few sizes (four to each doubling), handed out again once given back. */
@@ -53,6 +54,8 @@ const DO = {
     await Promise.all(jobs); U.close();
     X.layers(gc, gn); X.spare(gc, layer * 3); X.spare(gn, layer * 4);   // (the next to ask for memory get what only the unpacking needed)
     for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b);
+    for (const k of names) X.leafy(names.indexOf(k), /grass|tuft/.test(k) ? 2 : /shrub|heath|bush|herb|sprig|sorrel|maple/.test(k) ? 1 : 0);
+    const { x: B } = await blood(), gb = 129024, g = B.blood_alloc(gb, 16) >>> 0; B.park_grain(g, gb); X.grain(put(new Uint8Array(B.memory.buffer, g, gb), room(gb))); B.blood_free(g, gb);
     const w = await land;
     const segs = own(w.segs); if (!shared) for (const k in at) new Uint8Array(mem.buffer, at[k], w[k].byteLength).set(new Uint8Array(w[k].buffer, w[k].byteOffset, w[k].byteLength));
     X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.detail, at.cover, at.flags, pic.sat, at.mosaic, segs, w.segs.length / 6, pic.shape, pic.detail, pic.weather);
@@ -85,6 +88,21 @@ const DO = {
   async photo() { const b = await canvas.convertToBlob({ type: 'image/png' }); postMessage({ photo: b }); },
 };
 
+// ---- the lens (src/blood/lens.blood): fetched when something is first looked at through one
+const L = { x: null, asked: false, at: null, focus: 0.1 };
+function lens(w, h, strength, keep) {
+  if (!L.x) { if (!L.asked) { L.asked = true; blood().then((b) => { L.x = b.x; }, () => {}); } return null; }
+  const x = L.x, k = `${w}x${h}`, F = w * h * 4;
+  if (L.at?.k !== k) {
+    if (L.at) for (const [p, n] of L.at.held) x.blood_free(p, n);
+    const N = x.park_lens_room(w, h), held = [F, F, N * 4, N * 4].map((n) => [x.blood_alloc(n, 16) >>> 0, n]); L.at = { k, held, N };
+  }
+  const { held: [[px], [z], [a], [b]], N } = L.at, M = x.memory.buffer;
+  new Uint8Array(M, px, F).set(new Uint8Array(mem.buffer, X.pixels(), F)); new Uint8Array(M, z, F).set(new Uint8Array(mem.buffer, X.nearness(), F));
+  L.focus = x.park_lens(px, F, z, w * h, a, N, b, N, w, h, L.focus, keep, strength);
+  return new Uint8Array(M, px, F);
+}
+
 function draw(m) {
   const t0 = performance.now();
   X.pause();
@@ -95,10 +113,11 @@ function draw(m) {
   { const n = m.puffs ? m.puffs.length / 8 : 0, p = X.puffs(n); if (n) new Float32Array(mem.buffer, p, n * 8).set(m.puffs); }
   const ok = X.frame(m.no);
   X.resume();
+  const seen = ok && m.params[170] > 0 && lens(w, h, m.params[170], m.params[171]);
   const t1 = performance.now();
   if (ok) {
     if (w !== W || h !== H) { W = canvas.width = w; H = canvas.height = h; img = ctx.createImageData(w, h); }   // (touching the canvas waits for the page, which is busy while the game loads)
-    img.data.set(new Uint8Array(mem.buffer, X.pixels(), w * h * 4)); ctx.putImageData(img, 0, 0); }
+    img.data.set(seen || new Uint8Array(mem.buffer, X.pixels(), w * h * 4)); ctx.putImageData(img, 0, 0); }
   const t2 = performance.now();
   // the ground, shadows and far view still to do get their share even when frames follow one another
   const need = ok ? Math.max(3, (t1 - t0) * 0.25) : 40; let left = X.pending();

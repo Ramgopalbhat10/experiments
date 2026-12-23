@@ -1,0 +1,146 @@
+/// Small patterns that repeat without a seam, for the version without a graphics card: leaves, blades of grass, and
+/// grit. Its plants are little pictures and its ground a map with a dot for every centimetre; from close by these
+/// give both the edges and the grain that such pictures lose when they are stretched.
+namespace park
+
+const TILE: u64 = 128
+
+@derive(Copy)
+struct Dice { s: u32 }
+/// The next of a row of numbers from 0 to 1.
+@inline
+priv fn roll(mut d: Dice) -> f32 {
+    let x: u32 = d.s
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    d.s = x
+    (x >> 8).to_f32() / 16777216.0
+}
+@inline priv fn wrap(i: i64) -> u64 { (i & 127).to_u64() }
+@inline priv fn byte(v: f32) -> u8 { if v <= 0.0 { 0 } else if v >= 255.0 { 255 } else { (v + 0.5).to_u8() } }
+@inline priv fn size1(v: f32) -> f32 { if v < 0.0 { 0.0 - v } else { v } }
+
+/// `out`: for leaves, grass and grit in turn, 128 x 128, then half and a quarter of that; two bytes a dot: how
+/// far in front its leaf lies (0 between them), so that a thin place can keep some leaves and lose others, and how light it is (128: as light as the pattern on the whole).
+@export("park_grain")
+pub fn park_grain(mut out: [u8]) {
+    let at: u64 = 0
+    for kind: u64 in 0..3 {
+        let edge: Vec<f32> = Vec.filled<f32>(TILE * TILE, 0.0)
+        let tone: Vec<f32> = Vec.filled<f32>(TILE * TILE, if kind == 2 { 1.0 } else { 0.42 })
+        if kind == 0 { leaves(mut edge, mut tone) } else if kind == 1 { blades(mut edge, mut tone) } else { grit(mut edge, mut tone) }
+        let sum: f32 = 0.0
+        for i: u64 in 0..TILE * TILE { sum += tone[i] }
+        let per: f32 = 128.0 * (TILE * TILE).to_f32() / sum
+        let n: u64 = TILE
+        for level: u64 in 0..3 {
+            for i: u64 in 0..n * n { out[at] = byte(edge[i] * 255.0); out[at + 1] = byte(tone[i] * per); at += 2 }
+            let m: u64 = n / 2
+            for y: u64 in 0..m { for x: u64 in 0..m {
+                let q: u64 = y * 2 * n + x * 2
+                edge[y * m + x] = (edge[q] + edge[q + 1] + edge[q + n] + edge[q + n + 1]) * 0.25
+                tone[y * m + x] = (tone[q] + tone[q + 1] + tone[q + n] + tone[q + n + 1]) * 0.25
+            } }
+            n = m
+        }
+    }
+}
+
+/// Pointed leaves lying every way, the later over the earlier, each lit a little differently.
+priv fn leaves(mut edge: Vec<f32>, mut tone: Vec<f32>) {
+    let d: Dice = Dice { s: 77031 }
+    let count: u64 = 330
+    for k: u64 in 0..count {
+        let cx: f32 = roll(mut d) * 128.0
+        let cy: f32 = roll(mut d) * 128.0
+        let a: f64 = roll(mut d).to_f64() * 6.2831853
+        let len: f32 = 6.0 + roll(mut d) * 4.0
+        let wide: f32 = len * (0.42 + roll(mut d) * 0.16)
+        let c: f32 = std.f64.cos(a).to_f32()
+        let s: f32 = std.f64.sin(a).to_f32()
+        let up: f32 = k.to_f32() / count.to_f32()
+        let lit: f32 = 0.62 + 0.5 * up + (roll(mut d) - 0.5) * 0.42
+        let tilt: f32 = (roll(mut d) - 0.5) * 0.5
+        let r: i64 = len.to_i64() + 2
+        for y: i64 in 0 - r..r + 1 { for x: i64 in 0 - r..r + 1 {
+            let u: f32 = (x.to_f32() * c + y.to_f32() * s) / len
+            let v: f32 = (y.to_f32() * c - x.to_f32() * s) / wide
+            if u <= -1.0 || u >= 1.0 { continue }
+            let half: f32 = (1.0 - u * u) * (1.0 - 0.3 * u)
+            let inn: f32 = half - size1(v)
+            if inn <= -0.12 { continue }
+            let i: u64 = wrap(cy.to_i64() + y) * TILE + wrap(cx.to_i64() + x)
+            let rib: f32 = if size1(v) < 0.13 { 0.2 } else { 0.0 }
+            if inn <= 0.0 { tone[i] = tone[i] * 0.72; continue }          // (the shade it throws on the one below)
+            edge[i] = 0.15 + 0.85 * up
+            tone[i] = lit * (1.0 + rib + (if v > 0.0 { tilt } else { 0.0 - tilt }))
+        } }
+    }
+}
+
+/// Blades that rise and bend, thin toward the tip.
+priv fn blades(mut edge: Vec<f32>, mut tone: Vec<f32>) {
+    let d: Dice = Dice { s: 991 }
+    let count: u64 = 420
+    for k: u64 in 0..count {
+        let x0: f32 = roll(mut d) * 128.0
+        let y0: f32 = roll(mut d) * 128.0
+        let len: f32 = 40.0 + roll(mut d) * 50.0
+        let lean: f32 = (roll(mut d) - 0.5) * 0.7
+        let bend: f32 = (roll(mut d) - 0.5) * 0.9
+        let wide: f32 = 0.6 + roll(mut d) * 0.9
+        let lit: f32 = 0.6 + 0.5 * k.to_f32() / count.to_f32() + (roll(mut d) - 0.5) * 0.5
+        let n: u64 = len.to_u64()
+        for j: u64 in 0..n {
+            let t: f32 = j.to_f32() / len
+            let x: f32 = x0 + (lean * t + bend * t * t) * len
+            let w: f32 = wide * (1.0 - t * t * 0.8)
+            for o: i64 in -2..3 {
+                let far: f32 = size1((std.f32.floor(x).to_i64() + o).to_f32() + 0.5 - x)
+                if far > w { continue }
+                let i: u64 = wrap(y0.to_i64() - j.to_i64()) * TILE + wrap(std.f32.floor(x).to_i64() + o)
+                edge[i] = 0.1 + 0.9 * k.to_f32() / count.to_f32()
+                tone[i] = lit * (0.85 + 0.3 * t) * (if far > w * 0.6 { 0.86 } else { 1.06 })
+            }
+        }
+    }
+}
+
+/// Fine earth with small stones in it, lit from one side.
+priv fn grit(mut edge: Vec<f32>, mut tone: Vec<f32>) {
+    let d: Dice = Dice { s: 5150 }
+    for i: u64 in 0..TILE * TILE { tone[i] = 0.82 + roll(mut d) * 0.36 }
+    let count: u64 = 620
+    for k: u64 in 0..count {
+        let cx: f32 = roll(mut d) * 128.0
+        let cy: f32 = roll(mut d) * 128.0
+        let q: f32 = roll(mut d)
+        let r0: f32 = 1.0 + q * q * q * 4.6
+        let flat: f32 = 0.6 + roll(mut d) * 0.4
+        let a: f64 = roll(mut d).to_f64() * 3.14159
+        let c: f32 = std.f64.cos(a).to_f32()
+        let s: f32 = std.f64.sin(a).to_f32()
+        let lit: f32 = 0.85 + roll(mut d) * 0.34
+        let r: i64 = r0.to_i64() + 2
+        for y: i64 in 0 - r..r + 1 { for x: i64 in 0 - r..r + 1 {
+            let u: f32 = (x.to_f32() * c + y.to_f32() * s) / r0
+            let v: f32 = (y.to_f32() * c - x.to_f32() * s) / (r0 * flat)
+            let far: f32 = u * u + v * v
+            let i: u64 = wrap(cy.to_i64() + y) * TILE + wrap(cx.to_i64() + x)
+            let side: f32 = (x.to_f32() + y.to_f32()) / (r0 * 1.4142)
+            if far < 1.0 { edge[i] = 1.0 - far * 0.5; tone[i] = lit * (1.0 - side * 0.26) }
+            else if far < 1.9 && side > 0.2 { tone[i] = tone[i] * 0.72 }
+        } }
+    }
+}
+
+test "the patterns are as light on the whole as they should be" {
+    let out: Vec<u8> = Vec.filled<u8>(129024, 0)
+    park_grain(mut out)
+    for kind: u64 in 0..3 {
+        let sum: u64 = 0
+        for i: u64 in 0..128 * 128 { sum += out[kind * 43008 + i * 2 + 1].to_u64() }
+        assert sum / 16384 > 118 && sum / 16384 < 134
+    }
+}

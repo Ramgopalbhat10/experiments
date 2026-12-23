@@ -6,13 +6,14 @@ const SKY_BOOST = 1.9;
 // the look of the light: how far shade is filled, how much darker it gets under trees, light in the air, glare
 export const LOOK = { fill: 0.72, forest: 0, open: 1.15, air: 0.005, shafts: 0.85, stop: 0.42 };
 
+const DUST = [0, 0.05, 0.155];   // what one more thickness of air takes from red, green and blue
 const camDir = new THREE.Vector3(), ambient = new THREE.Color(), tmpColor = new THREE.Color();
 
 export class Daylight {
   /** sun, hemi: the scene's lights, which this sets along with the atmosphere's uniforms. */
   constructor({ atmo, phys, hf, sun, hemi }) {
     Object.assign(this, { atmo, phys, hf, sun, hemi });
-    this.exposure = 6;
+    this.exposure = 6; this.low = [1, 1, 1];
     this.adapt = { v: 0, x: 1e9, z: 1e9, t: 0 };
     // daylight white balance: the sun high in the sky reads white
     const T = phys.transAt(6361.6, 0.75, [0, 0, 0]);
@@ -35,7 +36,11 @@ export class Daylight {
   update(camera) {
     const { atmo, phys, hf, sun, hemi, adapt } = this;
     const u = atmo.uniforms, n = u.uNight.value;
-    const T = phys.sunT, E = phys.skyUp;
+    const E = phys.skyUp, T = this.low;
+    // a late-summer sky holds dust, smoke and pollen that the clear-air atmosphere lacks: the lower the sun, the more
+    // of it the light comes through, and the more amber it is (air mass after Kasten and Young, 1 overhead)
+    const el = Math.max(0, atmo.sunElevation), mass = 1 / (Math.sin(el * Math.PI / 180) + 0.50572 * (el + 6.07995) ** -1.6364);
+    for (let c = 0; c < 3; c++) T[c] = phys.sunT[c] * Math.exp(-DUST[c] * Math.min(9, Math.max(0, mass - 1.35)) * (atmo.season === 'winter' ? 0.5 : 1));
     const m = Math.max(T[0], T[1], T[2], 1e-5);
     if (atmo.moon) {
       sun.color.set('#9fb0e8');

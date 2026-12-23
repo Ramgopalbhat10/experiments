@@ -116,7 +116,9 @@ export class Post {
       }`;
     for (const [k, v] of Object.entries(this)) for (const rt of [v].flat()) if (rt?.isRenderTarget) rt.texture.name = k;   // for the browser's GPU tools
     const depthUniforms = () => ({ tDepth: tex(this.rt.depthTexture), uNear: num(0.3), uFar: num(1000), uLog: num(0), uProj: v2(1, 1) });
-    this.zMat = pass(depthUniforms(), `${DEPTH} varying vec2 vUv; void main() { gl_FragColor = vec4(viewZ(texture2D(tDepth, vUv).r), 0.0, 0.0, 1.0); }`);
+    // (half the size: the middle of each pixel is a corner of four, so one is named, or rounding picks now one row and
+    // now the next, and flat ground seems to have steps in it)
+    this.zMat = pass({ ...depthUniforms(), uTexel: v2() }, `${DEPTH} uniform vec2 uTexel; varying vec2 vUv; void main() { gl_FragColor = vec4(viewZ(texture2D(tDepth, vUv - 0.5 * uTexel).r), 0.0, 0.0, 1.0); }`);
     this.pastMat = pass({ tNow: tex(), tZ: tex(this.zRT.texture) }, `uniform sampler2D tNow, tZ; varying vec2 vUv;
       void main() { gl_FragColor = vec4(min(texture2D(tNow, vUv).rgb, vec3(20.0)), min(texture2D(tZ, vUv).r, 60000.0)); }`);
     const LINEAR = /* glsl */ `
@@ -125,9 +127,9 @@ export class Post {
     const zUniforms = () => ({ tZ: tex(this.zRT.texture), uProj: v2(1, 1), uTexel: v2() });
 
     // --- what stands in the way of the sky, and of the sun -----------------------
-    this.aoMat = pass({ ...zUniforms(), uRadius: num(1.6), uIntensity: num(1.75), uPxScale: num(1), uSeed: num(0), uSunV: { value: new THREE.Vector3(0, 1, 0) }, uContact: num(1), uSky: num(1) }, /* glsl */ `
+    this.aoMat = pass({ ...zUniforms(), uRadius: num(1.6), uIntensity: num(1.75), uPxScale: num(1), uSeed: num(0), uSunV: { value: new THREE.Vector3(0, 1, 0) }, uContact: num(1), uReach: num(0), uSky: num(1) }, /* glsl */ `
       ${LINEAR}
-      uniform vec2 uTexel; uniform float uRadius, uIntensity, uPxScale, uSeed, uContact, uSky; uniform vec3 uSunV;
+      uniform vec2 uTexel; uniform float uRadius, uIntensity, uPxScale, uSeed, uContact, uReach, uSky; uniform vec3 uSunV;
       varying vec2 vUv;
       ${IGN}
       float skyOpen(vec3 P, vec3 N, float z, float rnd) {
@@ -152,9 +154,10 @@ export class Post {
       // thing itself and not something nearer the eye, casts a shadow too fine for the shadow maps
       float sunOpen(vec3 P, vec3 N, float z, float rnd) {
         if (uContact <= 0.0 || dot(N, uSunV) < 0.02) return 1.0;
-        float len = 0.12 + 0.035 * z, thick = 0.05 + 0.022 * z;
+        // (and near by, far enough to meet the shadow map's, which start a little way off so nothing shades itself)
+        float len = max(0.12 + 0.035 * z, uReach * (1.0 - smoothstep(8.0, 24.0, z))), thick = 0.05 + 0.022 * z;
         vec3 o = P + N * (0.004 + 0.0016 * z);
-        const int S = 10;
+        const int S = 12;
         for (int i = 0; i < S; i++) {
           float t = (float(i) + rnd) / float(S);
           t = t * t * 0.8 + t * 0.2;
@@ -949,6 +952,7 @@ export class Post {
     u.uSeed.value = this.taa ? (this.frame * 0.61803399) % 1 : 0;
     u.uSky.value = this.ao ? 1 : 0;
     u.uContact.value = sunDir ? 0.92 * (1 - 0.4 * night) : 0;
+    if (sunDir) u.uReach.value = Math.min(0.75, 0.3 + 0.06 / Math.max(sunDir.y, 0.05));
     if (sunDir) u.uSunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     this._pass(this.aoMat, this.aoRT);
     this.aoBlur.uniforms.tAO.value = this.aoRT.texture;

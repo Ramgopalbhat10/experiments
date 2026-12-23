@@ -1,0 +1,239 @@
+/// The camera's lens for the version without a graphics card: what is out of focus melts away. Everything is done at half
+/// the size, in blocks, and blocks where all is sharp are left as they are. (With a card, post.js does the same.)
+namespace park
+
+const TAPS: u64 = 22
+const BLOCK: u64 = 16
+const RIM: u64 = 16          // pixels all round the half-size pictures that repeat their edge, so nothing need look where it treads
+
+@inline priv fn stride(w: u64) -> u64 { ((w + 1) / 2 + 3) / 4 * 4 + RIM * 2 }
+@inline priv fn plane(w: u64, h: u64) -> u64 { stride(w) * ((h + 1) / 2 + RIM * 2) }
+/// How many numbers `half` and `soft` each have to hold for a picture of w x h: red, green, blue and spread, one after the other.
+@export("park_lens_room")
+pub fn park_lens_room(w: u32, h: u32) -> u32 { (plane(w.to_u64(), h.to_u64()) * 4).to_u32() }
+
+@inline priv fn at(p: [f32], i: u64) -> simd<f32, 4> { std.simd.f32x4.load_slice(p, i) }
+@inline priv fn abs4(v: simd<f32, 4>) -> simd<f32, 4> { std.simd.f32x4.max(v, sp(0.0) - v) }
+@inline priv fn low(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<f32, 4> { std.simd.f32x4.min(a, b) }
+@inline priv fn abs1(x: f32) -> f32 { if x < 0.0 { 0.0 - x } else { x } }
+
+/// `rgba`: the finished picture, w x h, changed in place. `near`: one over the distance of each pixel in metres, 0 for the
+/// sky. `half`, `soft`: room for `park_lens_room` numbers each. `focus` and `keep`: where the lens was
+/// last focused, and how much of that stays. `strength`: how many (half-size) pixels one dioptre off the focus spreads.
+/// Returns where it is focused now.
+@export("park_lens")
+pub fn park_lens(mut rgba: [u8], near: [f32], mut half: [f32], mut soft: [f32], w: u32, h: u32, focus: f32, keep: f32, strength: f32) -> f32 {
+    let w: u64 = w.to_u64()
+    let h: u64 = h.to_u64()
+    // what stands in the middle, nearer things counting for more, followed as an eye would
+    let s: f32 = 0.0
+    let n: f32 = 0.000001
+    let gap: u64 = h * 14 / 1000
+    for y: u64 in 0..5 { for x: u64 in 0..5 {
+        let q: f32 = near[(h / 2 + y * gap - gap * 2) * w + w / 2 + x * gap - gap * 2]
+        if q > 6.0 { q = 6.0 }
+        s += q * q
+        n += q
+    } }
+    let f: f32 = s / n
+    f = f + (focus - f) * keep
+    if strength <= 0.0 { return f }
+
+    let W: u64 = (w + 1) / 2
+    let H: u64 = (h + 1) / 2
+    let S: u64 = stride(w)
+    let P: u64 = plane(w, h)
+    let O: u64 = RIM * S + RIM
+    let most: f32 = H.to_f32() * 0.022
+    if most > 15.0 { most = 15.0 }
+    // to light, as far as a finished picture still tells: what was bright before it was toned down counts for more again
+    let light: [f32; 256] = [0.0; 256]
+    for i: u64 in 0..256 { let v: f32 = i.to_f32() / 255.0; light[i] = v * v / (1.07 - v * v) }
+    let bw: u64 = (W + BLOCK - 1) / BLOCK
+    let bh: u64 = (H + BLOCK - 1) / BLOCK
+    let loose: Vec<u8> = Vec.filled<u8>(bw * bh, 0)
+    for y: u64 in 0..H {
+        let r0: u64 = y * 2 * w
+        let r1: u64 = (if y * 2 + 1 < h { y * 2 + 1 } else { y * 2 }) * w
+        for x: u64 in 0..W {
+            let x0: u64 = x * 2
+            let x1: u64 = if x0 + 1 < w { x0 + 1 } else { x0 }
+            // (of the four the nearest: a thin stem in front of the far view goes as one thing, not as two halves)
+            let z: f32 = near[r0 + x0]
+            if near[r0 + x1] > z { z = near[r0 + x1] }
+            if near[r1 + x0] > z { z = near[r1 + x0] }
+            if near[r1 + x1] > z { z = near[r1 + x1] }
+            let a: f32 = (f - z) * strength
+            if z > 2.2 { a = 0.0 }                                   // (what the hiker holds)
+            if a > most { a = most }
+            if a < 0.0 - most { a = 0.0 - most }
+            let p0: u64 = (r0 + x0) * 4
+            let p1: u64 = (r0 + x1) * 4
+            let p2: u64 = (r1 + x0) * 4
+            let p3: u64 = (r1 + x1) * 4
+            let o: u64 = O + y * S + x
+            half[o] = (light[rgba[p0].to_u64()] + light[rgba[p1].to_u64()] + light[rgba[p2].to_u64()] + light[rgba[p3].to_u64()]) * 0.25
+            half[o + P] = (light[rgba[p0 + 1].to_u64()] + light[rgba[p1 + 1].to_u64()] + light[rgba[p2 + 1].to_u64()] + light[rgba[p3 + 1].to_u64()]) * 0.25
+            half[o + P * 2] = (light[rgba[p0 + 2].to_u64()] + light[rgba[p1 + 2].to_u64()] + light[rgba[p2 + 2].to_u64()] + light[rgba[p3 + 2].to_u64()]) * 0.25
+            half[o + P * 3] = a
+            if abs1(a) > 0.3 { loose[y / BLOCK * bw + x / BLOCK] = 1 }
+        }
+    }
+    for k: u64 in 0..4 { edges(mut half, O + P * k, W, H, S) }
+
+    // each pixel gathers those that spread as far as itself; what lies behind it cannot spread over it
+    let off: [i64; 26] = [0; 26]
+    let rad: [simd<f32, 4>; 26] = [sp(0.0); 26]
+    let per: [simd<f32, 4>; 26] = [sp(0.0); 26]
+    for i: u64 in 0..TAPS {
+        let r: f32 = std.f32.sqrt((i.to_f32() + 0.7) / TAPS.to_f32()) * most
+        let a: f64 = i.to_f64() * 2.39996323
+        let X: f32 = std.f64.cos(a).to_f32() * r
+        let Y: f32 = std.f64.sin(a).to_f32() * r
+        off[i] = std.f32.floor(X + 0.5).to_i64() + std.f32.floor(Y + 0.5).to_i64() * S.to_i64()
+        rad[i] = sp(r - 0.75)
+        per[i] = sp(1.0 / (i.to_f32() + 1.0))
+    }
+    let one: simd<f32, 4> = sp(1.0)
+    let all: simd<f32, 4> = sp(1.0 / (TAPS.to_f32() + 1.0))
+    for by: u64 in 0..bh { for bx: u64 in 0..bw {
+        let y1: u64 = if by * BLOCK + BLOCK < H { by * BLOCK + BLOCK } else { H }
+        let x0: u64 = bx * BLOCK
+        let x1: u64 = if x0 + BLOCK < W { x0 + BLOCK } else { W }
+        if !close(loose, bx, by, bw, bh) {
+            for y: u64 in by * BLOCK..y1 { for x: u64 in x0..x1 { soft[O + y * S + x + P * 3] = 0.0 } }
+            continue
+        }
+        for y: u64 in by * BLOCK..y1 {
+            let x: u64 = x0
+            while x < x1 {
+                let o: u64 = O + y * S + x
+                let mine: simd<f32, 4> = at(half, o + P * 3)
+                let a: simd<f32, 4> = abs4(mine)
+                let twice: simd<f32, 4> = a * sp(2.0)
+                let r: simd<f32, 4> = at(half, o)
+                let g: simd<f32, 4> = at(half, o + P)
+                let b: simd<f32, 4> = at(half, o + P * 2)
+                for i: u64 in 0..TAPS {
+                    let q: u64 = (o.to_i64() + off[i]).to_u64()
+                    let v: simd<f32, 4> = at(half, q + P * 3)
+                    let far: simd<f32, 4> = abs4(v)
+                    far = std.simd.f32x4.select(v > mine, low(far, twice), far)
+                    let k: simd<f32, 4> = std.simd.f32x4.max(low((far - rad[i]) * sp(0.6666667), one), sp(0.0))
+                    let c: simd<f32, 4> = one + (one - k) * per[i]       // (a tap that does not reach here counts as the mean so far)
+                    r = r * c + at(half, q) * k
+                    g = g * c + at(half, q + P) * k
+                    b = b * c + at(half, q + P * 2) * k
+                    a = a * c + far * k
+                }
+                std.simd.f32x4.store_slice(r * all, mut soft, o)
+                std.simd.f32x4.store_slice(g * all, mut soft, o + P)
+                std.simd.f32x4.store_slice(b * all, mut soft, o + P * 2)
+                std.simd.f32x4.store_slice(a * all, mut soft, o + P * 3)
+                x += 4
+            }
+        }
+    } }
+    for k: u64 in 0..4 { edges(mut soft, O + P * k, W, H, S) }
+
+    // laid over the sharp picture where it is out of focus, smoothed a little and stretched to the full size
+    let up: Vec<f32> = Vec.filled<f32>(S * 4, 0.0)
+    let down: Vec<f32> = Vec.filled<f32>(S * 4, 0.0)
+    let row: Vec<f32> = Vec.filled<f32>(S * 4, 0.0)
+    let have: u64 = 1000000
+    let here: Vec<bool> = Vec.filled<bool>(bw, false)
+    for y: u64 in 0..h {
+        let j: u64 = if y == 0 { 0 } else { (y - 1) / 2 }
+        let any: bool = false
+        for bx: u64 in 0..bw { here[bx] = close(loose, bx, j / BLOCK, bw, bh) || close(loose, bx, (if j + 1 < H { j + 1 } else { j }) / BLOCK, bw, bh); any = any || here[bx] }
+        if !any { continue }
+        if j != have {
+            smooth(soft, mut up, O + j * S, W, S, P)
+            smooth(soft, mut down, O + (if j + 1 < H { j + 1 } else { j }) * S, W, S, P)
+            have = j
+        }
+        let v: simd<f32, 4> = sp(if y & 1 == 1 { 0.25 } else if y == 0 { 0.0 } else { 0.75 })
+        let i: u64 = 0
+        while i + 4 <= S * 4 { let a: simd<f32, 4> = at(up, i); std.simd.f32x4.store_slice(a + (at(down, i) - a) * v, mut row, i); i += 4 }
+        for bx: u64 in 0..bw {
+            if !here[bx] { continue }
+            let xe: u64 = if (bx + 1) * BLOCK * 2 < w { (bx + 1) * BLOCK * 2 } else { w }
+            for x: u64 in bx * BLOCK * 2..xe {
+                let i: u64 = if x == 0 { 0 } else { (x - 1) / 2 }
+                let t: f32 = if x & 1 == 1 { 0.25 } else { 0.75 }
+                let m: f32 = (mid(row, i + S * 3, t) - 0.3) * 1.5384615
+                if m <= 0.0 { continue }
+                if m > 1.0 { m = 1.0 }
+                m = m * m * (3.0 - 2.0 * m)
+                let o: u64 = (y * w + x) * 4
+                for q: u64 in 0..3 {
+                    let was: f32 = rgba[o + q].to_f32()
+                    rgba[o + q] = (was + (mid(row, i + S * q, t) - was) * m + 0.5).to_u8()
+                }
+            }
+        }
+    }
+    f
+}
+
+@inline
+priv fn mid(row: Vec<f32>, i: u64, t: f32) -> f32 { let a: f32 = row[i]; a + (row[i + 1] - a) * t }
+
+/// Repeats the edge pixels of one plane outward. `o`: where its first pixel is.
+priv fn edges(mut p: [f32], o: u64, w: u64, h: u64, s: u64) {
+    for y: u64 in 0..h {
+        let r: u64 = o + y * s
+        for i: u64 in 1..RIM + 1 { p[r - i] = p[r] }
+        for i: u64 in w..s - RIM { p[r + i] = p[r + w - 1] }
+    }
+    let top: u64 = o - RIM
+    let end: u64 = top + (h - 1) * s
+    let i: u64 = 0
+    while i + 4 <= s {
+        let a: simd<f32, 4> = at(p, top + i)
+        let b: simd<f32, 4> = at(p, end + i)
+        for k: u64 in 1..RIM { std.simd.f32x4.store_slice(a, mut p, top + i - k * s); std.simd.f32x4.store_slice(b, mut p, end + i + k * s) }
+        i += 4
+    }
+}
+
+/// Is anything in this block or beside it out of focus?
+@inline
+priv fn close(loose: Vec<u8>, bx: u64, by: u64, bw: u64, bh: u64) -> bool {
+    let any: u8 = 0
+    for y: u64 in (if by > 0 { by - 1 } else { 0 })..(if by + 2 < bh { by + 2 } else { bh }) {
+        for x: u64 in (if bx > 0 { bx - 1 } else { 0 })..(if bx + 2 < bw { bx + 2 } else { bw }) { any = any | loose[y * bw + x] }
+    }
+    any != 0
+}
+
+/// The row that starts at `o` of what was gathered, each pixel with its neighbours, as a picture's values again (0 to 255).
+priv fn smooth(soft: [f32], mut row: Vec<f32>, o: u64, w: u64, s: u64, p: u64) {
+    let x: u64 = 0
+    while x <= w {
+        for k: u64 in 0..4 {
+            let q: u64 = o + p * k + x
+            let c: simd<f32, 4> = (at(soft, q - s - 1) + at(soft, q - s + 1) + at(soft, q + s - 1) + at(soft, q + s + 1)
+                + (at(soft, q - s) + at(soft, q + s) + at(soft, q - 1) + at(soft, q + 1)) * sp(2.0) + at(soft, q) * sp(4.0)) * sp(0.0625)
+            if k < 3 { c = low(std.simd.f32x4.sqrt(c * sp(1.07) / (c + sp(1.0))) * sp(255.0), sp(255.0)) }
+            std.simd.f32x4.store_slice(c, mut row, s * k + x)
+        }
+        x += 4
+    }
+}
+
+test "the lens leaves what is in focus alone and spreads a far light" {
+    let rgba: Vec<u8> = Vec.filled<u8>(64 * 64 * 4, 20)
+    let near: Vec<f32> = Vec.filled<f32>(64 * 64, 1.0)
+    let half: Vec<f32> = Vec.filled<f32>(park_lens_room(64, 64).to_u64(), 0.0)
+    let soft: Vec<f32> = Vec.filled<f32>(park_lens_room(64, 64).to_u64(), 0.0)
+    rgba[(32 * 64 + 32) * 4] = 255
+    let f: f32 = park_lens(mut rgba, near, mut half, mut soft, 64, 64, 1.0, 0.0, 20.0)
+    assert f > 0.99 && f < 1.01
+    assert rgba[(32 * 64 + 32) * 4] == 255
+    assert rgba[(32 * 64 + 36) * 4] == 20
+    for i: u64 in 0..64 * 64 { near[i] = 0.0 }
+    let g: f32 = park_lens(mut rgba, near, mut half, mut soft, 64, 64, 1.0, 1.0, 20.0)
+    assert g > 0.99 && g < 1.01
+    assert rgba[(32 * 64 + 32) * 4] < 255
+}

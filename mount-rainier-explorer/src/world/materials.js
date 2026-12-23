@@ -65,6 +65,33 @@ import { SKYLIGHT_GLSL } from './skylight.js';
   }
 }
 
+/*
+ * The sun is a disc, not a point: its shadows are sharp where a thing touches the ground and soft where it is far
+ * overhead. The shadow map only answers "is something nearer the sun than this?", so four taps ask that of ever
+ * greater distances toward it, which tells how far off the thing is; five more then spread as wide as that makes the
+ * edge. Only for the map around the hiker (radius NEAR_SUN, see main.js), whose size in metres is known.
+ */
+export const NEAR_SUN = { radius: 3, width: 140, depth: 899 };
+{
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment, at = 'float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;', i = chunk.indexOf(at);
+  if (i < 0) console.warn('soft shadows: shadowmap_pars_fragment layout changed; edges stay even');
+  else {
+    const N = NEAR_SUN, tap = (k, n, r, z) => `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( ${k}, ${n}, phi ) * ${r}, shadowCoord.z + ${z} ) )`;
+    const far = [1.5, 5, 14, 36], uv = (m) => (m / N.width).toFixed(6), dz = (m) => `sunward * ${(m / N.depth).toFixed(6)}`;
+    THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, i + at.length) + `
+				if ( shadowRadius > ${(N.radius - 0.5).toFixed(1)} ) {
+					#ifdef SUN_TURNS
+					phi += fract( uTime * 37.08 ) * PI2;   // another turn each frame: the pictures that follow average them
+					#endif
+					float sunward = shadowBias > 0.0 ? 1.0 : -1.0;
+					float gap = ${far.map((d, k) => `${(d - (far[k - 1] || 0)).toFixed(1)} * ( 1.0 - ${tap(k, 4, uv(d * 0.02), dz(d * 0.55))} )`).join(' + ')};
+					radius = max( texelSize.x * 1.3, gap * ${(0.012 / N.width).toFixed(8)} );
+					shadowCoord.z += sunward * gap * ${(0.15 / N.depth).toFixed(8)};
+				}
+` + chunk.slice(i + at.length);
+  }
+}
+
 let surfaceDetail = null;
 /** Scanned textures for rock and bark materials; call before creating them. */
 export function setSurfaceDetail(detail) { surfaceDetail = detail; }
@@ -280,7 +307,7 @@ export function stylize(material, atmo, opts = {}) {
     }`;
     fs = fs.replace(
       '#include <common>',
-      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\n${SURFACE_PARS.replace('ROUGH_', rough.toFixed(3)).replace('SHEEN_', sheen.toFixed(3))}\n#define LEAFY_ ${opts.leaf ? '1.0' : '0.0'}\nuniform vec4 uLamp[10];\n${opts.canopy ? 'uniform vec4 uSkyInfo;' : 'uniform highp sampler2DArray uSkyCover; uniform vec4 uSkyInfo;'}\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
+      `#include <common>\nvarying vec3 vWorldPos;\n#define SUN_TURNS\n${NOISE_GLSL}\n${ATMO_PARS}\n${SURFACE_PARS.replace('ROUGH_', rough.toFixed(3)).replace('SHEEN_', sheen.toFixed(3))}\n#define LEAFY_ ${opts.leaf ? '1.0' : '0.0'}\nuniform vec4 uLamp[10];\n${opts.canopy ? 'uniform vec4 uSkyInfo;' : 'uniform highp sampler2DArray uSkyCover; uniform vec4 uSkyInfo;'}\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
     );
     fs = fs.replace('#include <color_fragment>', `#include <color_fragment>\n${opts.colorFragment || ''}\n${surfColor}`);
     fs = fs.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${opts.normalFragment || ''}\n${surfNormal}`);

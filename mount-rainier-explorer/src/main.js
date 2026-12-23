@@ -6,7 +6,7 @@ import { PhysicalAtmosphere, SUN_E } from './world/physatmo.js';
 import { Daylight, LOOK } from './world/daylight.js';
 import { Terrain, TerrainShadow } from './world/terrain.js';
 import { loadDetailTextures } from './world/textures.js';
-import { setSurfaceDetail } from './world/materials.js';
+import { setSurfaceDetail, NEAR_SUN } from './world/materials.js';
 import { loadProps } from './world/props.js';
 import { setupTextures, textured, endTextures, picture } from './tex/squeeze.js';
 import { mosaicTexture } from './world/mosaic.js';
@@ -169,6 +169,7 @@ async function boot() {
   const away = (renderer.capabilities?.reversedDepthBuffer ?? renderer.reversedDepthBuffer) ? 1 : -1;
   sun.shadow.bias = 0.0004 * away;
   sun.shadow.normalBias = 0.06;
+  sun.shadow.radius = NEAR_SUN.radius;
   scene.add(sun, sun.target);
   // far sun-shadow cascade (medium and high): forests and fir clumps shade the slopes
   // out to a kilometre; materials blend it with the near map (see materials.js)
@@ -849,7 +850,7 @@ async function boot() {
     const expRef = 1.85 / light.exposure;
     // sunlight scattering through the trees: strongest in the misty morning and low sun
     const um = atmo.uniforms.uMist.value, damp = atmo.moon ? 0 : THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * um) * SHAFTS * LOOK.shafts * expRef;
-    if (soft) soft.frame(scene, camera, { stars, rays: damp, grade: light.grade(), cirrus: sky.material.uniforms.uShift.value, atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
+    if (soft) soft.frame(scene, camera, { stars, rays: damp, grade: light.grade(), cirrus: sky.material.uniforms.uShift.value, atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, lens: lens(), clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
     else post.render(scene, camera, t, {
       overlay: view.overlay, scope: view.scope, lens: lens(),
       sun: { uv: sunScreen.set(sunUV.x * 0.5 + 0.5, sunUV.y * 0.5 + 0.5), strength: rays * Math.sqrt(expRef), color: atmo.sunColor },

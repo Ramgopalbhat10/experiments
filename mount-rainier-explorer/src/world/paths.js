@@ -157,12 +157,15 @@ export class PathNetwork {
         float px_ = 1.0 / max(fwidth(vRib.x), 1e-4), far_ = length(vWorldPos - cameraPosition);
         diffuseColor.a *= smoothstep(0.6, 2.4, px_) * (1.0 - smoothstep(700.0, 1500.0, far_) * (1.0 - smoothstep(1500.0, 1700.0, vWorldPos.y)));
       }`;
+    // roads and trails lie up to a third of a metre above the ground they cover, and are what a boot's shadow falls on:
+    // unlike the streams they put themselves in the depth picture
+    const SOLID = `${THIN}\n        if (diffuseColor.a < 0.04) discard;`;
     const common = {
       vertexPars: 'attribute vec2 aRib; varying vec2 vRib;',
       vertexBegin: 'vRib = aRib;',
       fragmentPars: 'varying vec2 vRib; uniform float uSeason;',
     };
-    this.trailMat = lambert(this.atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
+    this.trailMat = lambert(this.atmo, { color: 0xffffff, transparent: true }, {
       ...common,
       key: 'trail', decal: true, rough: 0.82,
       pullToCamera: 0.9992,
@@ -179,7 +182,7 @@ export class PathNetwork {
           diffuseColor.rgb = mix(vec3(0.07, 0.064, 0.056), vec3(0.1, 0.09, 0.078), n * 0.6 + grit * 0.4);
           diffuseColor.rgb *= 1.0 - smoothstep(0.12, 0.0, edge) * 0.35;
           diffuseColor.a = smoothstep(0.0, 0.03, edge);
-        ${THIN}
+        ${SOLID}
         } else {
           // packed tread down the middle, loose soil and pebbles at the margins
           vec3 tread = mix(vec3(0.13, 0.09, 0.055), vec3(0.2, 0.14, 0.09), n);
@@ -187,7 +190,7 @@ export class PathNetwork {
           diffuseColor.rgb = mix(margin, tread, smoothstep(0.1, 0.35, edge));
           diffuseColor.rgb *= 0.85 + 0.3 * step(0.8, grit);
           diffuseColor.a = smoothstep(0.0, 0.22 + 0.15 * n, edge) * 0.95;
-        ${THIN}
+        ${SOLID}
         }
         if (vEnd < 3.9) diffuseColor.a *= smoothstep(0.7, 2.6, vEnd + (vnoise(vWorldPos.xz * 0.9) - 0.5) * 2.6 + (vnoise(vWorldPos.xz * 4.7) - 0.5) * 0.9);   // where it just stops, it wears away into the ground
         #ifdef USE_DETAIL
@@ -227,7 +230,7 @@ export class PathNetwork {
     // rope as thick as a thumb, never thinner than the screen can show
     this.ropeMat = lambert(this.atmo, { color: new THREE.Color('#8a7757') }, { key: 'rope',
       vertexBegin: 'transformed += normal * max(0.0, distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition) * 0.0005 - 0.013);' });
-    this.roadMat = lambert(this.atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
+    this.roadMat = lambert(this.atmo, { color: 0xffffff, transparent: true }, {
       ...common,
       key: 'road', decal: true, rough: 0.8,
       pullToCamera: 0.9993,
@@ -267,7 +270,7 @@ export class PathNetwork {
         if (vEnd < 3.9) diffuseColor.a *= smoothstep(0.7, 2.6, vEnd + (vnoise(vWorldPos.xz * 0.9) - 0.5) * 2.6 + (vnoise(vWorldPos.xz * 4.7) - 0.5) * 0.9);   // where it just stops, it wears away into the ground
         // only the paved roads are ploughed: the drives and tracks go under the snow till spring
         if (uSeason > 1.5 && vKind < 1.5) diffuseColor.a *= 1.0 - smoothstep(560.0, 860.0, vWorldPos.y);
-        ${THIN}
+        ${SOLID}
       `,
       normalFragment: `
         #ifdef USE_DETAIL

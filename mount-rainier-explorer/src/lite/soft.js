@@ -319,6 +319,12 @@ export class SoftRenderer {
     for (let i = 0; i < 8; i++) { const r = u.uRip.value[i]; q[60 + i * 4] = r.x; q[61 + i * 4] = r.y; q[62 + i * 4] = r.z; q[63 + i * 4] = r.w; }
     const A = u.uWoodAir.value; q[92] = A.x; q[93] = A.y; q[94] = A.z; q[95] = A.w;
     q.fill(0, 96, 112); if (fire?.intensity > 0) { rgb(96, fire.color, fire.intensity); fire.getWorldPosition(_v); put(99, _v); } if (torch?.intensity > 0) { rgb(102, torch.color, torch.intensity); torch.getWorldPosition(_v); put(105, _v); torch.target.getWorldPosition(_w).sub(_v).normalize(); put(108, _w); }
+    { // the lens (see post.js for the sums): in the camera, and for the eye when the hiker stands still to look at something
+      const e = this.eye, was = this.stood ||= { x: 0, y: 0, z: 0, t: time }, dt = Math.min(0.2, Math.max(0.001, time - was.t)), going = Math.hypot(e.x - was.x, e.y - was.y, e.z - was.z) / dt; Object.assign(was, { x: e.x, y: e.y, z: e.z, t: time });
+      const N = R.lens >= 4 && going > 0.25 ? 0 : R.lens, f = 0.012 / Math.tan(camera.fov * Math.PI / 360); if (N) this.lensN = N;
+      this.lensed = jump ? (N ? 1 : 0) : Math.max(0, Math.min(1, (this.lensed || 0) + (N ? dt : -dt) * 5));
+      q[170] = this.lensed ? f * f / this.lensN / 0.024 * s[1] / 4 * this.lensed : 0; q[171] = jump ? 0 : Math.exp(-dt * 7);
+    }
     this.info.render.calls = this.nobj; this.posted = (this.posted || 0) + 1; this.flying++;
     const pf = this.np ? this.pf.slice(0, this.np * 8) : null;
     this.post({ do: 'frame', no: this.nobj, objs, params, w: s[0], h: s[1], puffs: pf }, [objs.buffer, params.buffer, ...(pf ? [pf.buffer] : [])]);

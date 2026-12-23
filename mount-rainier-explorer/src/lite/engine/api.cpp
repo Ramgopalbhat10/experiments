@@ -102,7 +102,8 @@ API void patch(int i, float x0, float z0, float x1, float z1, float step, int nx
 API void patches(int n) { W.npatch = n; for (int l = 0; l < Terr::L; l++) F.terr.have[l] = false; for (int l = 0; l < 10; l++) for (int k = 0; k < Clip::NB * Clip::NB; k++) if (C.lv[l].ready[k] && !C.lv[l].want[k]) { float s = Clip::texel(l) * Clip::B, x = C.lv[l].kx[k] * s, z = C.lv[l].kz[k] * s; for (int p = 0; p < n; p++) if (x < W.patch[p].x1 && x + s > W.patch[p].x0 && z < W.patch[p].z1 && z + s > W.patch[p].z0) { C.lv[l].want[k] = 1; C.lv[l].nw++; break; } } }
 API void shadows() { wantShade = true; }      // trees have come or gone
 API void grade(float r, float g, float b, float warm, float night) { F.grade({r, g, b}, warm, night); }
-API u8 *pixels() { return F.out; }
+API void grain(u8 *p) { F.grain.p = p; } API void leafy(int kind, int what) { F.kinds[kind].leafy = what; }
+API u8 *pixels() { return F.out; } API float *nearness() { return F.iz; }   // one over the distance, 0 for the sky
 API float heightAt(float x, float z) { return W.height(x, z); }
 static f3 V(int i) { return {params[i], params[i + 1], params[i + 2]}; }
 static float ang(f3 a, f3 b) { return acosf_(dot(a, b)) * 180 / PI; }
