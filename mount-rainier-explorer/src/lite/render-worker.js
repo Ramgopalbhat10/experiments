@@ -13,29 +13,17 @@ const put = (a, p = take(a.byteLength)) => { new Uint8Array(mem.buffer, p, a.byt
 const own = (a) => { const p = X.take(a.byteLength + 64); return put(a, p); };
 
 const texs = new Map(), sets = new Map(), sizes = new Map(), geos = new Map(), patchMem = [];
-let queue = [], frames = [], started = false, bgMs = 6;
+let queue = [], frames = [], started = false, gotLand, bgMs = 6;
 
-const root = Uint8Array.from({ length: 256 }, (_, i) => { const c = i / 255; return Math.round(Math.sqrt(c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) * 255); });
-async function pixels(url) {
-  const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(b, 0, 0); b.close(); return g.getImageData(0, 0, c.width, c.height);
-}
-const GAIN = { near_grass: 1.13, mid_grass: 1.13, tuft: 1.13, near_heath: 1.06, mid_heath: 1.06 };
-/** Cut every plant's views from the sheets: colour times coverage, as the engine wants it. */
-async function kinds(K, A) {
-  const names = Object.keys(K), sheets = [...new Set(names.map((n) => K[n].sheet))];
-  for (const s of sheets) {
-    const [C, N] = await Promise.all([pixels(`${A}/${s}_c.webp`), pixels(`${A}/${s}_n.webp`)]), c = C.data, n = N.data;
-    for (const k of names) {
-      const q = K[k]; if (q.sheet !== s) continue; const w = q.cw * q.az, h = q.ch * 3, a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4), soft = /grass|heath|shrub|fern|bush|tuft|flower|herb|sorrel|sprig|leafy/.test(k), gain = GAIN[k] || 1;
-      for (let y = 0; y < h; y++) { let i = ((q.y + y) * C.width + q.x) * 4, o = y * w * 4; for (let x = 0; x < w; x++, i += 4, o += 4) { let t = c[i + 3]; if (soft && t) { // no plant ends in a straight line: its foot thins out into the ground
-        const up = (q.ch - 1 - y % q.ch) / q.ch, f = (up + 0.02 - 0.1 * Math.abs(Math.sin(x * 0.71 + Math.sin(x * 0.23) * 3))) / (y < q.ch ? 0.16 : 0.2); if (f < 1) t = f <= 0 ? 0 : t * f; } const G = t * gain; a[o] = Math.min(t, c[i] * G / 255 + 0.5); a[o + 1] = Math.min(t, c[i + 1] * G / 255 + 0.5); a[o + 2] = Math.min(t, c[i + 2] * G / 255 + 0.5); a[o + 3] = t; b[o] = n[i]; b[o + 1] = n[i + 1]; b[o + 2] = n[i + 2]; b[o + 3] = 255; } }
-      const w2 = w >> 1, h2 = h >> 1, d = new Uint8Array(w2 * h2 * 4);   // which way things face is kept at half the size: nobody can tell
-      for (let y = 0, o = 0; y < h2; y++) for (let x = 0; x < w2; x++) for (let i = (y * w + x) * 8, r = w * 4, e = i + 4; i < e; i++) d[o++] = (b[i] + b[i + 4] + b[i + r] + b[i + r + 4] + 2) >> 2;
-      X.addKind(names.indexOf(k), q.R, q.H, q.cw, q.ch, q.az, 3, own(a), own(d));
-    }
-  }
+/** A few workers that unpack pictures, each told where in memory the answer goes; closed once all is in. */
+function unpackers(n, shared) {
+  const W = Array.from({ length: n }, () => { const w = new Worker(new URL('./unpack-worker.js', import.meta.url), { type: 'module' }); if (shared) w.postMessage({ memory: mem }); w.jobs = 0; w.onerror = (e) => { for (const q of wait.values()) q[1](new Error(e.message || 'unpack')); }; return w; });
+  const wait = new Map(); let id = 0;
+  for (const w of W) w.onmessage = ({ data: m }) => { w.jobs--; const [ok, no] = wait.get(m.id); wait.delete(m.id); if (m.error) no(new Error(m.error)); else ok(m.out); };
+  const ask = (m, at) => new Promise((ok, no) => {
+    const w = W.reduce((a, b) => (b.jobs < a.jobs ? b : a)); w.jobs++; wait.set(++id, [ok, no]); w.postMessage({ ...m, id });
+  }).then((o) => { if (o) o.forEach((a, i) => new Uint8Array(mem.buffer, at[i], a.byteLength).set(new Uint8Array(a.buffer))); });
+  return { ask, close() { W.forEach((w) => w.terminate()); } };
 }
 
 const DO = {
@@ -45,26 +33,33 @@ const DO = {
     if (shared) {
       mem = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });
       mod = await WebAssembly.compileStreaming(fetch(m.url + 'rainier-threads.wasm'));
-      X = (await WebAssembly.instantiate(mod, { env: { memory: mem } })).exports;
+      X = (await WebAssembly.instantiate(mod, { env: { memory: mem, now: () => performance.now() } })).exports;
     } else {
-      X = (await WebAssembly.instantiateStreaming(fetch(m.url + 'rainier.wasm'), {})).instance.exports;
+      X = (await WebAssembly.instantiateStreaming(fetch(m.url + 'rainier.wasm'), { env: { now: () => performance.now() } })).instance.exports;
       mem = X.memory;
     }
     threads = m.threads; canvas = m.canvas; ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-    const w = m.world, seg = own(w.segs), at = {};
-    for (const k of ['heights', 'relief', 'cover', 'flags']) at[k] = own(w[k]);
-    const A = m.assets, lat = new Float32Array(65536); { let q = 12345; for (let i = 0; i < 65536; i++) { q = (Math.imul(q, 1664525) + 1013904223) >>> 0; let x = q; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; lat[i] = (x >>> 8) / 16777216; } }
-    const [sat, shape, detail, weather, gc, gn] = await Promise.all(['satellite', 'shape', 'detail', 'weather', 'ground_c', 'ground_n'].map((n) => pixels(`${A}/${n}.webp`)));
-    const S = sat.data, sat5 = new Uint16Array(S.length / 4); for (let i = 0, j = 0; i < S.length; i += 4, j++) sat5[j] = (root[S[i]] * 31 + 127) / 255 << 11 | (root[S[i + 1]] * 63 + 127) / 255 << 5 | (root[S[i + 2]] * 31 + 127) / 255;
-    const one = (p, k) => { const d = p.data, o = new Uint8Array(d.length / 4 * k); for (let i = 0, j = 0; i < d.length; i += 4) for (let c = 0; c < k; c++) o[j++] = d[i + c]; return o; };
-    X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.relief, at.cover, at.flags, own(sat5), own(w.mosaic), seg, w.segs.length / 6, own(one(shape, 1)), own(one(detail, 1)), own(one(weather, 2)));
-    { const G = gn.data, N = new Uint8Array(G.length); for (let i = 0; i < G.length; i += 4) { N[i] = G[i]; N[i + 1] = G[i + 1]; N[i + 2] = 255; N[i + 3] = G[i + 2]; } const a = put(one(gc, 3)), b = put(N); X.layers(a, b); give(a); give(b); }
-    await kinds(m.kinds, A);
+    // where everything goes; the page fills in the land itself while the pictures unpack
+    const n = m.sizes, at = {}, A = m.assets, room = (b) => X.take(b + 64);
+    for (const k in n) at[k] = room(n[k]);
+    const land = new Promise((ok) => { gotLand = ok; }); postMessage({ room: true, memory: shared ? mem : null, at });
+    const U = unpackers(Math.max(1, Math.min(3, m.cores - 1)), shared), pic = { sat: room(2048 * 2048 * 2), shape: room(64 ** 3), detail: room(32 ** 3), weather: room(256 * 256 * 2) };
+    const gc = take(512 * 512 * 8 * 3), gn = take(512 * 512 * 8 * 4), names = Object.keys(m.kinds), jobs = [];
+    const sheets = [...new Set(names.map((k) => m.kinds[k].sheet))].map((s) => ({ s, list: names.filter((k) => m.kinds[k].sheet === s).map((k) => { const q = m.kinds[k], b = q.cw * q.az * q.ch * 3 >> (m.small ? 2 : 0); return { k, q, at: [room(b * 4), room(b)] }; }) }));
+    for (const { s, list } of sheets.sort((a, b) => b.list.length - a.list.length)) jobs.push(U.ask({ do: 'sheet', url: `${A}/${s}`, list, half: m.small }, list.flatMap((l) => l.at)));
+    jobs.push(U.ask({ do: 'sat', url: `${A}/satellite.webp`, at: pic.sat }, [pic.sat]), U.ask({ do: 'plain', k: 3, url: `${A}/ground_c.webp`, at: gc }, [gc]), U.ask({ do: 'normals', url: `${A}/ground_n.webp`, at: gn }, [gn]));
+    for (const [k, c] of [['shape', 1], ['detail', 1], ['weather', 2]]) jobs.push(U.ask({ do: 'plain', k: c, url: `${A}/${k}.webp`, at: pic[k] }, [pic[k]]));
+    const lat = new Float32Array(65536); { let q = 12345; for (let i = 0; i < 65536; i++) { q = (Math.imul(q, 1664525) + 1013904223) >>> 0; let x = q; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; lat[i] = (x >>> 8) / 16777216; } }
+    const [w] = await Promise.all([land, ...jobs]); U.close();
+    if (w) for (const k in w) new Uint8Array(mem.buffer, at[k], w[k].byteLength).set(new Uint8Array(w[k].buffer, w[k].byteOffset, w[k].byteLength));
+    X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.detail, at.cover, at.flags, pic.sat, at.mosaic, at.segs, n.segs / 24, pic.shape, pic.detail, pic.weather);
+    X.layers(gc, gn); give(gc); give(gn);
+    for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b);
     if (shared) for (let i = 1; i < threads; i++) {
       const h = new Worker(new URL('./helper-worker.js', import.meta.url), { type: 'module' });
       h.postMessage({ mod, mem, id: i, stack: X.take(1 << 18) + (1 << 18) });
     }
-    started = true; postMessage({ ready: true, memory: shared ? mem : null, at });
+    started = true; postMessage({ ready: true });
   },
   set(m) {
     const o = sets.get(m.id); if (o) give(o);
@@ -74,7 +69,7 @@ const DO = {
   },
   on(m) { X.setOn(m.id, m.on ? 1 : 0); if (m.shadow) X.shadows(); },
   tex(m) { const k = `${m.w}x${m.h}`, o = texs.get(m.id); const p = o && o.k === k ? put(m.px, o.p) : own(m.px); texs.set(m.id, { k, p }); X.addTex(m.id, m.w, m.h, p, 1); },
-  mat(m) { X.setMat(m.id, ...m.color, m.tex, m.flags, m.alpha, m.cut, ...m.emis, ...m.scroll); },
+  mat(m) { X.setMat(m.id, ...m.color, m.tex, m.flags, m.alpha, m.cut, ...m.emis, ...m.scroll, m.far); },
   geo(m) {
     const o = geos.get(m.id); if (o) o.forEach(give);
     const l = [put(m.pos), put(m.nrm), m.uv ? put(m.uv) : 0, m.col ? put(m.col) : 0, put(m.idx)]; geos.set(m.id, l);
@@ -108,7 +103,7 @@ function draw(m) {
   const need = ok ? Math.max(3, (t1 - t0) * 0.25) : 40; let left = X.pending();
   while (left && performance.now() - t1 < need) { const a = performance.now(), k = X.background(0, 0); if (!k) break; const q = (T[k - 1] ||= [0, 0]); q[0]++; q[1] += performance.now() - a; }
   if (left) left = X.pending();
-  postMessage({ done: true, drawn: !!ok, ms: t1 - t0, blit: t2 - t1, pending: left, tt: Object.entries(T).map(([k, q]) => `${k}:${q[0]}x${(q[1] / q[0]).toFixed(1)}`).join(' '), stats: [0, 1, 2, 3, 4, 5, 10, 11, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((i) => X.stats(i)), objs: m.objs, params: m.params }, [m.objs.buffer, m.params.buffer]);
+  postMessage({ done: true, drawn: !!ok, ms: t1 - t0, blit: t2 - t1, pending: left, tt: Object.entries(T).map(([k, q]) => `${k}:${q[0]}x${(q[1] / q[0]).toFixed(1)}`).join(' '), stats: [0, 1, 2, 3, 4, 5, 10, 11, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((i) => X.stats(i)), prof: X.prof ? Array.from({ length: 15 }, (_, i) => X.prof(i)) : null, objs: m.objs, params: m.params }, [m.objs.buffer, m.params.buffer]);
 }
 // the slow work goes on between frames, in slices short enough to answer the next one in time
 const chan = new MessageChannel(); let ticking = false;
@@ -124,6 +119,7 @@ chan.port1.onmessage = () => {
 onmessage = (e) => {
   const m = e.data;
   if (m.do === 'init') { DO.init(m).catch((err) => postMessage({ error: String(err.stack || err) })); return; }
+  if (m.do === 'land') { gotLand(m.world); return; }
   if (m.do === 'frame') { m.queue = queue; queue = []; frames.push(m); idle(); return; }
   if (m.do === 'photo') { DO.photo(); return; }
   if (m.do === 'pace') { bgMs = m.ms; return; }

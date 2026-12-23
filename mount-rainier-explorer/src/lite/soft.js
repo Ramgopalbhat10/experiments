@@ -67,22 +67,28 @@ export class SoftRenderer {
       for (let k = 0, a = 0; k <= n; k++) if (k === n || on[k]) { if (k > a) put(ax + (bx - ax) * a / n, az + (bz - az) * a / n, ax + (bx - ax) * k / n, az + (bz - az) * k / n, l); a = k + 1; }   // no path on the river bed under its bridge
     }
     const off = this.domElement.transferControlToOffscreen();
-    const world = { heights: hf.heights, relief: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) };
-    const low = this.threads < 3;
-    this.worker.postMessage({ do: 'init', canvas: off, url: this.url, assets: this.assets, threads: this.threads, maxPix: 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, world }, [off, world.segs.buffer]);
+    this.world = { heights: hf.heights, detail: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) };
+    const small = (navigator.deviceMemory || 4) <= 2 || new URLSearchParams(location.search).get('lite') === 'small', low = small || this.threads < 3; this.small = small;
+    this.worker.postMessage({ do: 'init', canvas: off, url: this.url, assets: this.assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores: navigator.hardwareConcurrency || 2, sizes: Object.fromEntries(Object.entries(this.world).map(([k, a]) => [k, a.byteLength])) }, [off]);
     this.land = hf;
     this.kindId = new Map(Object.keys(lite.kinds).map((k, i) => [k, i]));
     return (this.up = new Promise((r, j) => { this._ready = r; this._fail = j; }));
   }
   post(m, t) { this.worker.postMessage(m, t || []); }
   _reply(m) {
-    if (m.ready) { this.ready = true; this.memory = m.memory;
-      if (m.memory) this.land.share(m.memory.buffer, { heights: m.at.heights, detail: m.at.relief, cover: m.at.cover, flags: m.at.flags });   // one copy of the park between us
-      this.land = null; this._ready(m); return; }
+    if (m.room) {
+      const W = this.world; this.world = null;
+      if (m.memory) {   // one copy of the park between us
+        for (const k in W) new Uint8Array(m.memory.buffer, m.at[k], W[k].byteLength).set(new Uint8Array(W[k].buffer, W[k].byteOffset, W[k].byteLength));
+        const { heights, detail, cover, flags } = m.at; this.land.share(m.memory.buffer, { heights, detail, cover, flags }); this.post({ do: 'land' });
+      } else this.post({ do: 'land', world: W });
+      this.land = null; return;
+    }
+    if (m.ready) { this.ready = true; this._ready(m); return; }
     if (m.error) { console.error('renderer:', m.error); this._fail?.(new Error(m.error)); return; }
     if (m.photo) { this.photo?.(m.photo); return; }
     if (m.done) {
-      this.flying--; this.got = (this.got || 0) + 1; this.buf.push([m.objs, m.params]); this.ms = m.ms; this.blit = m.blit; this.stats = m.stats; this.tt = m.tt; this.pending = m.pending;
+      this.flying--; this.got = (this.got || 0) + 1; this.buf.push([m.objs, m.params]); this.ms = m.ms; this.blit = m.blit; this.stats = m.stats; this.tt = m.tt; if (m.prof) { const P = (this.prof ||= new Array(16).fill(0)); m.prof.forEach((v, i) => { P[i] += v; }); P[15]++; } this.pending = m.pending;
       if (m.drawn) { this.drawn++; if (this.away && this.got > this.away.from) { this.away.done(); this.away = null; } this.last = performance.now(); this._pace(m.ms + m.blit); this.first?.(); }
     }
   }
@@ -105,7 +111,8 @@ export class SoftRenderer {
   /** How many pixels to draw: the step's area in the window's shape. */
   _dims() {
     const [w, h] = this.view, s = this.fixed || STEPS[this.step], a = Math.min(s[0] * s[1], w * h), W = Math.max(64, Math.round(Math.sqrt(a * w / h) / 8) * 8), H = Math.max(36, Math.round(W * h / w / 2) * 2);
-    return [Math.min(W, 1280), Math.min(H, Math.floor(1280 * 720 / Math.min(W, 1280)))];
+    const most = this.small ? 960 * 540 : 1280 * 720; if (W * H > most) { const k = Math.sqrt(most / (W * H)); return [Math.floor(W * k / 8) * 8, Math.floor(H * k / 2) * 2]; }
+    return [W, H];
   }
 
   // ---- what the scene holds
@@ -134,7 +141,7 @@ export class SoftRenderer {
     e.key = key;
     const flags = (m.side === THREE.DoubleSide ? 1 : 0) | (m.isMeshBasicMaterial ? 2 : 0) | (m.alphaTest > 0 ? 4 : 0) | (m.transparent || L.blend ? 8 : 0) | (L.water ? 16 | 1 : 0) | (L.foam ? 64 : 0) | (held ? 32 : 0) | (L.still ? 128 : 0);
     e.flags = L.water ? flags & ~8 : flags;
-    this.post({ do: 'mat', id: e.id, color: [c.r * k, c.g * k, c.b * k], tex, flags: e.flags, alpha: op, cut: L.cut || m.alphaTest || 0, emis: E ? [m.emissive.r * E, m.emissive.g * E, m.emissive.b * E] : [0, 0, 0], scroll: L.scroll || [0, 0] });
+    this.post({ do: 'mat', id: e.id, color: [c.r * k, c.g * k, c.b * k], tex, flags: e.flags, alpha: op, cut: L.cut || m.alphaTest || 0, emis: E ? [m.emissive.r * E, m.emissive.g * E, m.emissive.b * E] : [0, 0, 0], scroll: L.scroll || [0, 0], far: L.far || 0 });
     return e.id;
   }
   /** A geometry as pieces small enough to cull, per material group. */
@@ -200,7 +207,10 @@ export class SoftRenderer {
     e.seen = this.no;
     const S = U.span?.value; const r0 = Math.max(U.r0 || 0, S ? S.x : 0), r1 = S ? S.y : U.r1 || 1e6, soft = S ? S.z : 0.85, v = `${ver},${r0},${r1}`;
     if (e.ver !== v) {
-      const f = fill(); e.ver = v; e.on = true;
+      const f = fill(), b = new Uint32Array(f.data.buffer, f.data.byteOffset, f.data.length); e.ver = v;
+      let h = f.n; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193);   // often written again just as it was
+      const w = `${h},${f.n},${r0},${r1}`; if (e.was === w) { if (!e.on) { e.on = true; this.post({ do: 'on', id: e.id, on: true, shadow: U.shadow }); } return; }
+      e.was = w; e.on = true;
       this.post({ do: 'set', id: e.id, kind: this.kindId.get(kind), data: f.data, n: f.n, r0, r1, soft, shadow: U.shadow || 0, x: f.x, y: f.y, z: f.z, rad: f.rad, on: true }, [f.data.buffer]);
     } else if (!e.on) { e.on = true; this.post({ do: 'on', id: e.id, on: true, shadow: U.shadow }); }
   }
@@ -300,14 +310,14 @@ export class SoftRenderer {
     for (let i = 0; i < 8; i++) { const r = u.uRip.value[i]; q[60 + i * 4] = r.x; q[61 + i * 4] = r.y; q[62 + i * 4] = r.z; q[63 + i * 4] = r.w; }
     const A = u.uWoodAir.value; q[92] = A.x; q[93] = A.y; q[94] = A.z; q[95] = A.w;
     q.fill(0, 96, 112); if (fire?.intensity > 0) { rgb(96, fire.color, fire.intensity); fire.getWorldPosition(_v); put(99, _v); } if (torch?.intensity > 0) { rgb(102, torch.color, torch.intensity); torch.getWorldPosition(_v); put(105, _v); torch.target.getWorldPosition(_w).sub(_v).normalize(); put(108, _w); }
-    this.info.render.calls = this.nobj; this.sent = (this.sent || 0) + 1; this.flying++;
+    this.info.render.calls = this.nobj; this.posted = (this.posted || 0) + 1; this.flying++;
     const pf = this.np ? this.pf.slice(0, this.np * 8) : null;
     this.post({ do: 'frame', no: this.nobj, objs, params, w: s[0], h: s[1], puffs: pf }, [objs.buffer, params.buffer, ...(pf ? [pf.buffer] : [])]);
     return true;
   }
   /** Call step until the first picture is on the screen. */
   /** Settles once there is a picture of wherever the next frame looks from. */
-  arrived() { return new Promise((done) => { this.away?.done(); this.away = { from: this.sent || 0, done }; }); }
+  arrived() { return new Promise((done) => { this.away?.done(); this.away = { from: this.posted || 0, done }; }); }
 
   async shown(step) { while (!this.drawn) { if (!this.behind()) step(); await new Promise((r) => setTimeout(r, 15)); } }
   behind() { return this.flying >= 2 || !this.ready; }

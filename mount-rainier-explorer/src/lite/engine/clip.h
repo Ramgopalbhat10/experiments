@@ -92,11 +92,12 @@ struct Clip {
   // relight: levels up to `top`, blocks around the eye first
   void spoil(int top) { for (int l = 0; l <= top; l++) for (int k = 0; k < NB * NB; k++) if (lv[l].ready[k] && !lv[l].stale[k]) { lv[l].stale[k] = 1; lv[l].ns++; } }
   // bilinear light at a point, from level l or the next that has it; square-root encoded
-  bool tap(int l, float x, float z, f3 &o) const {
-    for (; l < LV; l++) { const Level &v = lv[l]; float t = texel(l), gx = x / t - 0.5f, gz = z / t - 0.5f, ix = flr(gx), iz = flr(gz); int i = (int)ix, j = (int)iz, a = i >> 5, b = j >> 5; if (a < v.bx || b < v.bz || (i + 1) >> 5 >= v.bx + NB || (j + 1) >> 5 >= v.bz + NB) continue; int k = (b & (NB - 1)) * NB + (a & (NB - 1)); if (!v.ready[k]) continue;
+  bool tap(int l, float x, float z, f3 &o) const { f4 q; if (!tap4(l, x, z, q)) return false; o = {q[0], q[1], q[2]}; return true; }
+  MFN bool tap4(int l, float x, float z, f4 &o) const {
+    for (; l < LV; l++) { const Level &v = lv[l]; float it = 80.f / (1 << l), gx = x * it - 0.5f, gz = z * it - 0.5f, ix = flr(gx), iz = flr(gz); int i = (int)ix, j = (int)iz, a = i >> 5, b = j >> 5; if (a < v.bx || b < v.bz || (i + 1) >> 5 >= v.bx + NB || (j + 1) >> 5 >= v.bz + NB) continue; int k = (b & (NB - 1)) * NB + (a & (NB - 1)); if (!v.ready[k]) continue;
       if (((i & 31) == 31 || (j & 31) == 31) && !v.ready[((j + 1) >> 5 & (NB - 1)) * NB + ((i + 1) >> 5 & (NB - 1))]) { gx = ix; gz = iz; }
-      float u = gx - ix, w = gz - iz; int M = N - 1; const u32 *p = v.lit; f3 c0 = unpack11s(p[(j & M) * N + (i & M)]), c1 = unpack11s(p[(j & M) * N + ((i + 1) & M)]), c2 = unpack11s(p[((j + 1) & M) * N + (i & M)]), c3 = unpack11s(p[((j + 1) & M) * N + ((i + 1) & M)]);
-      o = mix(mix(c0, c1, u), mix(c2, c3, u), w) * v.sc[k]; return true; }
+      float u = gx - ix, w = gz - iz; int M = N - 1; const u32 *p = v.lit + (j & M) * N, *p1 = v.lit + ((j + 1) & M) * N; int i0 = i & M, i1 = (i + 1) & M; f4 c0 = un11(p[i0]), c1 = un11(p1[i0]); c0 += (un11(p[i1]) - c0) * F4(u); c1 += (un11(p1[i1]) - c1) * F4(u);
+      o = (c0 + (c1 - c0) * F4(w)) * F4(v.sc[k]); return true; }
     return false;
   }
 };

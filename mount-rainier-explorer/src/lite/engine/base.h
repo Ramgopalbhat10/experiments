@@ -123,6 +123,9 @@ INL u32 pack11(f3 c) { // linear, exposed -> sqrt 11:11:10
   float k = 1 / CMAX; int r = (int)(sqf(sat(c.x * k)) * 2047.f + 0.5f), g = (int)(sqf(sat(c.y * k)) * 2047.f + 0.5f), b = (int)(sqf(sat(c.z * k)) * 1023.f + 0.5f);
   return ((u32)r << 21) | ((u32)g << 10) | (u32)b;
 }
+typedef u32 u4 __attribute__((vector_size(16)));
+INL f4 un11(u32 v) { u4 q = (u4){v, v, v, v} * (u4){1, 1u << 11, 1u << 22, 0} >> 21; return __builtin_convertvector((i4)q, f4) * (f4){1.f / 2047, 1.f / 2047, 1.f / 2046, 0}; }
+INL u32 pk11(f4 c) { i4 q = toi(min4(max4(c, F4(0)), F4(1)) * (f4){2047, 2047, 1023, 0} + F4(0.5f)); return (u32)q[0] << 21 | (u32)q[1] << 10 | (u32)q[2]; }
 INL f3 unpack11s(u32 v) { return {(float)(v >> 21) * (1.f / 2047), (float)((v >> 10) & 2047) * (1.f / 2047), (float)(v & 1023) * (1.f / 1023)}; }
 
 // noise, as in the game's shaders
@@ -142,3 +145,11 @@ INL float fbm3(float x, float y) { float s = 0, a = 0.5f; for (int i = 0; i < 3;
 // memory: one bump allocator, never freed
 u8 *alloc(size_t n);
 double now();
+#ifdef LITE_PROF
+extern "C" __attribute__((import_module("env"), import_name("now"))) double now_();
+inline double tm[16]; struct Tm { int k; double a; Tm(int q) : k(q), a(now_()) {} ~Tm() { tm[k] += now_() - a; } };
+extern "C" __attribute__((visibility("default"), used)) inline double prof(int k) { double v = tm[k]; tm[k] = 0; return v; }
+#define TIME(k) Tm tm_(k)
+#else
+#define TIME(k)
+#endif

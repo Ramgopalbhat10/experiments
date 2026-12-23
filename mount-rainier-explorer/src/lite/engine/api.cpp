@@ -35,7 +35,7 @@ OUTL static void part(int k, int i, int t) {
 // nxt and count only ever go up, and nothing is handed out past count: a thread that arrives late finds nothing, never someone else's part
 static volatile int base = 0;
 static void share(int t) { for (;;) { int i = GET(nxt); if (i >= GET(count)) return; if (!CAS(nxt, i)) continue; part(GET(kind), i - GET(base), t); ADD(done, 1); } }
-static void run(int k, int n) {
+static void run(int k, int n) { TIME(k);
   if (NT == 1 || n < 2) { for (int i = 0; i < n; i++) part(k, i, 0); return; }
   PUT(done, 0); PUT(kind, k); PUT(base, GET(nxt)); PUT(count, GET(nxt) + n); ADD(job, 1); WAKE(job); share(0); while (GET(done) < n) {}
 }
@@ -83,7 +83,7 @@ API int addKind(int id, float R, float H, int cw, int ch, int az, int els, u32 *
 API void setSet(int i, const Inst *p, int n, int kind, float r0, float r1, float soft, float shadow, float x, float y, float z, float rad, int on) { F.sets[i] = {p, n, kind, r0, r1, soft, shadow, {x, y, z}, rad, on != 0}; F.ns = imx(F.ns, i + 1); }
 API void setOn(int i, int on) { F.sets[i].on = on; }
 API void addTex(int i, int w, int h, u32 *px, int alpha) { Tex &t = F.tex[i]; if (t.w != w || t.h != h) for (int l = 0; l < 12; l++) t.px[l] = 0; int lv = 1; while (lv < 11 && (w >> lv) > 0 && (h >> lv) > 0) lv++; t.w = w; t.h = h; t.lv = lv; t.alpha = alpha; t.px[0] = px; mips(t.px, w, h, lv); }
-API void setMat(int i, float r, float g, float b, int tex, int flags, float alpha, float cut, float er, float eg, float eb, float su, float sv) { F.mats[i] = {{r, g, b}, tex, (u8)flags, alpha, cut, {er, eg, eb}, su, sv}; }
+API void setMat(int i, float r, float g, float b, int tex, int flags, float alpha, float cut, float er, float eg, float eb, float su, float sv, float far) { F.mats[i] = {{r, g, b}, tex, (u8)flags, alpha, cut, {er, eg, eb}, su, sv, far}; }
 API Puff *puffs(int n) { F.np = imn(n, 4096); return F.puffs; }
 API void setGeo(int i, const float *pos, const i8 *nrm, const float *uv, const u8 *col, const u32 *idx, int nv, int ni, float x, float y, float z, float r) { F.geos[i] = {pos, nrm, uv, col, idx, nv, ni, x, y, z, r}; }
 API Obj *objects() { return F.objs; }
@@ -115,5 +115,5 @@ API int frame(int no) {
   if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }
   coarse = !up; if (!up) return 0;
   if (P.cur < 0) return 0; mixT = mn(1, mixT + mx(dt, 0.001f) * 2.2f); F.farMix = mixT * mixT * (3 - 2 * mixT); for (int b = 0; b < 2; b++) P.show[b] = sqf(L.expo / P.expoAt[b]); C.expose(L.expo);
-  F.begin(K); F.overcast(first1 || no == 0); first1 = false; TH.begin(); F.dbg = (int)q[59]; if (F.dbg & 1) TS.ready = false; if (F.dbg & 2) TR.cur = -1; F.gorge = false; for (int i = 0; i < W.npatch; i++) { const Patch &p = W.patch[i]; F.gorge |= K.e.x > p.x0 - 300 && K.e.x < p.x1 + 300 && K.e.z > p.z0 - 300 && K.e.z < p.z1 + 300; } run(8, 2); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); F.sortDraws(NT); run(3, (F.nord + 255) / 256); F.bins(); run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } F.sunGlare(dt); run(7, F.nb); return 1;
+  { TIME(11); F.begin(K); } { TIME(12); F.overcast(first1 || no == 0); first1 = false; } TH.begin(); F.dbg = (int)q[59]; if (F.dbg & 1) TS.ready = false; if (F.dbg & 2) TR.cur = -1; F.gorge = false; for (int i = 0; i < W.npatch; i++) { const Patch &p = W.patch[i]; F.gorge |= K.e.x > p.x0 - 300 && K.e.x < p.x1 + 300 && K.e.z > p.z0 - 300 && K.e.z < p.z1 + 300; } run(8, 2); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); { TIME(9); F.sortDraws(NT); } run(3, (F.nord + 255) / 256); { TIME(10); F.bins(); } run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } F.sunGlare(dt); run(7, F.nb); return 1;
 }
