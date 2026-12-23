@@ -19,6 +19,23 @@ const STREAM_W = [2.2, 11];           // stream, river
 
 function key(x, z) { return `${x},${z}`; }
 
+/** Four-sided cord along pairs of points. */
+function ropeGeometry(pts, r = 0.013) {
+  const n = pts.length / 6, P = new Float32Array(n * 24), N = new Float32Array(n * 24), I = new Uint32Array(n * 24);
+  for (let i = 0; i < n; i++) {
+    const [ax, ay, az, bx, by, bz] = pts.slice(i * 6, i * 6 + 6), l = Math.hypot(bx - ax, bz - az) || 1, sx = -(bz - az) / l, sz = (bx - ax) / l;
+    for (let k = 0; k < 8; k++) {
+      const a = (k & 3) * Math.PI / 2 + Math.PI / 4, c = Math.cos(a), u = Math.sin(a), o = (i * 8 + k) * 3, end = k > 3;
+      N.set([sx * c, u, sz * c], o);
+      P.set([(end ? bx : ax) + sx * c * r, (end ? by : ay) + u * r, (end ? bz : az) + sz * c * r], o);
+      if (k < 4) { const b = i * 8, m = (k + 1) & 3; I.set([b + k, b + m, b + k + 4, b + m, b + m + 4, b + k + 4], (i * 4 + k) * 6); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  return g.setIndex(new THREE.BufferAttribute(I, 1));
+}
+
 /**
  * Trails, roads and streams from OpenStreetMap. Keeps a spatial index for
  * proximity queries (vegetation avoids trails, HUD shows the trail you're on)
@@ -225,8 +242,9 @@ export class PathNetwork {
     });
     this.stoneGeo = boulderGeometry(33);
     this.postMat = lambert(this.atmo, { color: new THREE.Color('#6a5a48') }, { key: 'post' });
-    this.ropeBase = new THREE.Color('#6e5f48');
-    this.ropeMat = new THREE.LineBasicMaterial({ color: this.ropeBase.clone() });
+    // rope as thick as a thumb, never thinner than the screen can show
+    this.ropeMat = lambert(this.atmo, { color: new THREE.Color('#8a7757') }, { key: 'rope',
+      vertexBegin: 'transformed += normal * max(0.0, distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition) * 0.0005 - 0.013);' });
     this.roadMat = lambert(this.atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
       ...common,
       key: 'road', decal: true, rough: 0.8,
@@ -373,11 +391,6 @@ export class PathNetwork {
   }
 
   update(focus, radius = 2) {
-    // unlit lines: shade them by hand with the light that falls on the ground, so they sit in
-    // the scene at any exposure instead of glowing at dusk
-    const u = this.atmo.uniforms, luma = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    const k = u.uLightColor ? (luma(u.uLightColor.value) * 0.5 + luma(u.uAmbient.value)) / Math.PI : 1 - 0.92 * u.uNight.value;
-    this.ropeMat.color.copy(this.ropeBase).multiplyScalar(k);
     const cx = Math.floor(focus.x / CHUNK), cz = Math.floor(focus.z / CHUNK);
     if (this.at !== cx * 1e4 + cz || this.reach !== radius) {
       this.at = cx * 1e4 + cz;
@@ -553,9 +566,7 @@ export class PathNetwork {
       im.computeBoundingSphere();
       im.userData.detail = im.userData.fence = true;
       grp.add(im);
-      const rg = new THREE.BufferGeometry();
-      rg.setAttribute('position', new THREE.Float32BufferAttribute(edges.rope, 3));
-      const rope = new THREE.LineSegments(rg, this.ropeMat);
+      const rope = new THREE.Mesh(ropeGeometry(edges.rope), this.ropeMat);
       rope.userData.detail = rope.userData.fence = true;
       grp.add(rope);
     }

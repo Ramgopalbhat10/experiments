@@ -44,6 +44,7 @@ export class Post {
     this.velRT = target({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.history = [target(), target()];
     this.outRT = target();
+    this.pastRT = target();                                // what the next frame's water mirrors: the picture, and its depth in alpha
     this.tileRT = target({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.nearRT = target({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.overRT = null;                                    // the hiker's gear, made when it first comes out
@@ -111,6 +112,8 @@ export class Post {
     for (const [k, v] of Object.entries(this)) for (const rt of [v].flat()) if (rt?.isRenderTarget) rt.texture.name = k;   // for the browser's GPU tools
     const depthUniforms = () => ({ tDepth: tex(this.rt.depthTexture), uNear: num(0.3), uFar: num(1000), uLog: num(0), uProj: v2(1, 1) });
     this.zMat = pass(depthUniforms(), `${DEPTH} varying vec2 vUv; void main() { gl_FragColor = vec4(viewZ(texture2D(tDepth, vUv).r), 0.0, 0.0, 1.0); }`);
+    this.pastMat = pass({ tNow: tex(), tZ: tex(this.zRT.texture) }, `uniform sampler2D tNow, tZ; varying vec2 vUv;
+      void main() { gl_FragColor = vec4(min(texture2D(tNow, vUv).rgb, vec3(20.0)), min(texture2D(tZ, vUv).r, 60000.0)); }`);
     const LINEAR = /* glsl */ `
       uniform sampler2D tZ; uniform vec2 uProj;
       vec3 viewPos(vec2 uv) { float z = texture2D(tZ, uv).r; vec2 ndc = uv * 2.0 - 1.0; return vec3(ndc.x * z / uProj.x, ndc.y * z / uProj.y, -z); }`;
@@ -603,7 +606,7 @@ export class Post {
     const [W, H] = dim(scale), [FW, FH] = dim(this.taa ? this.full : scale);
     const size = (rt, a, b, k) => rt.setSize(Math.max(1, Math.ceil(a / k)), Math.max(1, Math.ceil(b / k)));
     if (this.history[0].width !== FW || this.history[0].height !== FH) this.stale = true;
-    size(this.rt, W, H, 1); size(this.hdr, W, H, 1); size(this.velRT, W, H, 1);
+    size(this.rt, W, H, 1); size(this.hdr, W, H, 1); size(this.velRT, W, H, 1); size(this.pastRT, W, H, 1);
     for (const rt of [this.zRT, this.aoRT, this.aoBlurRT, this.shaftRT, this.shaftBlurRT]) size(rt, W, H, 2);
     for (const rt of [this.tileRT, this.nearRT]) size(rt, W, H, 24);
     for (const rt of [...this.history, this.outRT]) size(rt, FW, FH, 1);
@@ -616,7 +619,7 @@ export class Post {
   /** Let materials mirror the last finished frame (see shaders/mirror.glsl.js). */
   attach(uniforms) {
     this.shared = uniforms;
-    uniforms.uPastZ.value = this.zRT.texture;
+    uniforms.uPast.value = this.pastRT.texture;
   }
 
   /** A skinned character whose limbs move by themselves: root of its SkinnedMeshes. */
@@ -697,9 +700,10 @@ export class Post {
       picture = now;
     }
     if (this.shared) {
-      this.shared.uPast.value = picture.texture;
+      const on = this.mirror !== false;
+      if (on) { this.pastMat.uniforms.tNow.value = picture.texture; this._pass(this.pastMat, this.pastRT); }
       this.shared.uPastVP.value.copy(this.prevVP);
-      this.shared.uMirror.value = this.mirror === false ? 0 : 1;
+      this.shared.uMirror.value = on ? 1 : 0;
     }
     if (this.motionBlur && !this.stale && moved * open * this.outH > 1.2) {
       mark('motion blur');

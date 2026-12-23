@@ -106,7 +106,7 @@ async function boot() {
 
   const atmo = new Atmosphere();
   // physically based sky and aerial perspective (adds its uniforms to atmo's before any material is built)
-  const PHYS = { low: { skyW: 96, skyH: 54, apN: 16 }, medium: { skyW: 160, skyH: 90, apN: 24 }, high: { skyW: 192, skyH: 108, apN: 32 } };
+  const PHYS = { low: { apN: 16 }, medium: { apN: 24 }, high: { apN: 32 } };
   const phys = new PhysicalAtmosphere(renderer, atmo, PHYS[quality] || PHYS.medium);
   // photo-scanned rocks, ferns, logs and branches (?props=0 falls back to the procedural ones)
   const propsLoad = params.get('props') === '0' ? Promise.resolve(null)
@@ -639,7 +639,7 @@ async function boot() {
   let t = 0, hudTimer = 0, fpsAcc = 0, fpsN = 0;
   const camDir = new THREE.Vector3(), sunUV = new THREE.Vector3(), sunScreen = new THREE.Vector2();
   const light = new Daylight({ atmo, phys, hf, sun, hemi });
-  const skylight = new SkyLight(renderer, atmo, sky);
+  const skylight = new SkyLight(renderer, atmo, sky, phys);
   viewmodel.sky.pano = skylight.pano.texture;
   function applyLights() {
     phys.update(camera, live);
@@ -843,7 +843,7 @@ async function boot() {
       });
       if (map.open) map.draw();
       if (statsEl && params.has('stats')) {
-        statsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${post.rt.width}×${post.rt.height} · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · ${vegetation.instanceCount} plants`;
+        statsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${post.rt.width}×${post.rt.height} · ${(renderer.info.render.drawCalls ?? renderer.info.render.calls)} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · ${vegetation.instanceCount} plants`;
         fpsAcc = 0; fpsN = 0;
       }
     }

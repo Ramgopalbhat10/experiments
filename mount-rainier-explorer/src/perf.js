@@ -152,7 +152,7 @@ export async function runBench({ places, travel, atmo, controller, hf, renderer,
     await new Promise((done) => {
       onFrame((f) => {
         t += f.dt;
-        dts.push(f.dt * 1000); cpu.push(f.cpu); calls.push(renderer.info.render.calls); tris.push(renderer.info.render.triangles); scales.push(post.scale);
+        dts.push(f.dt * 1000); cpu.push(f.cpu); calls.push((renderer.info.render.drawCalls ?? renderer.info.render.calls)); tris.push(renderer.info.render.triangles); scales.push(post.scale);
         // 3 s still, 4 s turning right round, 3 s walking
         if (t > 3 * secs && t < 7 * secs) controller.yaw = yaw0 + (t / secs - 3) / 4 * Math.PI * 2;
         else if (t >= 7 * secs) {

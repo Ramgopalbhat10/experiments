@@ -108,6 +108,12 @@ vec3 paIntegrate(vec3 ro, vec3 rd, vec3 sunDir, float tLimit, float spp, bool va
 }
 `;
 
+/**
+ * One sheet holds both tables of the sky, because a material may only bind sixteen textures: the sky as it
+ * looks (at the bottom), and above it the bands of light it gives (world/skylight.js).
+ */
+export const SHEET = { w: 192, sky: 108, band: 64, bands: 7, h: 108 + 7 * 64 };
+
 // Consumer side: the sky-view LUT and the aerial-perspective volume
 export const PA_VIEW_GLSL = /* glsl */ `
 uniform sampler2D uSkyView;
@@ -128,8 +134,7 @@ vec3 paSkyView(vec3 dir) {
   float lh = length(dh) * length(sh);
   float cosAz = lh > 1e-6 ? dot(dh, sh) / lh : 1.0;
   float u = sqrt(clamp(-cosAz * 0.5 + 0.5, 0.0, 1.0));
-  vec2 n = vec2(textureSize(uSkyView, 0));
-  return texture2D(uSkyView, (vec2(u, v) * (n - 1.0) + 0.5) / n).rgb;
+  return texture2D(uSkyView, (vec2(u, v) * vec2(${(SHEET.w - 1).toFixed(1)}, ${(SHEET.sky - 1).toFixed(1)}) + 0.5) / vec2(${SHEET.w}.0, ${SHEET.h}.0)).rgb;
 }
 // rgb: in-scattered light (per unit sun), a: transmittance, between the camera and wpos
 vec4 paAerial(vec3 wpos) {
@@ -145,7 +150,7 @@ export class PhysicalAtmosphere {
    * haze scales the Mie (aerosol) density: 1 is Hillaire's clear-day default;
    * the Cascades in September are a little hazier.
    */
-  constructor(renderer, atmo, { haze = 0.7, skyW = 192, skyH = 108, apN = 32, apMaxKm = 160 } = {}) {
+  constructor(renderer, atmo, { haze = 0.7, apN = 32, apMaxKm = 160 } = {}) {
     this.renderer = renderer;
     this.atmo = atmo;
     this.p = {
@@ -171,7 +176,8 @@ export class PhysicalAtmosphere {
       return t;
     };
     const opts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
-    this.skyRT = new THREE.WebGLRenderTarget(skyW, skyH, opts);
+    this.skyRT = new THREE.WebGLRenderTarget(SHEET.w, SHEET.h, opts);
+    this.skyRT.texture.wrapS = THREE.RepeatWrapping;       // (for the bands: they go all the way round)
     this.apRT = new THREE.WebGL3DRenderTarget(apN, apN, apN, opts);
     const at = this.apRT.texture;
     at.minFilter = at.magFilter = THREE.LinearFilter;
@@ -199,7 +205,7 @@ export class PhysicalAtmosphere {
 
     const vs = 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }';
     this.skyMat = new THREE.ShaderMaterial({
-      uniforms: { ...u, uRes: { value: new THREE.Vector2(skyW, skyH) } },
+      uniforms: { ...u, uRes: { value: new THREE.Vector2(SHEET.w, SHEET.sky) } },
       vertexShader: vs,
       fragmentShader: /* glsl */ `
         uniform vec3 uSunDir;
@@ -438,8 +444,12 @@ export class PhysicalAtmosphere {
     if (fresh) {
       S.alt = alt; S.sun.copy(sun0);
       this.quad.material = this.skyMat;
+      this.skyRT.viewport.set(0, 0, SHEET.w, SHEET.sky);
+      const clear = r.autoClear;
+      r.autoClear = false;
       r.setRenderTarget(this.skyRT);
       r.render(this.scene, this.quadCam);
+      r.autoClear = clear;
     }
     // the haze volume is looked up through the camera it was made for, so one a frame old still
     // sits where it should: every other frame is enough while the view turns slowly

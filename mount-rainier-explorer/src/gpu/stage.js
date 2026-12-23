@@ -22,9 +22,9 @@ import { webgpu } from './renderer.js';
 
 const ASSETS = new URL('../../assets', import.meta.url).href.replace(/\/$/, '');
 const QUALITY = {
-  low: { dpr: 1, terrainN: 96, bake: 512, tex: 512, sharp: 2, sky: { skyW: 96, skyH: 54, apN: 16 } },
-  medium: { dpr: 1.5, terrainN: 128, bake: 1024, tex: 1024, sharp: 3, sky: { skyW: 160, skyH: 90, apN: 24 } },
-  high: { dpr: 2, terrainN: 160, bake: 1024, tex: 1024, sharp: 4, sky: { skyW: 192, skyH: 108, apN: 32 } },
+  low: { dpr: 1, terrainN: 96, bake: 512, tex: 512, sharp: 2, sky: { apN: 16 } },
+  medium: { dpr: 1.5, terrainN: 128, bake: 1024, tex: 1024, sharp: 3, sky: { apN: 24 } },
+  high: { dpr: 2, terrainN: 160, bake: 1024, tex: 1024, sharp: 4, sky: { apN: 32 } },
 };
 
 function webgl(canvas) {
@@ -73,7 +73,7 @@ export async function start(params) {
   const sky = new Sky(atmo);
   sky.mesh.renderOrder = 60;
   scene.add(terrain.group, sky.mesh);
-  const skylight = new SkyLight(renderer, atmo, sky);
+  const skylight = new SkyLight(renderer, atmo, sky, phys);
   const post = new Post(renderer, { ao: params.get('q') !== 'low', taa: params.get('taa') !== '0', blur: params.get('mblur') !== '0' });
   post.attach(u);
 

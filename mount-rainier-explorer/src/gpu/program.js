@@ -16,7 +16,8 @@
  */
 import * as THREE from 'three';
 import * as GPU from 'three/webgpu';
-import { attribute, bufferAttribute, instancedBufferAttribute, outputStruct, texture, texture3D, uniform, uniformArray, varyingProperty, vec2, vec3 } from 'three/tsl';
+import { outputStruct, texture, texture3D, uniform, uniformArray, varyingProperty, vec2, vec3 } from 'three/tsl';
+import { find, vertexBuffers } from './buffers.js';
 import { mapOf, shadowMaps } from './shadows.js';
 import { SPECIAL, emit, parse, preprocess, reach } from './glsl2wgsl.js';
 
@@ -68,7 +69,7 @@ function source(material, lights, { object, geometry, renderer, scene }) {
   let shader;
   if (material.isShaderMaterial) shader = { uniforms: material.uniforms, vertexShader: material.vertexShader, fragmentShader: material.fragmentShader };
   else {
-    const lib = THREE.ShaderLib[material.isMeshLambertMaterial ? 'lambert' : material.isMeshBasicMaterial ? 'basic' : material.isMeshDepthMaterial ? 'depth' : material.isMeshStandardMaterial ? 'physical' : ''];
+    const lib = THREE.ShaderLib[material.isMeshLambertMaterial ? 'lambert' : material.isMeshBasicMaterial || material.isLineBasicMaterial ? 'basic' : material.isMeshDepthMaterial ? 'depth' : material.isMeshStandardMaterial ? 'physical' : ''];
     if (!lib) return null;
     shader = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
   }
@@ -182,8 +183,11 @@ class StageNode extends GPU.Node {
       }
     }
     // an attribute the geometry lacks reads as zero, which is what GL gives
-    for (const g of io.attributes) if (P.nodes[g.name].columns) before.push(`g_${g.name} = mat4x4<f32>(${P.nodes[g.name].columns.map((c) => c.build(builder, 'vec4')).join(', ')});`);
-    else if (P.nodes[g.name].isInstance || builder.hasGeometryAttribute(g.name)) before.push(`g_${g.name} = ${isWhole(builder.geometry, g.name) ? `vec4<f32>(${P.nodes[g.name].build(builder, 'uvec4')})` : P.nodes[g.name].build(builder, g.type)};`);
+    const read = (name, type) => { const a = find(builder.object, builder.geometry, name); if (!a) return null; const t = builder.getTypeFromAttribute(a); return builder.format(builder.getAttribute(name, t).name, t, type); };
+    for (const g of io.attributes) {
+      const v = g.name === 'instanceMatrix' ? `mat4x4<f32>(${[0, 1, 2, 3].map((c) => read(`instanceMatrix${c}`, 'vec4')).join(', ')})` : read(g.name, g.type);
+      if (v) before.push(`g_${g.name} = ${v};`);
+    }
     // the fragment stage decides which varyings are worth sending
     const sent = P.fragment.io.varyings.map((v) => v.name);
     for (const g of io.varyings) {
@@ -215,9 +219,7 @@ class StageNode extends GPU.Node {
   }
 }
 
-/** Bone numbers come as whole numbers, which GL would turn into floats by itself. */
-const isWhole = (geometry, name) => name === 'skinIndex' && !(geometry.attributes.skinIndex?.array instanceof Float32Array);
-const twins = new WeakMap(), packed = new WeakMap(), plane = new THREE.Plane();
+const plane = new THREE.Plane();
 
 /** A further output of a fragment stage, which has run by the time this is asked for. */
 class NamedNode extends GPU.Node {
@@ -245,11 +247,9 @@ class Program {
     this.lightData = uniformArray(this.lights, 'vec4').onUpdate(({ camera }) => { for (const f of this.fill) f(camera); }, 'render');
     this.varyings = {};
     for (const g of this.fragment.io.varyings) this.varyings[g.name] = varyingProperty(g.type, g.name);
-    if (builder.object.isInstancedMesh) this._pack(builder.geometry);
     for (const stage of ['vertex', 'fragment']) {
       const { io, ast } = this[stage];
       for (const g of io.uniforms) this.nodes[g.name] ||= this._uniform(g, src.uniforms[g.name], lights, ast);
-      for (const g of io.attributes) this.nodes[g.name] ||= this._instanced(g.name, builder.object) || attribute(g.name, isWhole(builder.geometry, g.name) ? 'uvec4' : g.type);
     }
     if (builder.object.isPoints) {
       this.point = varyingProperty('vec2', 'pointCoord');
@@ -266,44 +266,6 @@ class Program {
     if (io.special.has('gl_FragCoord')) out.push(this.nodes.canvasHeight);
     if (this.point) out.push(this.point, this.nodes.viewport);
     return out;
-  }
-
-  /** WebGPU promises eight vertex buffers, and an instanced plant can want more: the last few attributes share one. */
-  _pack(geometry) {
-    const all = this.vertex.io.attributes.map((g) => g.name), own = all.filter((n) => geometry.attributes[n] && !n.startsWith('instance'));
-    const over = all.filter((n) => own.includes(n) || n.startsWith('instance')).length - 8;
-    if (over <= 0) return;
-    const names = own.slice(-1 - over), key = names.join();
-    if (!packed.has(geometry)) packed.set(geometry, {});
-    const store = packed.get(geometry), from = names.map((n) => geometry.attributes[n]), stride = from.reduce((s, a) => s + a.itemSize, 0);
-    if (!store[key]) {
-      const data = new Float32Array(from[0].count * stride);
-      for (let i = 0, o = 0; i < from[0].count; i++) for (const a of from) for (let k = 0; k < a.itemSize; k++) data[o++] = a.getComponent(i, k);
-      store[key] = new THREE.InterleavedBuffer(data, stride);
-    }
-    let at = 0;
-    names.forEach((n, i) => { this.nodes[n] = bufferAttribute(store[key], from[i].itemSize === 1 ? 'float' : `vec${from[i].itemSize}`, stride, at); this.nodes[n].isInstance = true; at += from[i].itemSize; });
-  }
-
-  /** Per-instance matrices and colours, which live on the mesh rather than in its geometry. */
-  _instanced(name, mesh) {
-    const from = mesh.isInstancedMesh && (name === 'instanceMatrix' || name === 'instanceColor') && mesh[name];
-    if (!from) return null;
-    if (!twins.has(from)) twins.set(from, name === 'instanceMatrix' ? new THREE.InstancedInterleavedBuffer(from.array, 16, 1) : new THREE.InstancedBufferAttribute(from.array, 3));
-    const twin = twins.get(from);
-    twin.setUsage(from.usage);
-    const node = name === 'instanceMatrix' ? { columns: [0, 4, 8, 12].map((o) => instancedBufferAttribute(twin, 'vec4', 16, o)) } : instancedBufferAttribute(twin, 'vec3', 3, 0);
-    const first = node.columns ? node.columns[0] : node;
-    node.isInstance = true;
-    first.updateBeforeType = GPU.NodeUpdateType.OBJECT;    // before the buffers go up
-    first.updateBefore = () => {
-      if (twin.version === from.version) return;
-      twin.clearUpdateRanges();
-      twin.updateRanges.push(...from.updateRanges);
-      from.clearUpdateRanges();
-      twin.version = from.version;
-    };
-    return node;
   }
 
   _uniform(g, own, lights, ast) {
@@ -334,6 +296,7 @@ class Program {
       if (!own.value) value.needsUpdate = true;
       const node = volume ? texture3D(value, vec3(0)) : texture(value, vec2(0));
       node.setUpdateMatrix(false);
+      if (type === 'sampler2DShadow') node._samplerComparison = true;
       node.update = () => { own.touch?.(); if (own.value && node.value !== own.value) node.value = own.value; };
       // (three turns a texture node's updates off again while building it, thinking them only good for flipping)
       Object.defineProperty(node, 'updateType', { get: () => GPU.NodeUpdateType.OBJECT, set() {} });
@@ -394,12 +357,19 @@ class GLSLMaterial extends GPU.NodeMaterial {
 /** Teach a WebGPURenderer (after init) to draw GLSL materials. */
 export function adopt(renderer) {
   const library = renderer.library, standard = library.fromMaterial.bind(library);
-  library.fromMaterial = (m) => (m.isShaderMaterial || m.isMeshLambertMaterial || m.isMeshBasicMaterial || m.isMeshStandardMaterial || m.isMeshDepthMaterial ? new GLSLMaterial(m) : standard(m));
+  library.fromMaterial = (m) => (m.isShaderMaterial || m.isMeshLambertMaterial || m.isMeshBasicMaterial || m.isMeshStandardMaterial || m.isMeshDepthMaterial || m.isLineBasicMaterial ? new GLSLMaterial(m) : standard(m));
 
-  // two materials with the same shader still have uniforms of their own, and a material drawn both
-  // to the canvas and to a texture needs one of each
-  const nodes = renderer._nodes, key = nodes.getForRenderCacheKey.bind(nodes);
-  nodes.getForRenderCacheKey = (o) => (o.material.isNodeMaterial ? key(o) : `${key(o)}:${o.material.id}:${o.context.renderTarget ? 't' : 'c'}${renderer.clippingPlanes?.length || 0}${surroundings(o.material, o.scene) ? 'e' : ''}${o.object.isInstancedMesh ? `:${o.object.id}:${o.geometry.id}` : o.object.isSkinnedMesh ? `:${o.object.id}` : ''}`);   // (instances are buffers of the mesh)
+  // one program for all the meshes of a material that are drawn alike. (three's own key tells every instanced mesh
+  // apart, and spells out the material's functions; two materials with the same shader still have uniforms of their own)
+  const keyOf = (o) => {
+    const { object: m, material: x, geometry: g } = o;
+    return [x.id, x.version, x.side, +x.transparent, x.blending, +(x.alphaTest > 0), o.scene.id, o.context.id, o.context.renderTarget ? 't' : 'c', renderer.clippingPlanes?.length || 0, surroundings(x, o.scene) ? 'e' : '',
+      m.isInstancedMesh ? (m.instanceColor ? 'ic' : 'i') : m.isSkinnedMesh ? `s${m.id}` : m.isPoints ? 'p' : '', o.getGeometryCacheKey(), o.getDynamicCacheKey()].join(':');
+  };
+  let taught = false;
+  const make = renderer._objects.createRenderObject.bind(renderer._objects), teach = (proto) => { const own = proto.getCacheKey; proto.getCacheKey = function () { return this.material.isNodeMaterial ? own.call(this) : keyOf(this); }; };
+  renderer._objects.createRenderObject = (...a) => { const o = make(...a); if (!taught) { taught = true; teach(Object.getPrototypeOf(o)); if (!o.material.isNodeMaterial) o.initialCacheKey = keyOf(o); } return o; };
+  const refresh = vertexBuffers(renderer), nodes = renderer._nodes;
 
   // three checks a classic material's known properties for changes; ours are in its uniforms, so always look
   const create = nodes._createNodeBuilder.bind(nodes);
@@ -424,6 +394,7 @@ export function adopt(renderer) {
       g.boundingSphere = geometry.boundingSphere; g.boundingBox = geometry.boundingBox;
       geometry = object.geometry = g;
     }
+    if (object.isInstancedMesh) refresh(object);
     drawObject(object, scene, camera, geometry, ...rest);
   };
 

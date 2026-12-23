@@ -1065,6 +1065,10 @@ export class Cascades {
         }
       }
     }
+    // one mesh for each material: fifty planks and posts are fifty draw calls, in every pass
+    const by = new Map();
+    for (const m of [...g.children]) if (m.isMesh && !Array.isArray(m.material)) { m.updateMatrix(); if (!by.has(m.material)) by.set(m.material, []); by.get(m.material).push(m); }
+    for (const [m, list] of by) if (list.length > 1) { g.remove(...list); g.add(new THREE.Mesh(mergeGeometries(list.map((o) => o.geometry.applyMatrix4(o.matrix))), m)); }
     g.position.set(best.x, deckY - (best.road ? 0 : 0.2), best.z);
     g.rotation.y = -Math.atan2(tz, tx);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
+import { SHEET } from './physatmo.js';
 import { CIRRUS_GLSL } from './sky.js';
 
 /*
  * Image-based light. The game's own sky is the HDR image: a photographed one would be right for a
  * single hour of a single day, and this sun moves. The sky, its cirrus, the horizon haze and the
- * sunlit ground below are captured into a small panorama, which is filtered into an atlas of seven
- * bands (128 x 64 each, a full turn wide, so wrapping round needs no seam):
+ * sunlit ground below are captured into a small panorama, which is filtered into seven bands of the
+ * sky's sheet (SHEET in physatmo.js; each a full turn wide, so wrapping round needs no seam):
  *
  *   0..5   what a surface of roughness 0.1 .. 1 mirrors (GGX, split sum)
  *   6      the light that falls on a surface facing each way (diffuse irradiance / pi)
@@ -14,20 +15,19 @@ import { CIRRUS_GLSL } from './sky.js';
  * The sun itself is left out: it is a light with a shadow, and its highlight is worked out exactly.
  * One band is refreshed per frame, and only while the light is changing.
  */
-const W = 128, H = 64, BANDS = 7;
+const W = 128, H = SHEET.band, BANDS = SHEET.bands;
 
 const PANO = /* glsl */ `
   const float SL_PI = 3.14159265;
   vec3 slDir(vec2 uv) { float a = (uv.x - 0.5) * 2.0 * SL_PI, t = (1.0 - uv.y) * SL_PI; return vec3(sin(t) * sin(a), cos(t), sin(t) * cos(a)); }
   vec2 slUV(vec3 d) { return vec2(atan(d.x, d.z) / (2.0 * SL_PI) + 0.5, 1.0 - acos(clamp(d.y, -1.0, 1.0)) / SL_PI); }`;
 
-/** For materials: skyMirror(direction, roughness) and skyFrom(normal). */
+/** For materials, after ATMO_PARS (which has uSkyView): skyMirror(direction, roughness) and skyFrom(normal). */
 export const SKYLIGHT_GLSL = /* glsl */ `
-  uniform sampler2D uSkyLight;
   // (the panorama's u, without the jump in its derivatives where it closes: there is only one level)
   vec3 slBand(vec3 d, float band) {
     vec2 uv = vec2(atan(d.x, d.z) * 0.15915494 + 0.5, 1.0 - acos(clamp(d.y, -1.0, 1.0)) * 0.31830989);
-    return textureLod(uSkyLight, vec2(uv.x, (band + clamp(uv.y, ${(0.5 / H).toFixed(6)}, ${(1 - 0.5 / H).toFixed(6)})) / ${BANDS}.0), 0.0).rgb;
+    return textureLod(uSkyView, vec2(uv.x, (${SHEET.sky}.0 + ${H}.0 * band + clamp(uv.y * ${H}.0, 0.5, ${H - 0.5})) / ${SHEET.h}.0), 0.0).rgb;
   }
   vec3 skyMirror(vec3 d, float rough) {
     float l = clamp((rough - 0.1) / 0.18, 0.0, 5.0), a = floor(l);
@@ -39,19 +39,16 @@ export class SkyLight {
   /** What materials and passes share, to be in place before any material is made. */
   static declare(uniforms) {
     Object.assign(uniforms, {
-      uSkyLight: { value: null }, uSeed: { value: 0 },
-      uPast: { value: null }, uPastZ: { value: null }, uPastVP: { value: new THREE.Matrix4() }, uMirror: { value: 0 },   // shaders/mirror.glsl.js
+      uSeed: { value: 0 }, uPast: { value: null }, uPastVP: { value: new THREE.Matrix4() }, uMirror: { value: 0 },   // shaders/mirror.glsl.js
     });
   }
 
-  constructor(renderer, atmo, sky) {
-    Object.assign(this, { renderer, atmo });
+  constructor(renderer, atmo, sky, phys) {
+    Object.assign(this, { renderer, atmo, atlas: phys.skyRT });
     const hdr = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.pano = new THREE.WebGLRenderTarget(W * 2, H * 2, { ...hdr, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-    this.atlas = new THREE.WebGLRenderTarget(W, H * BANDS, hdr);
-    this.pano.texture.wrapS = this.atlas.texture.wrapS = THREE.RepeatWrapping;
+    this.pano.texture.wrapS = THREE.RepeatWrapping;
     this.ground = { value: new THREE.Color() };
-    atmo.uniforms.uSkyLight.value = this.atlas.texture;
     const vs = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     const pass = (uniforms, fragmentShader, vertexShader = vs) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
     this.capture = pass({ ...sky.material.uniforms, uGround: this.ground }, /* glsl */ `
@@ -156,7 +153,7 @@ export class SkyLight {
       } else {
         this.quad.material = this.filter;
         this.filter.uniforms.uBand.value = this.band;
-        this.atlas.viewport.set(0, this.band * H, W, H);
+        this.atlas.viewport.set(0, SHEET.sky + this.band * H, SHEET.w, H);
         r.setRenderTarget(this.atlas);
       }
       r.render(this.scene, this.cam);
