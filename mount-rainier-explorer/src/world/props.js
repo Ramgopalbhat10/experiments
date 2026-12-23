@@ -220,6 +220,12 @@ export async function loadCards(assets, { anisotropy = 8 } = {}) {
     const by = (prefix) => list.filter((r) => r.card.startsWith(prefix));
     return { map, normalMap, rects: list, by, size: map.image.width };
   };
-  const [bough, leaf, grass, meadow, maple] = await Promise.all([atlas('bough_cards'), atlas('leaf_cards'), atlas('grass_cards'), atlas('meadow_cards'), atlas('maple_cards')]);
-  return { bough, leaf, grass, meadow, maple };
+  const one = async (name, wrap) => {
+    const t = await texLoader.loadAsync(`${assets}/tex/${name}_c.webp`);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy;
+    if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  };
+  const [bough, leaf, grass, meadow, maple, frond] = await Promise.all([atlas('bough_cards'), atlas('leaf_cards'), atlas('grass_cards'), atlas('meadow_cards'), one('maple_leaf'), one('frond', true)]);
+  return { bough, leaf, grass, meadow, maple, frond };
 }

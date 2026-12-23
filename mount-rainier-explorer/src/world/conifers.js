@@ -39,18 +39,19 @@ export function boughConifer(cards, {
   const wob = (a, y) => 1 + lean.reduce((s, l) => s + Math.sin(a * l[1] + l[0]) * Math.sin(y * l[2] + l[3]), 0) * 0.07;
   const crownR = (t) => radius * Math.max(0.03, profile(t));
 
-  const bough = (y, a, L, W, roll, rect, isTop, slope, from = null) => {
+  const limbs = [];
+  const bough = (y, a, L, W, roll, rect, isTop, slope, from = null, sg = segs) => {
     const dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
     const [u0, v0, uw, vh] = rect.uv, ax = rect.axis ?? 0.5;
     const cr = Math.cos(roll), sr = Math.sin(roll);
     const rows = [];
     let px = from ? from[0] : dx * trunkR * 0.6, py = from ? from[1] : y, pz = from ? from[2] : dz * trunkR * 0.6;
-    for (let k = 0; k <= segs; k++) {
-      const q = k / segs;
+    for (let k = 0; k <= sg; k++) {
+      const q = k / sg;
       rows.push([px, py, pz, q]);
       // sags out from the trunk, then the tip lifts toward the light
       const e = slope * (1.15 - q * 0.5) - upturn * q * q;
-      px += dx * Math.cos(e) * L / segs; pz += dz * Math.cos(e) * L / segs; py -= Math.sin(e) * L / segs;
+      px += dx * Math.cos(e) * L / sg; pz += dz * Math.cos(e) * L / sg; py -= Math.sin(e) * L / sg;
     }
     const vert = ([x, y0, z, q], v) => {
       const o = (v - ax) * W;
@@ -73,9 +74,9 @@ export function boughConifer(cards, {
         C.push(w[8], w[8], w[8]); F.push(w[9] * Math.min(1, w[1] * 1.4 + 0.15));
       }
     };
-    for (let k = 0; k < segs; k++) {
+    for (let k = 0; k < sg; k++) {
       const A = vert(rows[k], 0), B = vert(rows[k + 1], 0);
-      if (isTop && segs > 2) {
+      if (isTop && sg > 2) {
         const Am = vert(rows[k], ax), Bm = vert(rows[k + 1], ax), At = vert(rows[k], 1), Bt = vert(rows[k + 1], 1);
         put(A, B, Bm, A, Bm, Am, Am, Bm, Bt, Am, Bt, At);
       } else {
@@ -102,13 +103,30 @@ export function boughConifer(cards, {
       const slope = droop * (0.7 + rnd() * 0.6) * (1.1 - 0.75 * tb);
       const ar = (rect.size[1] / rect.size[0]) * width;
       if (split && L > radius * 0.25) {
-        // the long limbs of an old tree fork: a frond at the tip and side fronds along it,
-        // so its needles stay the size of needles
-        const limb = bough(yb, a, L * 0.62, L * 0.62 * ar * 0.9, (rnd() - 0.5) * 0.4, rect, true, slope);
-        for (const [q, turn, len] of [[segs, 0, 0.44], [segs - 1, 1, 0.46], [segs - 1, -1, 0.46], [1, 1, 0.42], [1, -1, 0.42]]) {
-          const r2 = tops[Math.floor(rnd() * tops.length)], l2 = L * len * (0.8 + rnd() * 0.4), p = limb[q];
-          bough(0, a + turn * (0.6 + rnd() * 0.45), l2, l2 * ar, (rnd() - 0.5) * 0.5, r2, true, slope * (0.8 + rnd() * 0.5), [p[0], p[1] - 0.001, p[2]]);
+        // the long limb of an old tree is wood, with sprays of real size along both sides of it:
+        // longest a third of the way out, hanging a little, their undersides trailing
+        const limb = [], n = 6, dx = Math.cos(a), dz = Math.sin(a);
+        let px = dx * trunkR * 0.6, py = yb, pz = dz * trunkR * 0.6, turn = a;
+        for (let k = 0; k <= n; k++) {
+          limb.push([px, py, pz, turn]);
+          const q = k / n, e = slope * (1.15 - q * 0.5) - upturn * q * q;
+          turn += (rnd() - 0.5) * 0.16;
+          px += Math.cos(turn) * Math.cos(e) * L / n; pz += Math.sin(turn) * Math.cos(e) * L / n; py -= Math.sin(e) * L / n;
         }
+        limbs.push([limb, trunkR * (0.1 + 0.16 * Math.min(1, L / radius))]);
+        const on = (q) => { const f = Math.min(q, 0.9999) * n, k = Math.floor(f), g = f - k, A = limb[k], B = limb[k + 1]; return [0, 1, 2, 3].map((c) => A[c] + (B[c] - A[c]) * g); };
+        const m = 13;
+        for (let k = 0; k < m; k++) {
+          const q = 0.2 + 0.78 * (k + rnd() * 0.7) / m, side = k % 2 ? 1 : -1, p = on(q);
+          const l2 = L * (0.15 + 0.27 * (1 - q) * Math.min(1, q * 2.6 + 0.2)) * (0.75 + rnd() * 0.5), r2 = tops[Math.floor(rnd() * tops.length)];
+          bough(0, p[3] + side * (0.5 + 0.55 * (1 - q) + rnd() * 0.35), l2, l2 * ar * 1.05, (rnd() - 0.5) * 0.7, r2, true, slope * (0.6 + rnd() * 0.8) + 0.08, p, 2);
+          if (k % 3 === 1 && drapes.length) {
+            const s2 = drapes[Math.floor(rnd() * drapes.length)], l3 = l2 * 1.1;
+            bough(0, p[3] + side * (0.3 + rnd() * 0.5), l3, l3 * (s2.size[1] / s2.size[0]) * width, Math.PI / 2 + (rnd() - 0.5) * 0.8, s2, false, slope + 0.1, p, 2);
+          }
+        }
+        const p = on(0.9); bough(0, p[3], L * 0.24, L * 0.24 * ar, (rnd() - 0.5) * 0.5, rect, true, slope * 0.8, p, 2);
+        continue;
       } else bough(yb, a, L, L * ar, (rnd() - 0.5) * 0.5, rect, true, slope);
       if (rnd() < sides && drapes.length) {
         const s = drapes[Math.floor(rnd() * drapes.length)];
@@ -146,6 +164,20 @@ export function boughConifer(cards, {
       c.setXYZ(i, c.getX(i) * s, c.getY(i) * s, c.getZ(i) * s);
     }
   }
+  // the limbs themselves: three-sided, tapering, following their curve
+  if (limbs.length) {
+    const LP = [], LN = [], LU = [], LC = [], LF = [];
+    for (const [pts, r0] of limbs) {
+      const ring = (k) => { const q = k / (pts.length - 1), rr = r0 * (1 - 0.82 * q), [x, y, z, t] = pts[k]; return [0, 1, 2].map((i) => { const w = i * 2.0944 + 0.5, u = Math.cos(w), v = Math.sin(w); return [x - Math.sin(t) * u * rr, y + v * rr, z + Math.cos(t) * u * rr, -Math.sin(t) * u, v, Math.cos(t) * u, i / 3 * 0.4, q * 2, 1 - 0.55 * q]; }); };
+      for (let k = 0; k < pts.length - 1; k += 2) {
+        const A = ring(k), B = ring(Math.min(k + 2, pts.length - 1));
+        for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; for (const w of [A[i], B[i], B[j], A[i], B[j], A[j]]) { LP.push(w[0], w[1], w[2]); LN.push(w[3], w[4], w[5]); LU.push(w[6], w[7]); LC.push(barkColor[0] * 0.55 * w[8], barkColor[1] * 0.55 * w[8], barkColor[2] * 0.55 * w[8]); LF.push(0); } }
+      }
+    }
+    const lg = new THREE.BufferGeometry();
+    for (const [k, v, n] of [['position', LP, 3], ['normal', LN, 3], ['uv', LU, 2], ['color', LC, 3], ['aFoliage', LF, 1]]) lg.setAttribute(k, new THREE.Float32BufferAttribute(v, n));
+    wood.push(lg);
+  }
   for (let i = 0; i < stubs; i++) {
     const y = 0.1 + rnd() * Math.max(0.02, crownBase - 0.08), l = 0.01 + rnd() * rnd() * 0.055;
     wood.push(bark(trunkR * 0.1, trunkR * 0.03, l, 3, [0.13, 0.11, 0.1]).rotateZ(-1.8 - rnd() * 0.5).rotateY(rnd() * 6.283).translate(0, y, 0));
@@ -154,10 +186,12 @@ export function boughConifer(cards, {
 }
 
 /**
- * A small broad-leaved tree of unit height: a few leaning stems that fork into
- * limbs, each ending in sprays of scanned leaves. Groups 0 = bark, 1 = leaves.
+ * A small broad-leaved tree (or bush) of unit height: a few leaning stems that fork into limbs and
+ * twigs, with a scanned leaf at every node, in opposite pairs. Each leaf is a quad creased on its
+ * midrib that hangs at its own angle. Groups 0 = bark, 1 = leaves.
+ * aInfo = (daylight that reaches it, own random number, stalk 0 .. tip 1).
  */
-export function leafyTree(cards, seed = 5) {
+export function leafyTree({ seed = 5, stems = 3, reach = 1, thick = 1, twigs = 5, pairs = 3, leaf = 0.02, fine = true }) {
   const rnd = mulberry32(seed), wood = [], tips = [];
   // a limb: a tapering tube along a curve through its joints
   const limb = (pts, r0, r1, seg, col = [0.115, 0.088, 0.07]) => {
@@ -174,49 +208,71 @@ export function leafyTree(cards, seed = 5) {
     }
     const g = new THREE.BufferGeometry(); g.setIndex(I);
     for (const [k, v, s] of [['position', P, 3], ['normal', N, 3], ['uv', T, 2], ['color', P.map((_, i) => col[i % 3]), 3], ['aFoliage', new Array(P.length / 3).fill(0), 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, s));
-    wood.push(g.toNonIndexed());
+    wood.push(g);
+  };
+  // twigs are too thin for any of that: three sides, straight, all in one geometry
+  const TW = { P: [], N: [], U: [], C: [], I: [] };
+  const twig = (a, b, yaw, r) => {
+    const o = TW.P.length / 3, sx = -Math.sin(yaw), sz = Math.cos(yaw);
+    for (const [p, w, q] of [[a, r, 0], [b, r * 0.4, 1]]) for (const [f, g] of [[0, 1], [0.87, -0.5], [-0.87, -0.5]]) {
+      TW.P.push(p.x + sx * f * w, p.y + g * w, p.z + sz * f * w); TW.N.push(sx * f, g, sz * f); TW.U.push(f * 0.1, q); TW.C.push(0.13, 0.07, 0.05);
+    }
+    for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; TW.I.push(o + i, o + i + 3, o + j, o + j, o + i + 3, o + j + 3); }
   };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  for (let s = 0; s < 3; s++) {
-    const az = s * 2.1 + rnd() * 0.8, lean = 0.05 + rnd() * 0.1;
-    let p = V(Math.cos(az) * 0.012, -0.01, Math.sin(az) * 0.012), r = 0.013 - s * 0.002;
-    const n = 5, topY = 0.86 - s * 0.12, stem = [p];
+  for (let s = 0; s < stems; s++) {
+    const az = s * 6.3 / stems + rnd() * 0.8, lean = (0.05 + rnd() * 0.1) * reach;
+    let p = V(Math.cos(az) * 0.012, -0.01, Math.sin(az) * 0.012), r = (0.013 - s * 0.006 / stems) * thick;
+    const n = 5, topY = 0.86 - s * 0.36 / stems, stem = [p];
     for (let k = 1; k <= n; k++) {
-      const q = k / n, w = lean + q * 0.12, b = V(Math.cos(az) * w + (rnd() - 0.5) * 0.03, topY * q, Math.sin(az) * w + (rnd() - 0.5) * 0.03);
+      const q = k / n, w = lean + q * 0.12 * reach, b = V(Math.cos(az) * w + (rnd() - 0.5) * 0.03, topY * q, Math.sin(az) * w + (rnd() - 0.5) * 0.03);
       stem.push(b);
       if (q > 0.3) for (let j = 0; j < 4; j++) {
-        const a = rnd() * 6.283, l = (0.12 + rnd() * 0.17) * (1.25 - q * 0.6), e = b.clone().add(V(Math.cos(a) * l, l * (0.25 + rnd() * 0.5), Math.sin(a) * l));
+        const a = rnd() * 6.283, l = (0.12 + rnd() * 0.17) * (1.25 - q * 0.6) * (0.6 + 0.4 * reach), e = b.clone().add(V(Math.cos(a) * l, l * (0.25 + rnd() * 0.5), Math.sin(a) * l));
         const m = b.clone().lerp(e, 0.5); m.y += l * 0.1;
-        limb([b, m, e], r * 0.42, r * 0.1, 4);
-        tips.push(e, b.clone().lerp(e, 0.6));
+        limb([b, m, e], r * 0.42, r * 0.1, fine ? 4 : 3);
+        tips.push([e, a, 1], [b.clone().lerp(e, 0.6), a + (j % 2 ? 1 : -1), 0.8]);
       }
       p = b; r *= 0.8;
     }
-    limb(stem, 0.013 - s * 0.002, r, 7);
-    tips.push(p);
+    limb(stem, (0.013 - s * 0.006 / stems) * thick, r, fine ? 7 : 5);
+    tips.push([p, az, 0.9]);
   }
-  const P = [], N = [], U = [], I = [], top = cards.by('maple');
-  const c0 = V(0, 0.58, 0), n = V(0, 0, 0);
-  for (const t of tips) {
-    for (let k = 0; k < 6; k++) {
-      // tiers of flat sprays, a few hanging
-      const flat = k % 3 > 0, c = top[Math.floor(rnd() * top.length)];
-      const w = (0.055 + rnd() * 0.045), h = w * c.size[1] / c.size[0], a = rnd() * 6.283, tl = flat ? (rnd() - 0.5) * 2.1 : 1.571 + (rnd() - 0.5) * 1.6;
-      const vary = 0.42 + rnd() * 0.95;
-      const ux = Math.cos(a), uz = Math.sin(a), vx = -uz * Math.cos(tl), vy = Math.sin(tl), vz = ux * Math.cos(tl);
-      const drop = (flat ? 0 : -h * 0.45) + (rnd() - 0.5) * 0.05;
-      const jx = (rnd() + rnd() - 1) * 0.13, jy = (rnd() + rnd() - 1) * 0.1, jz = (rnd() + rnd() - 1) * 0.13;
-      const at = (i, j) => V(t.x + jx + ux * w * i + vx * h * j, t.y + jy + drop + vy * h * j, t.z + jz + uz * w * i + vz * h * j);
-      const q = [at(-0.5, flat ? -0.5 : 0), at(0.5, flat ? -0.5 : 0), at(0.5, flat ? 0.5 : 1), at(-0.5, flat ? 0.5 : 1)], uv = c.uv, e = 0.0012;
-      const Q = [[uv[0] + e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + e], [uv[0] + uv[2] - e, uv[1] + uv[3] - e], [uv[0] + e, uv[1] + uv[3] - e]];
-      for (const i of [0, 1, 2, 0, 2, 3]) {
-        const p = q[i];
-        n.copy(p).sub(c0); n.y = n.y * 0.8 + 0.12; n.normalize();
-        P.push(p.x, p.y, p.z); N.push(n.x, n.y, n.z); U.push(...Q[i]);
-        // sprays differ in tone, and those deep in the crown sit in its shade
-        const dc = p.distanceTo(c0);
-        I.push((flat ? 11.9 : 12.5) * vary * (0.45 + 0.75 * Math.min(1, dc * 2.6)), Math.min(1, 0.2 + dc * 1.8));
+  const P = [], N = [], U = [], I = [], X = [];
+  const c0 = V(0, 0.56, 0), d = V(0, 0, 0), sd = V(0, 0, 0), up = V(0, 0, 0), dome = V(0, 0, 0), n = V(0, 0, 0);
+  const one = (o, yaw, L, droop, tw) => {
+    const k = Math.floor(rnd() * 8), u0 = (k % 4) / 4, v0 = k < 4 ? 0.5 : 0, own = rnd();
+    d.set(Math.cos(yaw) * Math.cos(droop), -Math.sin(droop), Math.sin(yaw) * Math.cos(droop));
+    sd.set(-Math.sin(yaw), 0, Math.cos(yaw)); up.crossVectors(sd, d).normalize(); if (up.y < 0) up.negate();
+    // each leaf rolls a little about its own stalk
+    const cr = Math.cos(tw), sr = Math.sin(tw), ax = sd.x * cr + up.x * sr, ay = sd.y * cr + up.y * sr, az = sd.z * cr + up.z * sr;
+    up.set(up.x * cr - sd.x * sr, up.y * cr - sd.y * sr, up.z * cr - sd.z * sr);
+    const b = P.length / 3, fold = 0.1 + rnd() * 0.16;
+    dome.copy(o).sub(c0); const dc = dome.length(); dome.y = dome.y * 0.8 + 0.14; dome.normalize();
+    // daylight comes from above and outside: the heart of the crown is dim
+    const lit = Math.min(1.15, 0.42 + 1.8 * dc * (0.75 + 0.35 * dome.y) + 0.25 * Math.max(0, o.y - 0.6));
+    for (const [f, g] of [[0, 0], [0.5, 0.5], [1, 0], [0.5, -0.5]]) {
+      const h = Math.abs(g) * fold * 2 - f * f * 0.12;
+      P.push(o.x + (d.x * f + ax * g + up.x * h) * L, o.y + (d.y * f + ay * g + up.y * h) * L, o.z + (d.z * f + az * g + up.z * h) * L);
+      n.copy(up).addScaledVector(V(ax, ay, az), -g * fold * 1.6).multiplyScalar(0.62).addScaledVector(dome, 0.5).normalize();
+      N.push(n.x, n.y, n.z); I.push(lit, own, f);
+    }
+    // the cell's diagonal is the midrib: lower left = stalk, upper right = tip
+    const e = 0.002, w = 0.25 - e, q = 0.5 - e;
+    U.push(u0 + e, v0 + e, u0 + e, v0 + q, u0 + w, v0 + q, u0 + w, v0 + e);
+    X.push(b, b + 2, b + 1, b, b + 3, b + 2);
+  };
+  for (const [t, a0, size] of tips) {
+    for (let k = 0; k < twigs; k++) {
+      // twigs spread flat, in tiers, the way a tree in shade lays its leaves out to the light
+      const a = a0 + (k ? (rnd() - 0.5) * 4.6 : 0), l = (0.055 + rnd() * 0.06) * size * (0.7 + 0.3 * reach), lift = (rnd() - 0.42) * 0.5;
+      const e = V(t.x + Math.cos(a) * l, t.y + l * lift, t.z + Math.sin(a) * l);
+      if (fine) twig(t, e, a, 0.0011 * thick);
+      for (let i = 1; i <= pairs; i++) {
+        const q = i / pairs, o = t.clone().lerp(e, q);
+        for (const s of [-1, 1]) one(o, a + s * (0.75 + rnd() * 0.6), leaf * (0.62 + rnd() * 0.62), 0.05 + rnd() * rnd() * 1.1, (rnd() - 0.5) * 0.9);
       }
+      one(e, a + (rnd() - 0.5) * 0.4, leaf * (0.8 + rnd() * 0.5), 0.1 + rnd() * 0.5, (rnd() - 0.5) * 0.7);
     }
   }
   const g = new THREE.BufferGeometry(), cnt = P.length / 3;
@@ -225,10 +281,71 @@ export function leafyTree(cards, seed = 5) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(cnt * 3).fill(1), 3));
   g.setAttribute('aFoliage', new THREE.Float32BufferAttribute(new Float32Array(cnt).fill(1), 1));
-  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(I, 2));
+  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(I, 3));
+  g.setIndex(X);
+  if (TW.I.length) {
+    const tg = new THREE.BufferGeometry(); tg.setIndex(TW.I);
+    for (const [k, v, n] of [['position', TW.P, 3], ['normal', TW.N, 3], ['uv', TW.U, 2], ['color', TW.C, 3], ['aFoliage', new Array(TW.P.length / 3).fill(0), 1]]) tg.setAttribute(k, new THREE.Float32BufferAttribute(v, n));
+    wood.push(tg);
+  }
   const w = mergeGeometries(wood);
-  w.setAttribute('aInfo', new THREE.Float32BufferAttribute(new Float32Array(w.attributes.position.count * 2), 2));
+  w.setAttribute('aInfo', new THREE.Float32BufferAttribute(new Float32Array(w.attributes.position.count * 3), 3));
   return mergeGeometries([w, g], true);
+}
+
+/** Broad leaves from the maple atlas: the scan's own autumn colours, leaned toward the tree's. */
+export function leafMaterial(atmo, map, key, sway) {
+  const m = lambert(atmo, { map, alphaTest: 0.42, side: THREE.DoubleSide }, {
+    key: `mapleleaf-${key}`,
+    vertexPars: 'attribute vec3 aInfo;\nvarying vec3 vInfo;\nvarying vec3 vTint;',
+    colorVertex: 'vColor.rgb = vec3(1.0);',
+    vertexBegin: /* glsl */ `
+      vInfo = aInfo;
+      #ifdef USE_INSTANCING
+      {
+        #ifdef USE_INSTANCING_COLOR
+          vTint = instanceColor;
+        #endif
+        vec2 ip = instanceMatrix[3].xz;
+        float gust = sin(uTime * 0.9 - dot(ip, vec2(0.11, 0.07)) + 2.0 * vnoise(ip * 0.05 + uTime * 0.12)), k = position.y * position.y * ${sway.toFixed(3)};
+        transformed.x += (gust * 0.75 + 0.4) * k; transformed.z += gust * 0.4 * k;
+        // every leaf trembles on its own stalk, more in a gust
+        float t_ = uTime * (2.6 + 3.0 * aInfo.y) + aInfo.y * 61.0;
+        transformed += vec3(sin(t_) * 0.4, sin(t_ * 1.13 + 1.0), cos(t_ * 0.9) * 0.4) * aInfo.z * ${key === 'bush' ? '0.0045' : '0.0016'} * (0.45 + 0.55 * max(gust, 0.0));
+        ${key === 'bush' ? 'transformed += plantPush(transformed, 0.5);' : ''}
+      }
+      #endif`,
+    fragmentPars: 'varying vec3 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor, uAmbient;\nuniform float uSeason;',
+    colorFragment: /* glsl */ `
+      {
+        if (uSeason > 1.5) discard;
+        vec2 dx = dFdx(vMapUv * vec2(2048.0, 1024.0)), dy = dFdy(vMapUv * vec2(2048.0, 1024.0));
+        float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
+        vec3 tx = diffuseColor.rgb * 5.0;                     // the atlas averages 0.2
+        float l = dot(tx, vec3(0.3, 0.59, 0.11)), L = dot(vTint, vec3(0.3, 0.59, 0.11)), own = fract(vInfo.y * 7.31);
+        vec3 c = vTint * mix(0.3 + 0.7 * l, 1.0, 0.7 * smoothstep(3.0, 6.0, mip));
+        if (uSeason > 0.5) {
+          // the leaves on one tree turn one by one
+          float turned = smoothstep(0.75, 1.5, vTint.r / max(vTint.g, 0.001)), g_ = smoothstep(0.35, 0.75, vInfo.y + 0.55 * turned - 0.2);
+          vec3 real = mix(vec3(l), tx, 0.86) * mix(vec3(0.72, 1.06, 0.8), vec3(1.06, 0.95, 0.85), g_) * mix(vec3(1.0), vTint / L, 0.42);
+          c = mix(c, real * L, 0.78);
+        }
+        diffuseColor.rgb = c * (0.74 + 0.52 * own) * vInfo.x * 1.4;
+        diffuseColor.a *= 1.0 + mip * 0.2;
+      }`,
+    normalFragment: 'normal = normalize(vNormal);',
+    lightsEnd: /* glsl */ `{
+      // light comes through a leaf, yellower than it lands on it
+      vec3 V_ = normalize(vWorldPos - cameraPosition), N_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+      float back = max(dot(V_, uSunDir), 0.0); back *= back;
+      float under = smoothstep(0.1, -0.35, dot(N_, -V_));     // seen from beneath, against the light
+      float s_ = sunSeen * terrainShadowAt(vWorldPos) * vInfo.x;
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.18, 1.04, 0.62) * uLightColor * s_ * (0.06 + 0.2 * under + 0.24 * back);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmbient * vec3(0.075, 0.065, 0.035) * (0.4 + 0.6 * under);
+    }`,
+  });
+  m.alphaToCoverage = true;
+  return m;
 }
 
 /* ------------------------------------------------------------------------ */

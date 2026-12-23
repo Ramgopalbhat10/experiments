@@ -3,6 +3,7 @@ import { work } from '../core/work.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
 import { mosaicTexture } from './mosaic.js';
+import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
 import { mulberry32, hash2, smoothstep, clamp, fbm, valueNoise } from '../core/noise.js';
 
 /*
@@ -175,7 +176,7 @@ export class Cascades {
         float rim = 1.0 - dot(vDrop.xy, vDrop.xy), kn = vnoise(q * 1.6) * 0.6 + vnoise(q * 4.3) * 0.4;
         float k = rim * 0.75 + (kn - 0.5) * 1.5;
         diffuseColor.rgb = mix(vec3(0.62, 0.72, 0.78), vec3(0.95, 0.96, 0.97), vLit) * vLit * mix(0.7, 1.12, smoothstep(0.3, 0.75, vnoise(q * 2.7 + 11.0) * 0.6 + vDrop.y * 0.25 + 0.2));
-        diffuseColor.a = smoothstep(0.32, 0.62, k) * smoothstep(0.0, 0.25, rim) * vDrop.w * 0.72;
+        diffuseColor.a = smoothstep(0.22, 0.78, k) * smoothstep(0.0, 0.4, rim) * vDrop.w * 0.78;
         if (diffuseColor.a < 0.01) discard;`,
       lightsEnd: /* glsl */ `{
         // drops scatter most of the light onward: they blaze against the sun
@@ -215,6 +216,72 @@ export class Cascades {
         wall += vec3(0.5) * exp(-vPool.y * 0.28) * (uAmbient * 0.3 + uLightColor * 0.08 * sh_);
         reflectedLight.indirectDiffuse += mix(wall, skyColor(Rf), open) * fr * (1.0 - gFoam);
       }`,
+    });
+    // where the fall lands: a heaving white boil along the whole line of impact, its foam carried
+    // outward and torn into lace. vBoil = across -1..1, metres out from the line, metres from its nearer end
+    this.boilMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
+      key: 'boil',
+      pullToCamera: 0.9994,
+      uniforms: { uMosaic: { value: mosaicTexture() } },
+      vertexPars: 'attribute vec3 aBoil; attribute vec2 aOut; varying vec3 vBoil; varying vec2 vOut; varying float vHeave;',
+      vertexBegin: `vBoil = aBoil; vOut = aOut;
+        {
+          float near_ = exp(-abs(aBoil.y) * 0.75) * smoothstep(0.0, 1.2, aBoil.z), h_ = vnoise(position.xz * 1.5 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + vnoise(position.xz * 3.7 - uTime * 2.6) * 0.4;
+          vHeave = h_;
+          transformed.y += near_ * (0.06 + 0.62 * h_ * h_) + 0.02 * sin(aBoil.y * 2.2 - uTime * 3.4) * exp(-max(aBoil.y, 0.0) * 0.2);
+        }`,
+      fragmentPars: `varying vec3 vBoil; varying vec2 vOut; varying float vHeave; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; uniform float uSeason;
+        float lace(vec2 p) { return texture2D(uMosaic, p / 5.1).r * 0.36 + texture2D(uMosaic, p / 1.9 + 0.37).g * 0.38 + texture2D(uMosaic, p / 0.7 + 0.71).b * 0.26; }`,
+      colorFragment: /* glsl */ `
+        float d_ = max(vBoil.y, 0.0), cover = exp(-max(d_ - 0.8, 0.0) * 0.17) * smoothstep(0.0, 2.2, vBoil.z + 0.6) * smoothstep(-1.6, -0.5, vBoil.y);
+        // foam rides the outflow: two copies of the pattern, each let drift a while and then swapped under cover of the other
+        float sp_ = 0.25 + 1.3 * exp(-d_ * 0.35), p0 = fract(uTime * 0.31), p1 = fract(p0 + 0.5);
+        float f_ = mix(lace(vWorldPos.xz - vOut * sp_ * (p0 - 0.5) * 3.2), lace(vWorldPos.xz + 3.7 - vOut * sp_ * (p1 - 0.5) * 3.2), abs(p0 - 0.5) * 2.0);
+        float far_ = smoothstep(10.0, 45.0, length(vWorldPos - cameraPosition));
+        float g_ = smoothstep(0.98 - cover * 0.98 - 0.1 * far_, 1.24 - cover * 0.9 + 0.1 * far_, f_ + 0.32 * (vHeave - 0.4) * exp(-d_ * 0.6));
+        // under and between the foam the water is full of air: pale, milky green
+        float milk = 0.5 * cover * cover;
+        diffuseColor.a = max(g_ * 0.96, milk) * step(uSeason, 1.5) * smoothstep(1.0, 0.72, vBoil.x * vBoil.x) * smoothstep(0.0, 0.3, cover - 0.06);
+        diffuseColor.rgb = mix(vec3(0.2, 0.29, 0.27), vec3(0.8, 0.83, 0.84) * (0.55 + 0.5 * smoothstep(0.3, 0.75, f_)), g_ * 0.96 / max(g_ * 0.96 + milk * (1.0 - g_), 1e-3));
+        if (diffuseColor.a < 0.008) discard;`,
+      lightsEnd: 'reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * terrainShadowAt(vWorldPos) * 0.05 + uAmbient * 0.08);',
+    });
+    // spray thrown up from the boil: soft clouds that climb, drift out and thin. aPuff: seed, size, speed, rise
+    this.puffMat = new THREE.ShaderMaterial({
+      uniforms: atmo.uniforms, transparent: true, depthWrite: false,
+      vertexShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute vec3 aFrom, aDrift; attribute vec4 aPuff;
+        uniform float uTime, uSeason; varying vec3 vWorldPos; varying vec4 vP; varying float vUp;
+        void main() {
+          float t = fract(uTime * aPuff.z + aPuff.x), e = 1.0 - (1.0 - t) * (1.0 - t);
+          vec3 P = aFrom + aDrift * t + vec3(0.0, aPuff.w * e - 0.25 * aPuff.w * t * t, 0.0);
+          float r = aPuff.y * (0.45 + 1.3 * t);
+          vec3 to = cameraPosition - P; float dist = length(to); to /= dist;
+          vec3 sd = normalize(vec3(to.z, 0.0, -to.x)), up = cross(to, sd);
+          float a = aPuff.x * 40.0 + (aPuff.x - 0.5) * t * 1.5; vec2 c = position.xy, q = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a));
+          vWorldPos = P + (sd * c.x + up * c.y) * r;
+          vP = vec4(q, aPuff.x * 77.0 + t * 0.7, smoothstep(0.0, 0.16, t) * (1.0 - t) * (1.0 - t) * smoothstep(1.0, 5.0, dist) * step(uSeason, 1.5));
+          vUp = 0.5 + 0.5 * c.y;
+          gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        ${NOISE_GLSL}
+        ${ATMO_PARS}
+        uniform vec3 uLightColor, uAmbient; varying vec3 vWorldPos; varying vec4 vP; varying float vUp;
+        void main() {
+          #include <logdepthbuf_fragment>
+          float d = 1.0 - dot(vP.xy, vP.xy); if (d <= 0.0) discard;
+          float n = vnoise(vP.xy * 1.9 + vP.z) * 0.55 + vnoise(vP.xy * 4.6 - vP.z * 1.7) * 0.3 + vnoise(vP.xy * 10.0 + vP.z * 2.3) * 0.15;
+          float a = d * d * smoothstep(0.28, 0.78, n + d * 0.14) * vP.w * 0.5;
+          float fw = pow(max(dot(normalize(vWorldPos - cameraPosition), uSunDir), 0.0), 5.0);
+          vec3 col = uAmbient * (0.24 + 0.1 * vUp) + uLightColor * terrainShadowAt(vWorldPos) * (0.13 + 0.09 * vUp + 0.5 * fw);
+          gl_FragColor = vec4(applyFog(col, vWorldPos), a);
+        }`,
     });
     const wood = (hex) => lambert(atmo, { color: new THREE.Color(hex), flatShading: true }, { key: 'bridgewood' });
     this.deckMat = wood('#7d7163');
@@ -732,7 +799,7 @@ export class Cascades {
     // --- drops: water thrown down the real rock face, under gravity and drag, glancing off every
     // ledge it meets and bursting on the pool. The paths are kept in a texture; the GPU runs thousands
     // of drops along them.
-    const flow = new Float32Array(vnu * vnv);
+    const flow = new Float32Array(vnu * vnv), lands = [];
     {
       let sd = (Math.abs(Math.round(it.x * 13 + it.z * 7)) % 99991) + 1;
       const rn = () => (sd = (sd * 48271) % 2147483647) / 2147483647, gs = () => rn() + rn() + rn() - 1.5;
@@ -771,7 +838,7 @@ export class Cascades {
             }
           }
           if (Math.abs(u) > uw * 0.9) vu *= -0.4, u = clamp(u, -uw * 0.9, uw * 0.9);
-          if (y < poolY && !wet) { wet = t; y = poolY; br = 1; const v0 = Math.min(8, -vy); vy = v0 * (0.12 + rn() * rn() * 0.5); va = va * 0.3 + gs() * v0 * 0.22 + 0.5; vu = vu * 0.3 + gs() * v0 * 0.25; }
+          if (y < poolY && !wet) { wet = t; lands.push([a, u, Math.min(8, -vy)]); y = poolY; br = 1; const v0 = Math.min(8, -vy); vy = v0 * (0.12 + rn() * rn() * 0.5); va = va * 0.3 + gs() * v0 * 0.22 + 0.5; vu = vu * 0.3 + gs() * v0 * 0.25; }
           if (wet && (y < poolY || t - wet > 0.9)) { P.push([a, u, y, br]); break; }
           P.push([a, u, y, br]);
         }
@@ -836,6 +903,45 @@ export class Cascades {
       veil.receiveShadow = true;
       root.add(veil);
     }
+
+    // the boil and its spray, along the line where the drops above came down
+    if (lands.length > 20) {
+      const us = lands.map((q) => q[1]).sort((p, q) => p - q), as = lands.map((q) => q[0]).sort((p, q) => p - q), pick = (F, q) => F[Math.floor((F.length - 1) * q)];
+      const u0 = pick(us, 0.04) - 1.6, u1 = pick(us, 0.96) + 1.6, a0 = pick(as, 0.5), out = clamp(it.poolR * 2, 9, 15), nu2 = clamp(Math.round((u1 - u0) / 0.42), 12, 64), na2 = 26;
+      // the line bows with the rock: how far out the water lands at each place across
+      const line = Float32Array.from({ length: nu2 + 1 }, (_, i) => { const u = u0 + (u1 - u0) * i / nu2; let s = a0 * 0.4, w = 0.4; for (const q of lands) { const g = Math.exp(-((q[1] - u) ** 2) / 1.6); s += clamp(q[0], a0 - 2, a0 + 2) * g; w += g; } return s / w; });
+      const bp = [], bb = [], bo = [], bn = [], bi = [], lvl = poolY + 0.13;
+      for (let j = 0; j <= na2; j++) for (let i = 0; i <= nu2; i++) {
+        const u = u0 + (u1 - u0) * i / nu2, d = -1.6 + (out + 1.6) * Math.pow(j / na2, 1.5), end = Math.min(u - u0, u1 - u), m = (i / nu2) * 2 - 1;
+        const fan = Math.max(d, 0) * 0.45 * m, U = u + fan, A = line[i] + d * (1 - 0.18 * m * m);     // it spreads as it goes
+        bp.push(it.x + dx * A + ux * U, lvl, it.z + dz * A + uz * U); bn.push(0, 1, 0);
+        bb.push(m, d + Math.max(0, 1.2 - end) * 0.8, end);
+        const l = Math.hypot(1, 0.45 * m) || 1; bo.push((dx + ux * 0.45 * m) / l, (dz + uz * 0.45 * m) / l);
+        if (i && j) { const q = j * (nu2 + 1) + i; bi.push(q - nu2 - 2, q - 1, q, q - nu2 - 2, q, q - nu2 - 1); }
+      }
+      const bg = new THREE.BufferGeometry();
+      for (const [k, v, n] of [['position', bp, 3], ['normal', bn, 3], ['aBoil', bb, 3], ['aOut', bo, 2]]) bg.setAttribute(k, new THREE.Float32BufferAttribute(v, n));
+      bg.setIndex(bi); bg.computeBoundingSphere(); bg.boundingSphere.radius += 1;
+      const boil = new THREE.Mesh(bg, this.boilMat);
+      boil.material.side = THREE.DoubleSide; boil.renderOrder = 8; boil.receiveShadow = true;
+      root.add(boil);
+      const np = Math.round(clamp((u1 - u0) * 4.2, 22, 64) * Math.min(1, this.drops * 1.2)), pf = [], pd = [], pq = [], big = Math.sqrt(H / 20);
+      for (let i = 0; i < np; i++) {
+        const q = lands[Math.floor(rnd() * lands.length)], a = clamp(q[0], a0 - 2, a0 + 2.5) + 0.2, s = (0.7 + rnd() * rnd() * 1.7) * clamp(big, 0.8, 1.6), v = (0.5 + rnd() * 1.6) * big;
+        pf.push(it.x + dx * a + ux * q[1], poolY + 0.1, it.z + dz * a + uz * q[1]);
+        const w = (rnd() - 0.5) * 2.4; pd.push(dx * v * 1.6 + ux * w, 0, dz * v * 1.6 + uz * w);
+        pq.push(rnd(), s, 1 / (1.5 + rnd() * 1.6 + s * 0.5), (0.7 + rnd() * rnd() * 2.6) * big);
+      }
+      const sg = new THREE.InstancedBufferGeometry();
+      sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); sg.setIndex([0, 1, 2, 0, 2, 3]);
+      for (const [k, v, n] of [['aFrom', pf, 3], ['aDrift', pd, 3], ['aPuff', pq, 4]]) sg.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(v), n));
+      sg.instanceCount = np;
+      sg.boundingSphere = new THREE.Sphere(new THREE.Vector3(it.x + dx * a0, poolY + 2, it.z + dz * a0), (u1 - u0) / 2 + 9);
+      const puffs = new THREE.Mesh(sg, this.puffMat);
+      puffs.renderOrder = 10;
+      root.add(puffs);
+    }
+    yield;
 
     // plunge pool: a level sheet filling the hollow at the foot
     {

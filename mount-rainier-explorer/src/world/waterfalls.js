@@ -66,13 +66,13 @@ const MIST_VS = /* glsl */ `
     float t = fract(uTime * (0.12 + 0.08 * fract(aSeed * 7.3)) + aSeed);
     vec3 p = position;
     float ang = aSeed * 43.0;
-    p += vec3(cos(ang), 0.0, sin(ang)) * (1.5 + t * 7.0) * uScale;
-    p.y += t * 9.0 * uScale;
+    p += vec3(cos(ang), 0.0, sin(ang)) * (0.5 + t * 3.5) * uScale;
+    p.y += t * 4.5 * uScale;
     vec4 wp = modelMatrix * vec4(p, 1.0);
     vWorldPos = wp.xyz;
     vec4 mv = viewMatrix * wp;
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = uPx * (7.0 + 16.0 * t) * uScale / -mv.z;
+    gl_PointSize = uPx * (1.6 + 4.5 * t) * uScale / -mv.z;
     vA = sin(t * 3.14159) * 0.085;
     vS = aSeed;
     #include <logdepthbuf_vertex>
@@ -92,7 +92,7 @@ const MIST_FS = /* glsl */ `
     float d = 1.0 - smoothstep(0.0, 0.5, length(c));
     // torn, drifting spray rather than round puffs
     d *= d * smoothstep(0.25, 0.75, fbm3(c * 5.0 + vS * 40.0 + vec2(0.0, uTime * 0.25)) + d * 0.25);
-    vec3 col = (uAmbient + uLightColor * 0.5) * 0.95;
+    vec3 col = uAmbient * 0.3 + uLightColor * terrainShadowAt(vWorldPos) * 0.17;
     gl_FragColor = vec4(applyFog(col, vWorldPos), d * vA);
   }`;
 
@@ -135,8 +135,8 @@ export class Waterfalls {
       // named falls get a carved gorge, basalt ledges and cascading strands
       const set = cascades ? cascades.add({ name: p.n || 'Waterfall', x: p.x, z: p.z, drop }, wf) : null;
       if (set) {
-        this._mist(set.bottom, Math.min(2, 0.6 + drop / 40));
-        this.list.push({ name: p.n, x: p.x, z: p.z, y: set.bottom[1] + drop, drop, bottom: set.bottom, mist: this.group.children[this.group.children.length - 1] });
+        // (its spray is built with the gorge: cascades.js)
+        this.list.push({ name: p.n, x: p.x, z: p.z, y: set.bottom[1] + drop, drop, bottom: set.bottom, mist: null });
         continue;
       }
       const base = pos.length / 3;
@@ -165,6 +165,8 @@ export class Waterfalls {
       mist.position.set(bottom[0], bottom[1], bottom[2]);
       mist.frustumCulled = false;
       mist.visible = false;
+      // points are sized in pixels: metres to pixels for whatever is being drawn into
+      mist.onBeforeRender = (r, _s, cam) => { this.mistMat.uniforms.uPx.value = cam.projectionMatrix.elements[5] * 0.5 * (r.getRenderTarget()?.height || r.domElement.height); this.mistMat.uniformsNeedUpdate = true; };
       mist.renderOrder = 7;
       this.group.add(mist);
       this.list.push({ name: p.n, x: p.x, z: p.z, y: wf.pts[0][1], drop, bottom, mist });
@@ -179,21 +181,6 @@ export class Waterfalls {
     this.mesh.renderOrder = 6;
     this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
-  }
-
-  _mist(bottom, scale) {
-    const n = 60;
-    const mg = new THREE.BufferGeometry();
-    const seeds = new Float32Array(n);
-    for (let i = 0; i < n; i++) seeds[i] = Math.random();
-    mg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    mg.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
-    const mist = new THREE.Points(mg, this.mistMat);
-    mist.position.set(bottom[0], bottom[1], bottom[2]);
-    mist.frustumCulled = false;
-    mist.visible = false;
-    mist.renderOrder = 7;
-    this.group.add(mist);
   }
 
   /** Follow the OSM stream downhill from the waterfall node until the drop is reached. */
@@ -268,7 +255,7 @@ export class Waterfalls {
     for (const w of this.list) {
       const d = Math.hypot(w.bottom[0] - cp.x, w.bottom[2] - cp.z);
       w.dist = d;
-      w.mist.visible = d < 900;
+      if (w.mist) w.mist.visible = d < 300;
     }
   }
 

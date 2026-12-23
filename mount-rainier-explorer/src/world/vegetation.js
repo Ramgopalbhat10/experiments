@@ -11,7 +11,7 @@ import {
 import { work } from '../core/work.js';
 import { plantGeometry, plantMaterial, TWIG } from './meadow.js';
 import { barkMaterial, trunkGeometry, withTrunk, woodsAt } from './oldgrowth.js';
-import { leafyTree, boughConifer, bakeViews, FarTrees, SNOW_LOAD } from './conifers.js';
+import { leafyTree, leafMaterial, boughConifer, bakeViews, FarTrees, SNOW_LOAD } from './conifers.js';
 
 const CELL = 100;
 const GCELL = 12;
@@ -253,6 +253,14 @@ export class Vegetation {
         vec2 ddx = dFdx(vMapUv * ${fir.size.toFixed(1)}), ddy = dFdy(vMapUv * ${fir.size.toFixed(1)});
         float lod = max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy))));
         diffuseColor.a *= 1.0 + lod * 0.22;
+        // closer than the scan can resolve, a mat of real sprays decides where needles end and gaps begin
+        float near_ = 1.0 - smoothstep(0.3, 0.95, sqrt(abs(ddx.x * ddy.y - ddx.y * ddy.x)));
+        if (near_ > 0.0) {
+          vec4 fr_ = texture2D(uFrond, vMapUv * vec2(7.0, 10.0));
+          float cov_ = 0.86 * smoothstep(0.12, 0.8, diffuseColor.a);
+          diffuseColor.a = mix(diffuseColor.a, clamp(0.4 + (fr_.a - 1.0 + cov_) * 3.0, 0.0, 1.0), near_);
+          diffuseColor.rgb *= mix(1.0, 0.25 + 0.75 * dot(fr_.rgb, vec3(1.92, 3.78, 0.7)), near_);
+        }
         // a flat spray seen along its own plane is a line, not a bough; and none hang in the walker's face
         float cd_ = distance(vWorldPos, cameraPosition);
         if (cd_ < 40.0) {
@@ -267,7 +275,7 @@ export class Vegetation {
       vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide,
     }, {
       key: 'needles-bough', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: alpha,
-      vertexBegin: sway(0.008, 1.0), fragmentPars: 'uniform float uSeason; uniform vec3 uAmbient;', normalFragment: keepNormal + SNOW_LOAD, lightsEnd: translucency,
+      vertexBegin: sway(0.008, 1.0), uniforms: { uFrond: { value: cards.frond } }, fragmentPars: 'uniform float uSeason; uniform vec3 uAmbient; uniform sampler2D uFrond;', normalFragment: keepNormal + SNOW_LOAD, lightsEnd: translucency,
     });
     needles.alphaToCoverage = true;
     const mats = [bark, needles];
@@ -311,7 +319,7 @@ export class Vegetation {
       }
     }
     const P = this.pools;
-    const drop = (key) => { const m = P[key]; this.group.remove(m); m.dispose(); delete P[key]; };
+    const drop = (key) => { const m = P[key]; if (!m) return; this.group.remove(m); m.dispose(); delete P[key]; };
     const swap = (key, mesh) => { drop(key); P[key] = mesh; };
     for (const k of ['firNear', 'firNear2', 'spireNear', 'firMid', 'spireMid', 'firFar', 'spireFar']) drop(k);
     this.kinds = {};
@@ -327,22 +335,25 @@ export class Vegetation {
     }
     this.photoTrees = true;
 
-    // vine maple: slender limbs holding flat, layered sprays of lobed leaves (tools/assets/bake/maple_cards.py)
-    const spray = plantMaterial(atmo, cards.maple.map, 'spray', 'vec3(0.1, 0.085, 0.06)', 0.03, 0.8);
-    const decid = leafyTree(cards.maple, 5);
-    const capSpray = new THREE.MeshLambertMaterial({ map: cards.maple.map, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(6, 6, 6) });
+    // bigleaf maple: slender mossy limbs, tiers of twigs, and a scanned leaf at every node
+    const spray = leafMaterial(atmo, cards.maple, 'tree', 0.03);
+    const decid = leafyTree({ seed: 5, twigs: 7, pairs: 3, leaf: 0.026 });
+    const capSpray = new THREE.MeshLambertMaterial({ map: cards.maple, alphaTest: 0.38, side: THREE.DoubleSide, color: new THREE.Color(2.5, 2.5, 2.5) });
     // like the near tree, the far one takes only light and shade from the leaves; the season colours it
     capSpray.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)));'); };
     const F_ = this.props?.forest, limbs = F_ ? barkMaterial(atmo, F_.bark.fir, 'limb', [0.62, 0.58, 0.52], [0.115, 0.088, 0.07], { keep: 0.6 }) : bark;
-    swap('decid', mk(decid, q.nearCap / 2, [limbs, spray]));
+    swap('decid', mk(decid, Math.round(q.nearCap / 8), [limbs, spray]));
+    // the same stems and twigs with fewer, larger leaves
+    swap('decidMid', mk(leafyTree({ seed: 5, twigs: 4, pairs: 1, leaf: 0.056, fine: false }), q.nearCap / 2, [limbs, spray]));
     swap('decidFar', imp(decid, [capBark, capSpray], 0.8, q.farCap / 4));
+
     // understory and meadow bushes: vine maple, mountain ash, tall huckleberry
     const bush = plantMaterial(atmo, cards.meadow.map, 'bush', TWIG, 0.03, 0.5);
     for (const m of P.shrub) { this.group.remove(m); m.dispose(); }
-    const shoots = plantMaterial(atmo, cards.maple.map, 'sprayshoot', TWIG, 0.03, 0.45);
+    const shoots = leafMaterial(atmo, cards.maple, 'bush', 0.03);
     P.shrub = [
       mk(plantGeometry(cards.meadow, 'shrub_side', 'shrub_top', { sides: 6, tops: 12, topAt: 0.7, topW: 0.21, spread: 0.3, seed: 21 }), q.shrubCap / 2, bush, false),
-      mk(plantGeometry(cards.maple, 'maple', 'maple', { sides: 6, tops: 12, topAt: 0.74, topW: 0.24, spread: 0.34, width: 0.8, splay: 0.3, seed: 34 }), q.shrubCap / 2, shoots, false),
+      mk(leafyTree({ seed: 34, stems: 5, reach: 2.1, thick: 0.75, twigs: 2, pairs: 2, leaf: 0.062, fine: false }), q.shrubCap / 2, [limbs, shoots], false),
     ];
     // bunchgrass from the scanned tufts; the season's palette colours the real blades
     if (cards.grass) {
@@ -949,7 +960,7 @@ export class Vegetation {
             col.copy(this._pick(PAL.decid[season], rr)).multiplyScalar(0.5);
             if (season === 'autumn') col.r *= 0.8 + ((rr * 17.7) % 1) * 0.3;
             if (winter && !near) continue;    // bare twigs are lost in the distance
-            put(near ? P.decid : P.decidFar, x, y, z, s, s, rot, col);
+            put(dist < q.lod0 * 0.8 ? P.decid : near ? P.decidMid || P.decid : P.decidFar, x, y, z, s, s, rot, col);
           } else if (t === T_SNAG) {
             col.setRGB(1, 1, 1);
             put(P.snag, x, y, z, s, s, rot, col, (rr - 0.5) * 0.25);
@@ -959,7 +970,7 @@ export class Vegetation {
     }
     const scannedFar = SC ? [...SC.rock.flat(), ...SC.log].flatMap((v) => v.lod) : [];
     for (const k of kinds) k.far.end();
-    const all = [P.firNear, P.firNear2, P.spireNear, P.firMid, P.spireMid, P.firFar, P.spireFar, ...kinds.flatMap((k) => [k.near, k.mid]), P.decid, P.decidFar, P.snag, P.log, ...P.shrub, ...P.rock, ...scannedFar].filter(Boolean);
+    const all = [P.firNear, P.firNear2, P.spireNear, P.firMid, P.spireMid, P.firFar, P.spireFar, ...kinds.flatMap((k) => [k.near, k.mid]), P.decid, P.decidMid, P.decidFar, P.snag, P.log, ...P.shrub, ...P.rock, ...scannedFar].filter(Boolean);
     for (const mesh of all) this._commit(mesh, counts.get(mesh) || 0);
     this.colliders = colliders;
     this.version = (this.version || 0) + 1;   // tells the far shadow map to look again
