@@ -59,14 +59,18 @@ struct Clip {
   }
   static float segd(float x, float z, const Seg &s) { float dx = s.x1 - s.x0, dz = s.z1 - s.z0, t = sat(((x - s.x0) * dx + (z - s.z0) * dz) / mx(dx * dx + dz * dz, 1e-6f)); dx = x - s.x0 - dx * t; dz = z - s.z0 - dz * t; return sqf(dx * dx + dz * dz); }
   void path(const Seg *s, int n, float x, float z, float t, float dist, Ground::Out &o) const {
-    float wob = (vnoise(x * 1.7f, z * 1.7f) - 0.5f) * 0.55f + (vnoise(x * 6.1f, z * 6.1f) - 0.5f) * 0.22f; float d[5] = {9, 9, 9, 9, 9}, wd[5] = {1, 1, 1, 1, 1};
+    float wob = (vnoise(x * 1.7f, z * 1.7f) - 0.5f) * 0.55f + (vnoise(x * 6.1f, z * 6.1f) - 0.5f) * 0.22f; float d[6] = {9, 9, 9, 9, 9, 9}, wd[6] = {1, 1, 1, 1, 1, 1};
     for (int i = 0; i < n; i++) { float q = segd(x, z, s[i]) - s[i].w * 0.5f; if (q < d[s[i].type]) { d[s[i].type] = q; wd[s[i].type] = s[i].w; } }
     float aa = mx(t * 0.6f, 0.06f); f3 P = v3(0);
-    for (int k = 4; k >= 0; k--) { float e = k == 1 || k == 2 ? wob * 0.18f : wob; if (d[k] > 1.6f + aa) continue; float in = 1 - smooth(-aa - 0.12f, aa + 0.12f, d[k] + e), rim = 1 - smooth(0, 0.9f, d[k] + e * 1.6f); f3 c;
-      if (k >= 3) { Det g = G->planar(x, z, 6, 1.9f, 1, 0.4f, t); float deep = smooth(0, -wd[k] * 0.35f, d[k] + e); c = SRGB(0.33, 0.31, 0.28) * g.c; c *= mix(0.62f, 0.34f, deep); P = g.p; o.c = mix(o.c, SRGB(0.38, 0.36, 0.33) * g.c * 0.8f, rim * 0.75f); }
+    static const u8 ORD[6] = {4, 3, 5, 2, 0, 1}; for (int o_ = 0; o_ < 6; o_++) { int k = ORD[o_]; float e = k == 1 || k == 2 ? wob * 0.18f : wob; if (d[k] > 1.6f + aa) continue; float in = 1 - smooth(-aa - 0.12f, aa + 0.12f, d[k] + e), rim = 1 - smooth(0, 0.9f, d[k] + e * 1.6f); f3 c;
+      if (k == 3 || k == 4) { Det g = G->planar(x, z, 6, 1.9f, 1, 0.4f, t); float deep = smooth(0, -wd[k] * 0.35f, d[k] + e); c = SRGB(0.33, 0.31, 0.28) * g.c; c *= mix(0.62f, 0.34f, deep); P = g.p; o.c = mix(o.c, SRGB(0.38, 0.36, 0.33) * g.c * 0.8f, rim * 0.75f); }
+      else if (k == 5) { Det g = G->planar(x, z, 6, 2.4f, 0.8f, 0.45f, t); c = mix(f3{0.085f, 0.078f, 0.07f}, f3{0.12f, 0.108f, 0.094f}, vnoise(x * 0.6f, z * 0.6f)) * g.c; P = g.p; o.c = mix(o.c, c * 0.8f, rim * 0.5f); }
       else if (k == 0) { Det g = G->planar(x, z, 4, 2.3f, 0.9f, 0.55f, t); c = SRGB(0.47, 0.40, 0.31) * g.c * (0.84f + 0.32f * vnoise(x * 0.8f, z * 0.8f)); P = g.p; o.c = mix(o.c, c * 0.72f, rim * 0.6f); }
-      else { Det g = G->planar(x, z, 3, 1.1f, 0.35f, 0.1f, t); c = (k == 1 ? SRGB(0.42, 0.41, 0.40) : SRGB(0.33, 0.33, 0.34)) * mix(v3(1), g.c, 0.4f); P = g.p; o.c = mix(o.c, SRGB(0.40, 0.36, 0.31), rim * 0.5f); }
-      o.c = mix(o.c, c, in); o.n = norm(mix(o.n, norm(f3{0, 1, 0} + P), in * 0.8f)); o.fst *= 1 - in; }
+      else { Det g = G->planar(x, z, 3, 1.1f, 0.35f, 0.1f, t); c = (k == 1 ? mix(f3{0.09f, 0.082f, 0.072f}, f3{0.125f, 0.113f, 0.098f}, vnoise(x * 0.8f, z * 0.8f)) : mix(f3{0.05f, 0.05f, 0.055f}, f3{0.07f, 0.07f, 0.075f}, vnoise(x * 0.5f, z * 0.5f))) * mix(v3(1), g.c, 0.4f);
+        if (k == 2 && t < 1.7f) { // the paint: a double yellow line down the middle, white along the edges
+          float cx = absf(d[2] + wd[2] * 0.5f), h = t * 0.5f; auto band = [&](float a, float b) { return sat((mn(b, cx + h) - mx(a, cx - h)) / t); }; float worn = 0.8f + 0.2f * vnoise(x * 3.1f, z * 3.1f);
+          c = mix(c, f3{0.72f, 0.5f, 0.09f}, band(0.05f, 0.16f) * worn); c = mix(c, v3(0.72f), band(wd[2] * 0.5f - 0.38f, wd[2] * 0.5f - 0.24f) * worn); } P = g.p; o.c = mix(o.c, SRGB(0.40, 0.36, 0.31), rim * 0.5f); }
+      if (k && W->season > 1) c = mix(c, SRGB(0.9, 0.91, 0.94), (k == 5 ? 1 : 0.6f) * smooth(480, 860, W->height(x, z)) * (0.7f + 0.3f * vnoise(x * 0.9f, z * 0.7f))); o.c = mix(o.c, c, in); o.n = norm(mix(o.n, norm(f3{0, 1, 0} + P), in * 0.8f)); o.fst *= 1 - in; }
   }
   OUTL void light(int l, int k) {
     Level &v = lv[l]; float t = texel(l), x0 = v.kx[k] * B * t, z0 = v.kz[k] * B * t; int ox = (k % NB) * B, oz = (k / NB) * B; const Light &Q = *L; int m = clampi(l - 10, 0, World::MIPS - 1); float kE = Q.expo / PI;

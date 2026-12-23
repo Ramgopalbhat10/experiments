@@ -41,7 +41,7 @@ static void run(int k, int n) {
 }
 static void lock() { while (__atomic_exchange_n(&lockv, 1, __ATOMIC_ACQUIRE)) {} } static void unlock() { __atomic_store_n(&lockv, 0, __ATOMIC_RELEASE); }
 struct Stage { int n = 0, given = 0, ended = 0; bool on = false; void start(int k) { n = k; given = ended = 0; on = true; } bool over() const { return on && ended == n; } };
-static Stage sh, pa[4]; static int paStep = -1, paB = 0; static float mixT = 1; static f3 paSun, shAt = {1e9f, 0, 0}, shSun; static bool wantShade = true, wantPano = true; static float cloudAt = -1e9f, paTime = 0; static int coarse = 0;
+static Stage sh, pa[4]; static int paStep = -1, paB = 0; static float mixT = 1; static f3 paSun, shAt = {1e9f, 0, 0}, shSun; static bool wantShade = true, wantPano = true; static float cloudAt = -1e9f, paTime = 0; static int coarse = 0; static bool first1 = true;
 struct Pick { int k, a, b; };
 static bool pick(Pick &o) {
   if (sh.on && sh.given < sh.n) { o = {0, sh.given++, 0}; return true; }
@@ -103,7 +103,7 @@ API int frame(int no) {
   for (int i = 0; i < 8; i++) { F.rings[i] = V(60 + i * 4); F.ringW[i] = q[63 + i * 4]; }
   F.lampOn = q[96] > 0 || q[102] > 0; F.fireC = V(96); F.fireP = V(99); F.torchC = V(102); F.torchP = V(105); F.torchD = V(108);
   F.cam = K; S.camR = 6360 + mx(K.e.y, 0) * 0.001f + 0.001f; bool jump = !up || q[57] > 0.5f; f3 d = K.e - P.eye[imx(P.cur, 0)]; float far = sqf(dot(d, d)); bool onIt = false; if (paStep >= 0) { f3 o = K.e - P.eye[paB]; onIt = dot(o, o) < 200 * 200; }
-  if (far > 200 && !onIt) { jump = true; up = false; }   // somewhere else altogether: no picture until its ground is there
+  if (far > 200 && !onIt) { jump = true; up = false; first1 = true; }   // somewhere else altogether: no picture until its ground is there
   C.centre(K.e.x, K.e.z); if (up) for (int l = 0; l < Terr::L; l++) F.terr.place(l, W, K.e, false);
   // the light has moved on: shade the hills afresh, then relight the ground bit by bit
   f3 dc = L.sunC - litC; if (ang(L.sun, litSun) > 0.35f || absf(dc.x) + absf(dc.y) + absf(dc.z) > 0.04f * (litC.x + litC.y + litC.z) + 0.004f) { litSun = L.sun; litC = L.sunC; if (L.sunC.x + L.sunC.y > 1e-4f) TS.sweep(L.sun); C.spoil(Clip::LV - 1); wantPano = true; }
@@ -112,5 +112,5 @@ API int frame(int no) {
   if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }
   coarse = !up; if (!up) return 0;
   if (P.cur < 0) return 0; mixT = mn(1, mixT + mx(dt, 0.001f) * 2.2f); F.farMix = mixT * mixT * (3 - 2 * mixT); for (int b = 0; b < 2; b++) P.show[b] = sqf(L.expo / P.expoAt[b]); C.expose(L.expo);
-  F.begin(K); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); F.sortDraws(NT); run(3, (F.nord + 255) / 256); F.bins(); run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } run(7, F.nb); return 1;
+  F.begin(K); F.overcast(first1 || no == 0); first1 = false; run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); F.sortDraws(NT); run(3, (F.nord + 255) / 256); F.bins(); run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } run(7, F.nb); return 1;
 }

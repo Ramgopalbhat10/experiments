@@ -146,7 +146,10 @@ async function boot() {
   setShadowSize(QUALITY[quality].shadow);
   const sc = sun.shadow.camera;
   sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 900;
-  sun.shadow.bias = -0.0004;
+  // three adds the bias as it stands, but with a reversed depth buffer away from the light is the other way:
+  // with the wrong sign everything that faces the sun shades itself
+  const away = (renderer.capabilities?.reversedDepthBuffer ?? renderer.reversedDepthBuffer) ? 1 : -1;
+  sun.shadow.bias = 0.0004 * away;
   sun.shadow.normalBias = 0.06;
   scene.add(sun, sun.target);
   // far sun-shadow cascade (medium and high): forests and fir clumps shade the slopes
@@ -154,7 +157,7 @@ async function boot() {
   const farSun = new THREE.DirectionalLight(0xffffff, 3);
   const fsc = farSun.shadow.camera;
   fsc.left = -1100; fsc.right = 1100; fsc.top = 1100; fsc.bottom = -1100; fsc.near = 10; fsc.far = 8000;
-  farSun.shadow.bias = -0.0006;
+  farSun.shadow.bias = 0.0006 * away;
   farSun.shadow.normalBias = 1.0;
   const setFarShadow = (s) => {
     farSun.visible = farSun.castShadow = s > 0;

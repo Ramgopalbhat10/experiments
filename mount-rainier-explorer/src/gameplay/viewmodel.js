@@ -82,7 +82,7 @@ export class ViewModel {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -0.32, right: 0.32, top: 0.32, bottom: -0.32, near: 0.05, far: 2 });
-    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.0012; this.sun.shadow.radius = 3;
+    this.sun.shadow.bias = (renderer?.capabilities?.reversedDepthBuffer ?? renderer?.reversedDepthBuffer) ? 0.0004 : -0.0004; this.sun.shadow.normalBias = 0.0012; this.sun.shadow.radius = 3;
     this.sun.target.position.set(0, -0.12, -0.33);
     this.scene.add(this.hemi, this.sun, this.sun.target);
     this.sky = new GearSky(renderer);

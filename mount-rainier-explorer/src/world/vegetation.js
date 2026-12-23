@@ -71,7 +71,7 @@ const FCELL = 16, FSTRIDE = 6; // type, x, y, z, scale, rot
 export class Vegetation {
   constructor(hf, paths, atmo, quality, renderer, props = null) {
     this.hf = hf;
-    this.props = props;
+    this.props = props || (lite.on ? {} : null);
     this.renderer = renderer;
     this.fcache = new Map();
     this.lastF = new THREE.Vector3(1e9, 0, 1e9);

@@ -72,20 +72,24 @@ def flat(c, n, out, size, k=1.0, grey=None, q=80):
     if n:
         m = np.asarray(Image.open(R + n).convert('RGB').resize(size, Image.LANCZOS)).astype(np.float32) / 127.5 - 1; lin = lin * np.clip(0.62 + k * (0.5 * m[..., 1] * 0.9 + 0.42 * np.sqrt(np.maximum(1 - m[..., 0] ** 2 - m[..., 1] ** 2, 0))), 0.2, 1.7)[..., None]
     Image.fromarray((np.clip(lin, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(O + out, quality=q, method=6)
-flat('models/tex/namaqualand_cliff_02_c.webp', 'models/tex/namaqualand_cliff_02_n.webp', 'slab.webp', (512, 512), 1.0, (.165, .143, .117))
+# the gorge's rock: the scanned cliff the ground uses, laid flat across each slab
+c_, n_ = np.asarray(Image.open(O + 'ground_c.webp').convert('RGB'))[1024:1536] / 255., np.asarray(Image.open(O + 'ground_n.webp').convert('RGB'))[1024:1536] / 127.5 - 1
+l_ = (c_ ** 2.2) @ np.array([.3, .59, .11]); l_ = (l_ / l_.mean()) ** 0.75 * np.clip(0.62 + 0.5 * n_[..., 1] + 0.42 * np.sqrt(np.maximum(1 - n_[..., 0] ** 2 - n_[..., 1] ** 2, 0)), .25, 1.6)
+Image.fromarray((np.clip(l_[..., None] / l_.mean() * np.array([.165, .15, .13]), 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(O + 'slab.webp', quality=80, method=6)
 flat('tex/firbark_c.webp', 'tex/firbark_n.webp', 'bark.webp', (256, 512), 1.1, (.115, .088, .07))
 from PIL import ImageDraw, ImageFilter
 flat('models/tex/grey_roof_01_c.webp', 'models/tex/grey_roof_01_n.webp', 'roof.webp', (256, 256), 1.1, (.6, .6, .6))
 flat('models/tex/rustic_stone_wall_02_c.webp', 'models/tex/rustic_stone_wall_02_n.webp', 'stone.webp', (256, 256), 1.0, (.55, .55, .55))
 flat('models/tex/weathered_plank_siding_c.webp', 'models/tex/weathered_plank_siding_n.webp', 'siding.webp', (256, 256), 1.1, (.6, .6, .6))
-# one bay of wall: boards, and a window in its painted frame
-w = Image.open(O + 'siding.webp').convert('RGB').resize((256, 256)); d = ImageDraw.Draw(w)
-x0, x1, y0, y1 = 84, 172, 62, 178
-sh = Image.new('L', w.size, 0); ImageDraw.Draw(sh).rectangle([x0 - 10, y0 - 8, x1 + 14, y1 + 18], fill=120); w = Image.composite(Image.new('RGB', w.size, (60, 60, 60)), w, sh.filter(ImageFilter.GaussianBlur(4))); d = ImageDraw.Draw(w)
-d.rectangle([x0 - 9, y0 - 9, x1 + 9, y1 + 9], fill=(232, 230, 222)); d.rectangle([x0 - 13, y1 + 5, x1 + 13, y1 + 12], fill=(214, 212, 204))
-for y in range(y0, y1): t = (y - y0) / (y1 - y0); c = tuple(int(a + (b - a) * t) for a, b in zip((92, 108, 122), (34, 42, 46))); d.line([x0, y, x1, y], fill=c)
-for x in (x0 + (x1 - x0) // 2,): d.rectangle([x - 2, y0, x + 2, y1], fill=(222, 220, 212))
-for y in (y0 + (y1 - y0) // 2,): d.rectangle([x0, y - 3, x1, y + 3], fill=(222, 220, 212))
-d.line([x0, y0, x1, y0], fill=(20, 22, 24), width=4); d.line([x0, y0, x0, y1], fill=(26, 28, 30), width=2)
-w.save(O + 'wall.webp', quality=84, method=6)
+# one bay of wall (3.2 m high, from 0.9 m up): boards, and a window in its painted frame, cream or the green of Paradise.
+# The house's own colour (about 0.14) multiplies all of it, so the paint is worked back from what it should come to
+def bay(out, paint):
+    w = Image.open(O + 'siding.webp').convert('RGB').resize((256, 256)); q = tuple(int(min(1, c / 0.224) ** (1 / 2.2) * 255) for c in paint); d = ImageDraw.Draw(w)
+    x0, x1, y0, y1 = 80, 176, int(256 * (1 - .72)), int(256 * (1 - .2)); f = 9
+    sh = Image.new('L', w.size, 0); ImageDraw.Draw(sh).rectangle([x0 - 8, y0 - 6, x1 + 12, y1 + 18], fill=110); w = Image.composite(Image.new('RGB', w.size, (50, 50, 50)), w, sh.filter(ImageFilter.GaussianBlur(4))); d = ImageDraw.Draw(w)
+    d.rectangle([x0, y0, x1, y1], fill=q); d.rectangle([x0 - 8, y1, x1 + 8, y1 + 7], fill=q)
+    for y in range(y0 + f, y1 - f): t = (y - y0) / (y1 - y0); d.line([x0 + f, y, x1 - f, y], fill=tuple(int(a + (b - a) * t) for a, b in zip((104, 122, 140), (52, 60, 66))))
+    m = (x0 + x1) // 2; d.rectangle([m - 2, y0, m + 2, y1], fill=q); m = (y0 + y1) // 2; d.rectangle([x0, m - 2, x1, m + 2], fill=q)
+    d.line([x0 + f, y0 + f, x1 - f, y0 + f], fill=(24, 26, 28), width=4); w.save(O + out, quality=84, method=6)
+bay('wall.webp', (.36, .33, .27)); bay('wallg.webp', (.055, .17, .12))
 print(sum(os.path.getsize(O + f) for f in os.listdir(O)) / 1e6, 'MB'); print({f: os.path.getsize(O + f) // 1000 for f in os.listdir(O)})

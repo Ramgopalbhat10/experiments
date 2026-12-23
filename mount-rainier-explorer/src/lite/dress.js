@@ -26,13 +26,13 @@ const tinted = (r, g, b, o = {}) => ({ tint: [r, g, b], ...o });
 export function dress({ assets, atmo, hf, paths, lakes, falls, structures, camp, stars, interact, soft }) {
   dress.soft = soft;
   const load = (n) => { const t = new THREE.TextureLoader().load(`${assets}/lite/${n}.webp`); t.colorSpace = THREE.SRGBColorSpace; return t; };
-  soft.maps = { bark: load('bark'), slab: load('slab'), wall: load('wall'), siding: load('siding'), roof: load('roof'), stone: load('stone'), web: foamTexture(256, 256, { fine: 12, long: 5, lo: 0.4, hi: 0.66 }), strand: foamTexture(64, 256, { fine: 5, long: 6, edge: 1, lo: 0.36, hi: 0.62 }) };
+  soft.maps = { bark: load('bark'), slab: load('slab'), wall: load('wall'), wallg: load('wallg'), siding: load('siding'), roof: load('roof'), stone: load('stone'), web: foamTexture(256, 256, { fine: 12, long: 5, lo: 0.4, hi: 0.66 }), strand: foamTexture(64, 256, { fine: 5, long: 6, edge: 1, lo: 0.36, hi: 0.62 }) };
   const L = (m, o) => { m.userData.lite = o; };
   const U = atmo.uniforms;
 
   // ---- water. Colours at the corners mean: red, it runs; green, how broken; blue, how fast
   const wild = (g, v) => 1 - g.attributes.normal.getY(v);
-  L(paths.streamMat, { water: true, color: (g, v, o) => { const s = sm(0.004, 0.09, wild(g, v)); o[0] = 1; o[1] = 0.12 + 0.75 * s; o[2] = 0.25 + 0.75 * s; } });
+  L(paths.streamMat, { water: true, color: (g, v, o) => { o[0] = 0.25 + 0.7 * g.attributes.aRib.getX(v); o[1] = Math.min(1, wild(g, v) * 9); o[2] = Math.min(1, g.attributes.aKind.getX(v) / 20); } });   // red: how far across, green: how steep, blue: how wide
   L(paths.trailMat, { skip: true }); L(paths.roadMat, { skip: true });
   L(lakes.material, { water: true, color: (g, v, o) => { o[0] = o[1] = o[2] = 0; } });
   const C = falls.cascades;
@@ -48,9 +48,9 @@ export function dress({ assets, atmo, hf, paths, lakes, falls, structures, camp,
 
   // ---- houses: siding with its row of windows, shingles, trim, river stone, glass
   const B = (g, v) => g.attributes.aB, house = (map, uv, k = 1.6) => { const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); L(m, { map, tint: [k, k, k] }); return m; };
-  const parts = [house('wall'), house('siding'), house('roof'), house(undefined, 0, 1), house('stone', 0, 1.3), house('stone', 0, 0.12)];
-  const kind = (g, v) => { const k = g.attributes.aB.getX(v); return k < 0.5 ? (g.attributes.aW && g.attributes.aW.getY(v) > 0.05 ? 0 : 1) : k < 1.5 ? 2 : k < 2.5 ? 3 : k < 3.5 ? 4 : 5; };
-  for (const m of new Set(structures.sites.map((s) => s.material))) L(m, { mats: parts, split: kind, uv: (g, v, o) => { const b = B(g, v), k = kind(g, v); const w = k === 0 ? g.attributes.aW.getX(v) : 1; o[0] = b.getY(v) / (k === 0 ? w : 2.4); o[1] = 1 - b.getZ(v) / (k === 0 ? 3.2 : 2.4); } });
+  const parts = [house('wall'), house('siding'), house('roof'), house(undefined, 0, 1), house('stone', 0, 1.3), house('stone', 0, 0.12), house('wallg')];
+  const kind = (g, v) => { const k = g.attributes.aB.getX(v); return k < 0.5 ? (g.attributes.aW && Math.abs(g.attributes.aW.getY(v)) > 0.05 ? (g.attributes.aW.getY(v) < 0 ? 6 : 0) : 1) : k < 1.5 ? 2 : k < 2.5 ? 3 : k < 3.5 ? 4 : 5; };
+  for (const m of new Set(structures.sites.map((s) => s.material))) L(m, { mats: parts, split: kind, uv: (g, v, o) => { const b = B(g, v), k = kind(g, v); const w = !(k % 6); o[0] = b.getY(v) / (w ? g.attributes.aW.getX(v) : 2.4); o[1] = w ? 1 - (b.getZ(v) - 0.9) / 3.2 : 1 - b.getZ(v) / 2.4; } });
   if (C.stoneMat) L(C.stoneMat, {});
 
   // ---- the camp

@@ -21,14 +21,16 @@ async function pixels(url) {
   const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(b, 0, 0); b.close(); return g.getImageData(0, 0, c.width, c.height);
 }
+const GAIN = { near_grass: 1.13, mid_grass: 1.13, tuft: 1.13, near_heath: 1.06, mid_heath: 1.06 };
 /** Cut every plant's views from the sheets: colour times coverage, as the engine wants it. */
 async function kinds(K, A) {
   const names = Object.keys(K), sheets = [...new Set(names.map((n) => K[n].sheet))];
   for (const s of sheets) {
     const [C, N] = await Promise.all([pixels(`${A}/${s}_c.webp`), pixels(`${A}/${s}_n.webp`)]), c = C.data, n = N.data;
     for (const k of names) {
-      const q = K[k]; if (q.sheet !== s) continue; const w = q.cw * q.az, h = q.ch * 3, a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4);
-      for (let y = 0; y < h; y++) { let i = ((q.y + y) * C.width + q.x) * 4, o = y * w * 4; for (let x = 0; x < w; x++, i += 4, o += 4) { const t = c[i + 3]; a[o] = c[i] * t / 255 + 0.5; a[o + 1] = c[i + 1] * t / 255 + 0.5; a[o + 2] = c[i + 2] * t / 255 + 0.5; a[o + 3] = t; b[o] = n[i]; b[o + 1] = n[i + 1]; b[o + 2] = n[i + 2]; b[o + 3] = 255; } }
+      const q = K[k]; if (q.sheet !== s) continue; const w = q.cw * q.az, h = q.ch * 3, a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4), soft = /grass|heath|shrub|fern|bush|tuft|flower|herb|sorrel|sprig|leafy/.test(k), gain = GAIN[k] || 1;
+      for (let y = 0; y < h; y++) { let i = ((q.y + y) * C.width + q.x) * 4, o = y * w * 4; for (let x = 0; x < w; x++, i += 4, o += 4) { let t = c[i + 3]; if (soft && t) { // no plant ends in a straight line: its foot thins out into the ground
+        const up = (q.ch - 1 - y % q.ch) / q.ch, f = (up + 0.02 - 0.1 * Math.abs(Math.sin(x * 0.71 + Math.sin(x * 0.23) * 3))) / (y < q.ch ? 0.16 : 0.1); if (f < 1) t = f <= 0 ? 0 : t * f; } const G = t * gain; a[o] = Math.min(t, c[i] * G / 255 + 0.5); a[o + 1] = Math.min(t, c[i + 1] * G / 255 + 0.5); a[o + 2] = Math.min(t, c[i + 2] * G / 255 + 0.5); a[o + 3] = t; b[o] = n[i]; b[o + 1] = n[i + 1]; b[o + 2] = n[i + 2]; b[o + 3] = 255; } }
       X.addKind(names.indexOf(k), q.R, q.H, q.cw, q.ch, q.az, 3, own(a), own(b));
     }
   }

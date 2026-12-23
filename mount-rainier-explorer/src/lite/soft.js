@@ -29,7 +29,7 @@ export function hikerShapes() {
 export function rockProps() {
   const fam = (f) => names(`rock${f}_`).map((n) => ({ asset: n, part: n, size: size(n), lods: [0, 1, 2].map(() => sprite(n)) }));
   const a = fam(2), b = fam(3);
-  const slab = lite.slab.lods.map((q) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2)); g.setIndex(q.i); g.userData.trimmed = g; return g; });
+  const slab = lite.slab.lods.map((q) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u.map((_, i) => (i & 1 ? q.p[(i >> 1) * 3 + 1] + q.p[(i >> 1) * 3 + 2] * 0.5 : q.p[(i >> 1) * 3] + q.p[(i >> 1) * 3 + 2] * 0.3) / 7), 2)); g.setIndex(q.i); g.userData.trimmed = g; return g; });
   const slabMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }); slabMat.userData.lite = { map: 'slab', tint: [1.9, 1.9, 1.9] };
   return { lite: true, byAsset: { namaqualand_cliff_02: [{ asset: 'slab', part: 'slab', size: lite.slab.size, lods: slab }], rock_moss_set_02: fam(0), rock_moss_set_01: fam(1), boulder_01: a.slice(0, 1), namaqualand_boulder_03: a.slice(1), rock_face_01: b.slice(0, 2), rock_face_02: b.slice(2) }, material: (a) => (a === 'slab' ? slabMat : plain) };
 }
@@ -58,7 +58,7 @@ export class SoftRenderer {
   /** Give the renderer the shape of the land; resolves when it can draw. */
   init(hf, paths) {
     const segs = [], T = { trail: 0, road: 2, stream: 3 };
-    for (const l of paths.lines) for (let i = 0; i + 3 < l.pts.length; i += 2) segs.push(l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3], l.w, l.paved ? 1 : l.type === 'stream' && l.kind ? 4 : T[l.type]);
+    for (const l of paths.lines) for (let i = 0; i + 3 < l.pts.length; i += 2) segs.push(l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3], l.w, l.paved ? 1 : l.type === 'stream' && l.kind ? 4 : l.type === 'road' && !(l.kind > 1.5) ? 5 : T[l.type]);
     const off = this.domElement.transferControlToOffscreen();
     const world = { heights: hf.heights, relief: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) };
     const low = this.threads < 3;
