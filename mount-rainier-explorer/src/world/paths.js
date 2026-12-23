@@ -568,8 +568,9 @@ export class PathNetwork {
         const side = rnd() < 0.5 ? -1 : 1, off = side * ln.w * (0.1 + 0.62 * Math.sqrt(rnd()));
         const x = pts[i] + dx * d / L - dz / L * off, z = pts[i + 1] + dz * d / L + dx / L * off;
         if (this.exclude.some((e) => Math.hypot(x - e.x, z - e.z) < e.r) || hf.bridges?.deckAt(x, z, 0.3) != null) continue;
-        const sc = 0.055 + 0.34 * rnd() ** 5;
-        out.stones.push(x, hf.heightAt(x, z) + 0.14 - sc * 0.2, z, sc, rnd() * 6.28, rnd());
+        const sc = 0.055 + 0.34 * rnd() ** 5, turn = rnd() * 6.28, tone = rnd();
+        if (this.nearest(x, z, 0.4, ['road'])) continue;
+        out.stones.push(x, hf.heightAt(x, z) + 0.14 - sc * 0.2, z, sc, turn, tone);
       }
     }
   }
@@ -580,6 +581,7 @@ export class PathNetwork {
     const rnd = mulberry32(hash2(Math.round(pts[0]), Math.round(pts[1])));
     const step = ln.paved ? 0.9 : 2.2;
     let carry = 0, sincePost = 0, prevPost = [null, null];
+    const crossing = (l) => l !== ln && l.type !== 'stream';
     for (let i = 0; i < pts.length / 2 - 1; i++) {
       const x0 = pts[i * 2], z0 = pts[i * 2 + 1], x1 = pts[i * 2 + 2], z1 = pts[i * 2 + 3];
       const L = Math.hypot(x1 - x0, z1 - z0);
@@ -592,8 +594,9 @@ export class PathNetwork {
           if (!ln.paved && rnd() > 0.45) continue;
           const off = ln.w / 2 + 0.12 + rnd() * (ln.paved ? 0.15 : 0.6);
           const sx = x - tz * off * side, sz = z + tx * off * side;
-          const sc = ln.paved ? 0.18 + rnd() * 0.14 : 0.12 + rnd() * 0.3;
-          out.stones.push(sx, hf.heightAt(sx, sz) - sc * 0.15, sz, sc, rnd() * 6.28, rnd());
+          const sc = ln.paved ? 0.18 + rnd() * 0.14 : 0.12 + rnd() * 0.3, turn = rnd() * 6.28, tone = rnd();
+          if (this.nearest(sx, sz, 0.4, crossing)) continue;   // none on the road it crosses, or on another trail's tread
+          out.stones.push(sx, hf.heightAt(sx, sz) - sc * 0.15, sz, sc, turn, tone);
         }
         sincePost += step;
         if (ln.paved && sincePost > 7) {

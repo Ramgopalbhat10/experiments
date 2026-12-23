@@ -588,8 +588,9 @@ export class Vegetation {
       for (let i = 0; i < sh.length; i += 2) {
         if (rnd() > 0.35) continue;
         const x = sh[i] + (rnd() - 0.5) * 2.5, z = sh[i + 1] + (rnd() - 0.5) * 2.5;
-        const sc = 0.4 + rnd() * rnd() * 2.2;
-        out.push(T_ROCK, x, hf.heightAt(x, z) - (this.props ? 0 : sc * 0.3), z, sc, rnd() * 40, hf.forestAt(x, z) > 0.4 ? R_MOSS : R_GREY, rnd());
+        const sc = 0.4 + rnd() * rnd() * 2.2, turn = rnd() * 40, tone = rnd();
+        if (this.paths.clearance(x, z) < sc * 1.2 + 0.4) continue;
+        out.push(T_ROCK, x, hf.heightAt(x, z) - (this.props ? 0 : sc * 0.3), z, sc, turn, hf.forestAt(x, z) > 0.4 ? R_MOSS : R_GREY, tone);
       }
     }
     c = Float32Array.from(out);

@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf8><!-- draws the shared shader functions with WebGL and WebGPU and compares every pixel; run by compare.mjs --><script type=importmap>{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
+<script type=module>
+import * as THREE from 'three'; import * as G from 'three/webgpu'; import * as T from 'three/tsl';
+import { NOISE_GLSL, HEIGHT_GLSL, ROCK_GLSL } from '/src/shaders/common.glsl.js'; import * as L from '/common.tsl.js';
+const N=256, seed=(()=>{let s=7;return()=>(s=s*48271%2147483647)/2147483647})(), hd=new Float32Array(32*32).map(()=>400+seed()*3000);
+const tex=(K)=>{const t=new K.DataTexture(hd,32,32,K.RedFormat,K.FloatType);t.needsUpdate=true;return t};
+const tests={
+ vnoise:['vec3(vnoise(P.xz*8.0),vnoise3(P*6.0),0.0)',(l,P)=>T.vec3(l.vnoise(P.xz.mul(8)),l.vnoise3(P.mul(6)),0)],
+ fbm:['vec3(fbm3(P.xz*8.0),fbm5(P.xz*8.0),0.0)',(l,P)=>T.vec3(l.fbm3(P.xz.mul(8)),l.fbm5(P.xz.mul(8)),0)],
+ rock:['rockSurface(vec3(0.5),P*4.0,0.8,0.2)',(l,P)=>l.rockSurface(T.vec3(0.5),P.mul(4),T.float(0.8),T.float(0.2))],
+ height:['vec3(heightAt((P.xz-1.0)*420.0),heightBilinear((P.xz-1.0)*420.0),0.0)/4000.0',(l,P)=>T.vec3(l.heightAt(P.xz.sub(1).mul(420)),l.heightBilinear(P.xz.sub(1).mul(420)),0).div(4000)]};
+window.run=async()=>{const out={};
+ const cam=new THREE.OrthographicCamera(-1,1,1,-1,0,10); cam.position.z=5;
+ const gl=new THREE.WebGLRenderer(); const gpu=new G.WebGPURenderer(); await gpu.init(); out.backend=gpu.backend.constructor.name;
+ for(const [k,[src,fn]] of Object.entries(tests)){
+  const px=[];
+  { const rt=new THREE.WebGLRenderTarget(N,N,{type:THREE.FloatType}); const m=new THREE.ShaderMaterial({uniforms:{uHeight:{value:tex(THREE)},uHF:{value:new THREE.Vector2(400,25)}},vertexShader:'varying vec3 P;void main(){P=vec3(uv.x*2.0,uv.x+uv.y*0.5,uv.y*2.0);gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:`varying vec3 P;${NOISE_GLSL}${k==='rock'?ROCK_GLSL:''}${k==='height'?HEIGHT_GLSL:''}void main(){gl_FragColor=vec4(${src},1.);}`});
+   const s=new THREE.Scene();const q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),m);q.frustumCulled=false;s.add(q);gl.setRenderTarget(rt);gl.render(s,cam);const b=new Float32Array(N*N*4);gl.readRenderTargetPixels(rt,0,0,N,N,b);px.push(b);}
+  { const rt=new G.RenderTarget(N,N,{type:G.FloatType}); const m=new G.NodeMaterial();const uv=T.uv(),P=T.vec3(uv.x.mul(2),uv.x.add(uv.y.mul(.5)),uv.y.mul(2)).toVarying();const l=k==='rock'?L.rock():k==='height'?L.height({uHeight:T.texture(tex(G)),uHF:T.uniform(new G.Vector2(400,25))}):L.noise();
+   m.vertexNode=T.vec4(T.positionLocal.xy,0.5,1);m.fragmentNode=T.vec4(fn(l,P),1);m.depthTest=false;const s=new G.Scene();const q=new G.Mesh(new G.PlaneGeometry(2,2),m);q.frustumCulled=false;s.add(q);const c2=new G.OrthographicCamera(-1,1,1,-1,0,10);c2.position.z=5;gpu.setRenderTarget(rt);gpu.render(s,c2);px.push(await gpu.readRenderTargetPixelsAsync(rt,0,0,N,N));}
+  const [a,b]=px; const err=(flip)=>{let mx=0,sm=0,big=0;for(let y=0;y<N;y++)for(let x=0;x<N;x++)for(let c=0;c<3;c++){const e=Math.abs(a[(y*N+x)*4+c]-b[((flip?N-1-y:y)*N+x)*4+c]);sm+=e;mx=Math.max(mx,e);if(e>0.01)big++}return {mean:+(sm/N/N/3).toExponential(2),max:+mx.toFixed(4),over1pct:big}};
+  const e0=err(false),e1=err(true);out[k]=e0.mean<e1.mean?e0:{...e1,flipped:1}; out[k].range=[Math.min(...a.filter((_,i)=>i%4==0)),Math.max(...a.filter((_,i)=>i%4==0))].map(v=>+v.toFixed(3));}
+ return out};window.ready=1;
+</script>

@@ -422,10 +422,10 @@ export const SNOW_LOAD = /* glsl */ `
   if (uSeason > 1.5) {
     float up_ = dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
     vec3 sp_ = vWorldPos * vec3(1.5, 2.4, 1.5);
-    float s_ = smoothstep(0.2, 0.75, up_ + (vnoise(sp_.xz + sp_.y) - 0.5) * 1.1) * smoothstep(480.0, 900.0, vWorldPos.y);
+    float s_ = smoothstep(0.2, 0.75, up_ + (vnoise(sp_.xz + sp_.y) - 0.5) * 1.1) * smoothstep(620.0, 1300.0, vWorldPos.y);   // in the low valleys it soon slides off
     // it lies along the sprays, not across the gaps between them, and up close it is lumpy and broken
     float lm_ = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), nr_ = 1.0 - smoothstep(6.0, 30.0, length(vWorldPos - cameraPosition));
-    s_ *= mix(1.0, smoothstep(0.008, 0.05, lm_) * smoothstep(0.2, 0.55, vnoise(vWorldPos.xz * 23.0 + vWorldPos.y * 17.0) * 0.6 + s_ * 0.4), nr_);
+    s_ *= mix(0.55 + 0.45 * smoothstep(0.004, 0.03, lm_), smoothstep(0.008, 0.05, lm_) * smoothstep(0.2, 0.55, vnoise(vWorldPos.xz * 23.0 + vWorldPos.y * 17.0) * 0.6 + s_ * 0.4), nr_);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.88) * mix(1.0, 0.72 + 0.4 * smoothstep(0.01, 0.09, lm_), nr_), s_ * 0.86);
   }`;
 

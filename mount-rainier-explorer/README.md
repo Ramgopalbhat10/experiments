@@ -87,7 +87,7 @@ Gamepads and touch screens (virtual joystick) also work.
 **Look (photo-real materials)**
 - Photo-scanned models from Poly Haven (CC0): mossy and grey boulders, rock faces, stumps, fallen trunks and branches, simplified to three levels of detail and placed by the same ecology rules (pebbles thicken on thin alpine soils).
 - Conifers are built from branch sprays baked from a scanned fir sapling's real needles: Douglas fir with open crowns and dead lower limbs, drooping hemlocks, and narrow subalpine fir spires, with bark-textured trunks, mid-distance meshes and impostors rendered from the same trees.
-- Huckleberry, vine maple and deciduous crowns use sprays baked from scanned shrubs; the season's palette colours the real leaves (crimson huckleberry, gold vine maple).
+- Maples carry a scanned leaf at every node of their twigs, each hanging, trembling and turning colour on its own, and near firs hang needle sprays of real size along wooden limbs. Huckleberry uses sprays baked from scanned shrubs; the season's palette colours the real leaves (crimson huckleberry, gold vine maple).
 - Ground, trails, roads and buildings use scanned textures (grass, forest floor, cliff, talus, snow, gravel; plank siding, stone, shingles). Beyond the near field the ground takes its colour from Sentinel‑2 imagery with the satellite's own shading divided out.
 - A physically based atmosphere (Hillaire 2020: Rayleigh and Mie scattering, ozone, multiple scattering): the sky, the colour of the sunlight and sky light, and the aerial perspective that turns distant ridges blue come from one model, from noon through golden hour and twilight to the moonlit night.
 - Volumetric clouds raymarched through 3D Perlin-Worley noise with sunlit tops, flat grey bases and silver linings, temporally accumulated, and casting moving shadows across the terrain.
@@ -190,12 +190,16 @@ node build_models.mjs             # assets/models/*.json (glTF: split, simplifie
 python3 build_textures.py         # assets/models/tex/*.webp
 python3 build_forest.py           # assets/tex: fern, herb and moss cut-outs, the moss carpet, old bark
 node bake/bake_cards.mjs && python3 bake/pack_cards.py   # fir and leaf card atlases
-python3 bake/maple_cards.py ../../assets/tex   # vine maple sprays, drawn from scratch
+python3 build_leaves.py           # assets/tex: maple leaves and the close-up conifer mat (ambientCG)
 python3 ../build_satellite.py     # assets/satellite.webp from the Sentinel-2 tiles
 python3 ../build_detail.py        # assets/detail.webp: 10 m relief from zoom-14 3DEP tiles
 ```
 
 `terrain.png` stores elevation in decimetres across the R/G channels, with flags (lake, river, road, glacier) in B. `landcover.png` holds forest, meadow and snow in R/G/B. `features.json` holds vectors in local metres (x east, z south), with the origin at 46.845°N, 121.715°W.
+
+## Toward WebGPU
+
+three.js's WebGPU renderer cannot run the GLSL hooks this game is built from. `tools/gpu/translate.mjs` turns the shared GLSL into TSL so both renderers can work from one source, and `tools/gpu/compare.mjs` draws the result on WebGL and WebGPU and compares every pixel. So far it covers noise, rock and terrain height. The game itself still runs on WebGL2.
 
 ## Attribution
 
@@ -204,4 +208,5 @@ python3 ../build_detail.py        # assets/detail.webp: 10 m relief from zoom-14
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
 - Photo-scanned textures and models from [Poly Haven](https://polyhaven.com) (CC0). Textures: withered_grass, forest_leaves_04, cliff_side, aerial_rocks_02, rocky_trail, snow_02, river_small_rocks, pine_bark, bark_brown_02, japanese_cedar_bark, weathered_plank_siding, rustic_stone_wall_02, grey_roof_01. Models: rock_moss_set_01, rock_moss_set_02, boulder_01, rock_face_01, rock_face_02, namaqualand_boulder_03, tree_stump_01, dead_tree_trunk, dead_tree_trunk_02, dry_branches_medium_01, namaqualand_cliff_02; the forest floor is cut from fern_02, shrub_sorrel_01, weed_plant_02 and moss_01; the foliage cards are baked from fir_tree_01, fir_sapling_medium, fir_sapling, shrub_04, searsia_lucida, wild_rooibos_bush, grass_medium_01, grass_medium_02 and rocks_ground_01.
 - Terrain colour from [Sentinel‑2 cloudless 2016](https://s2maps.eu) by EOX IT Services GmbH (CC BY 4.0), contains modified Copernicus Sentinel data (2016).
-- The first art direction was inspired by *Firewatch* (Campo Santo). This is a fan experiment. Apart from the Poly Haven scans and the satellite imagery, every model, texture and sound is generated procedurally.
+- Scanned leaves from [ambientCG](https://ambientcg.com) (CC0): LeafSet010, LeafSet019, LeafSet027.
+- The first art direction was inspired by *Firewatch* (Campo Santo). This is a fan experiment. Apart from the Poly Haven and ambientCG scans and the satellite imagery, every model, texture and sound is generated procedurally.
