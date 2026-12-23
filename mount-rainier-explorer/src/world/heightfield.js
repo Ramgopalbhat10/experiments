@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pixels } from '../tex/squeeze.js';
 import { clamp, smoothstep } from '../core/noise.js';
 
 export const FLAG_LAKE = 1;
@@ -48,8 +49,7 @@ export class Heightfield {
     ]);
     Object.assign(this, { heights, cover, flags, riparian });
     this.shared = lean;
-    this._buildNormals();
-    this._buildTextures();
+    if (!lean) this._buildTextures();
     if (relief) this._buildDetail(relief[0]);
   }
 
@@ -63,12 +63,8 @@ export class Heightfield {
     this.detail = d;
     const R = this.res, k = D / R, flags = this.flags;
     for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) if (flags[j * R + i] & FLAG_LAKE) for (let y = j * k; y < (j + 1) * k; y++) d.fill(128, y * D + i * k, y * D + (i + 1) * k);
-    const tex = new THREE.DataTexture(d, D, D, THREE.RedFormat, THREE.UnsignedByteType);
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.generateMipmaps = true;
-    tex.needsUpdate = true;
-    this.detailTex = tex;
+    // (the card reads it packed: the page then stands on exactly what the card shows)
+    if (!this.shared) this.detailTex = pixels(this._shaped.then(() => this.detail), D, D, { use: 'one', ch: 1, back: (seen) => { this.detail = seen; } });
   }
 
   /** Fine-relief offset (m) at a world point, bilinear like the GPU's filtering. */
@@ -88,11 +84,9 @@ export class Heightfield {
   /** Read the park from memory shared with the no-GPU renderer; the copies here can go. */
   share(buffer, at) {
     for (const k in at) { const a = this[k]; this[k] = new a.constructor(buffer, at[k], a.length); }
-    this.heightTex.image.data = this.heights; this.coverTex.image.data = this.cover; if (this.detailTex) this.detailTex.image.data = this.detail;
-    this.shared = true;
   }
 
-  /** What `normals` holds, straight from the heights. */
+  /** The slope of the surveyed surface, eased between its 20 m cells as the card does it. */
   _normalFrom(x, z, out) {
     const R = this.res, h = this.heights, gx = clamp((x + this.half) / this.cell - 0.5, 0, R - 1.001), gz = clamp((z + this.half) / this.cell - 0.5, 0, R - 1.001);
     const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
@@ -105,62 +99,58 @@ export class Heightfield {
     return out.normalize();
   }
 
-  _buildNormals(z0 = 0, z1 = this.res - 1, x0 = 0, x1 = this.res - 1) {
+  /**
+   * What the graphics card gets. Heights in steps of 1/16 m, two bytes each; and one texture of three layers with
+   * everything else per 20 m: forest and meadow; snow, water (up from the middle) or glacier (down from it); slope.
+   */
+  _buildTextures() {
+    const R = this.res, P = (this.packed = new Uint8Array(R * R * 2));
+    this._packHeights(0, R - 1, 0, R - 1);
+    const ht = this.heightTex = new THREE.DataTexture(P, R, R, THREE.RGFormat, THREE.UnsignedByteType);
+    ht.needsUpdate = true;
+    ht.onUpdate = () => { ht.image.data = this.packed = ht.onUpdate = null; };   // (once on the card)
+    this._shaped = new Promise((ok) => { this._seal = ok; });
+    this.coverTex = pixels([0, 1, 2].map((k) => this._shaped.then(() => this._layer(k))), R, R, { use: 'two', ch: 2, sharp: 4 });
+  }
+
+  /** Call once the ground has its final shape (`carve`): packs its textures. */
+  async seal() {
     if (this.shared) return;
-    const R = this.res, h = this.heights, c = this.cell;
-    const nrm = this.normals || (this.normals = new Uint8Array(R * R * 4));
-    for (let z = z0; z <= z1; z++) {
-      const zu = Math.max(z - 1, 0) * R, zd = Math.min(z + 1, R - 1) * R, zr = z * R;
-      for (let x = x0; x <= x1; x++) {
-        const xl = Math.max(x - 1, 0), xr = Math.min(x + 1, R - 1);
-        const dx = (h[zr + xr] - h[zr + xl]) / (2 * c);
-        const dz = (h[zd + x] - h[zu + x]) / (2 * c);
-        const inv = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
-        const i = (zr + x) * 4;
-        nrm[i] = (-dx * inv * 0.5 + 0.5) * 255;
-        nrm[i + 1] = inv * 255;
-        nrm[i + 2] = (-dz * inv * 0.5 + 0.5) * 255;
-        nrm[i + 3] = this.flags[zr + x] & FLAG_GLACIER ? 255 : 0;
-      }
+    this._seal();
+    await this.detailTex?.userData.ready;
+  }
+
+  _packHeights(j0, j1, i0, i1) {
+    const R = this.res, h = this.heights, P = this.packed;
+    for (let j = j0; j <= j1; j++) for (let i = i0, k = j * R + i0; i <= i1; i++, k++) {
+      const v = Math.max(0, Math.min(65535, Math.round((h[k] - 300) * 16)));
+      P[k * 2] = v >> 8; P[k * 2 + 1] = v & 255; h[k] = v / 16 + 300;
     }
   }
 
-  _buildTextures() {
-    const R = this.res;
-    const ht = new THREE.DataTexture(this.heights, R, R, THREE.RedFormat, THREE.FloatType);
-    ht.minFilter = ht.magFilter = THREE.NearestFilter;
-    ht.generateMipmaps = false;
-    ht.needsUpdate = true;
-    this.heightTex = ht;
-
-    const ct = new THREE.DataTexture(this.cover, R, R, THREE.RGBAFormat);
-    ct.minFilter = THREE.LinearMipmapLinearFilter;
-    ct.magFilter = THREE.LinearFilter;
-    ct.generateMipmaps = true;
-    ct.anisotropy = 4;
-    ct.needsUpdate = true;
-    this.coverTex = ct;
-
-    if (this.shared) return;
-    const nt = new THREE.DataTexture(this.normals, R, R, THREE.RGBAFormat);
-    nt.minFilter = THREE.LinearMipmapLinearFilter;
-    nt.magFilter = THREE.LinearFilter;
-    nt.generateMipmaps = true;
-    nt.anisotropy = 4;
-    nt.needsUpdate = true;
-    this.normalTex = nt;
+  _layer(k) {
+    const R = this.res, n = R * R, o = new Uint8Array(n * 2), c = this.cover, f = this.flags, h = this.heights;
+    if (k === 0) for (let i = 0; i < n; i++) { o[i * 2] = c[i * 4]; o[i * 2 + 1] = c[i * 4 + 1]; }
+    else if (k === 1) for (let i = 0; i < n; i++) { o[i * 2] = c[i * 4 + 2]; o[i * 2 + 1] = f[i] & FLAG_GLACIER ? 0 : 127.5 + c[i * 4 + 3] / 2; }
+    else for (let z = 0; z < R; z++) {
+      const u = Math.max(z - 1, 0) * R, d = Math.min(z + 1, R - 1) * R, r = z * R;
+      for (let x = 0; x < R; x++) {
+        const dx = (h[r + Math.min(x + 1, R - 1)] - h[r + Math.max(x - 1, 0)]) / (2 * this.cell), dz = (h[d + x] - h[u + x]) / (2 * this.cell), q = 127.5 / Math.sqrt(dx * dx + 1 + dz * dz), i = (r + x) * 2;
+        o[i] = 128 - dx * q; o[i + 1] = 128 - dz * q;
+      }
+    }
+    return o;
   }
 
   /**
    * Edit terrain inside a world-space box: fn(x, z, h) -> new height.
-   * Updates the CPU copy, the GPU height texture and the normals.
+   * Updates the page's copy and what the card is given at `seal()`.
    */
   carve(minX, minZ, maxX, maxZ, fn) {
     const R = this.res, c = this.cell;
     const i0 = clamp(Math.floor((minX + this.half) / c), 0, R - 1), i1 = clamp(Math.ceil((maxX + this.half) / c), 0, R - 1);
     const j0 = clamp(Math.floor((minZ + this.half) / c), 0, R - 1), j1 = clamp(Math.ceil((maxZ + this.half) / c), 0, R - 1);
     const D = this.dRes, k = D / R;
-    let flat = false;
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = (i + 0.5) * c - this.half, z = (j + 0.5) * c - this.half;
@@ -168,7 +158,6 @@ export class Heightfield {
         this.heights[j * R + i] = h1;
         // shaped ground (shores, gorges) keeps the shape it was given: no fine relief on top
         if (this.detail && Math.abs(h1 - h0) > 0.02) {
-          flat = true;
           for (let dj = -1; dj <= k; dj++) for (let di = -1; di <= k; di++) {
             const y = clamp(j * k + dj, 0, D - 1), xx = clamp(i * k + di, 0, D - 1);
             this.detail[y * D + xx] = 128;
@@ -176,10 +165,7 @@ export class Heightfield {
         }
       }
     }
-    if (flat) this.detailTex.needsUpdate = true;
-    this._buildNormals(Math.max(0, j0 - 1), Math.min(R - 1, j1 + 1), Math.max(0, i0 - 1), Math.min(R - 1, i1 + 1));
-    this.heightTex.needsUpdate = true;
-    if (this.normalTex) this.normalTex.needsUpdate = true;
+    if (this.packed) this._packHeights(j0, j1, i0, i1);
   }
 
   inside(x, z, margin = 0) {
@@ -258,11 +244,7 @@ export class Heightfield {
         return out.set(this.heightAt(x - e, z) - this.heightAt(x + e, z), 2 * e, this.heightAt(x, z - e) - this.heightAt(x, z + e)).normalize();
       }
     }
-    if (this.shared) return this._normalFrom(x, z, out);
-    const nx = this._bilinear(this.normals, 4, 0, x, z) * 2 - 1;
-    const ny = this._bilinear(this.normals, 4, 1, x, z);
-    const nz = this._bilinear(this.normals, 4, 2, x, z) * 2 - 1;
-    return out.set(nx, ny, nz).normalize();
+    return this._normalFrom(x, z, out);
   }
 
   /** Slope from the analytic surface (0 = flat, 1 = vertical). */

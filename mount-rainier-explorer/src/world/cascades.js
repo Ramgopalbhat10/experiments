@@ -1,3 +1,4 @@
+import { picture } from '../tex/squeeze.js';
 import * as THREE from 'three';
 import { lite } from '../lite/stand.js';
 import { fallDrops, fallSpray } from '../lite/dress.js';
@@ -290,14 +291,9 @@ export class Cascades {
     const wood = (hex) => lambert(atmo, { color: new THREE.Color(hex), flatShading: true }, { key: 'bridgewood' });
     this.deckMat = wood('#7d7163');
     this.railMat = wood('#6b5f52');
-    const stone = (name, srgb) => {
-      const t = new THREE.TextureLoader().load(`assets/models/tex/${name}.webp`);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    };
+    const stone = (name, use) => picture(`assets/models/tex/${name}.webp`, { use, sharp: 8, max: 1024 });
     // rubble masonry, darkened by damp and moss low down and where water runs off the deck
-    this.stoneMat = lambert(atmo, { map: stone('rustic_stone_wall_02_c', true), normalMap: stone('rustic_stone_wall_02_n'), normalScale: new THREE.Vector2(1.2, -1.2), vertexColors: true }, {
+    this.stoneMat = lambert(atmo, { map: stone('rustic_stone_wall_02_c', 'color'), normalMap: stone('rustic_stone_wall_02_n', 'normal'), normalScale: new THREE.Vector2(1.2, -1.2), vertexColors: true }, {
       key: 'bridgestone',
       fragmentPars: 'varying vec2 vBr;', vertexPars: 'attribute vec2 aBr; varying vec2 vBr;', vertexBegin: 'vBr = aBr;',
       colorFragment: `

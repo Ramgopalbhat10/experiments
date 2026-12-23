@@ -1,3 +1,4 @@
+import { picture } from '../tex/squeeze.js';
 import { work } from '../core/work.js';
 import { lite } from '../lite/stand.js';
 import * as THREE from 'three';
@@ -254,19 +255,12 @@ export class Structures {
    * the building's own colour, with window rows whose glass reflects the sky.
    */
   _photoHouseMat(atmo, assets) {
-    const loader = new THREE.TextureLoader();
-    const tex = (name, srgb) => {
-      const t = loader.load(`${assets}/models/tex/${name}.webp`);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = 8;
-      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    };
+    const tex = (name, use = 'normal') => picture(`${assets}/models/tex/${name}.webp`, { use, sharp: 8, max: 1024 });
     const uniforms = {
       uGlow: this.glassGlow,
-      uWallC: { value: tex('weathered_plank_siding_c', true) }, uWallN: { value: tex('weathered_plank_siding_n') },
-      uStoneC: { value: tex('rustic_stone_wall_02_c', true) }, uStoneN: { value: tex('rustic_stone_wall_02_n') },
-      uRoofC: { value: tex('grey_roof_01_c', true) }, uRoofN: { value: tex('grey_roof_01_n') },
+      uWallC: { value: tex('weathered_plank_siding_c', 'color') }, uWallN: { value: tex('weathered_plank_siding_n') },
+      uStoneC: { value: tex('rustic_stone_wall_02_c', 'color') }, uStoneN: { value: tex('rustic_stone_wall_02_n') },
+      uRoofC: { value: tex('grey_roof_01_c', 'color') }, uRoofN: { value: tex('grey_roof_01_n') },
     };
     // which surface a fragment is on and where it samples:
     // 0 stone, 1 siding, 2 roof, 3 glass, 4 painted trim

@@ -265,7 +265,7 @@ export function stylize(material, atmo, opts = {}) {
     // spot, and what is left has come down through needles
     const canopy = opts.canopy === false ? 'float wood_ = 0.0;' : `float wood_ = 0.0;
     {
-      float cd_ = distance(vWorldPos, cameraPosition), cf_ = ${opts.canopy || 'smoothstep(0.12, 0.5, texture2D(uSkyCover, vWorldPos.xz / (2.0 * uSkyInfo.x) + 0.5).r)'};
+      float cd_ = distance(vWorldPos, cameraPosition), cf_ = ${opts.canopy || 'smoothstep(0.12, 0.5, texture(uSkyCover, vec3(vWorldPos.xz / (2.0 * uSkyInfo.x) + 0.5, 0.0)).r)'};
       cf_ *= (1.0 - smoothstep(3.0, 26.0, vWorldPos.y - uSkyInfo.y)) * (1.0 - smoothstep(90.0, 240.0, cd_)) * uSkyInfo.z;
       wood_ = cf_;
       reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.62, 0.66, 0.54), cf_);
@@ -280,7 +280,7 @@ export function stylize(material, atmo, opts = {}) {
     }`;
     fs = fs.replace(
       '#include <common>',
-      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\n${SURFACE_PARS.replace('ROUGH_', rough.toFixed(3)).replace('SHEEN_', sheen.toFixed(3))}\n#define LEAFY_ ${opts.leaf ? '1.0' : '0.0'}\nuniform vec4 uLamp[10];\n${opts.canopy ? 'uniform vec4 uSkyInfo;' : 'uniform sampler2D uSkyCover; uniform vec4 uSkyInfo;'}\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
+      `#include <common>\nvarying vec3 vWorldPos;\n${NOISE_GLSL}\n${ATMO_PARS}\n${SURFACE_PARS.replace('ROUGH_', rough.toFixed(3)).replace('SHEEN_', sheen.toFixed(3))}\n#define LEAFY_ ${opts.leaf ? '1.0' : '0.0'}\nuniform vec4 uLamp[10];\n${opts.canopy ? 'uniform vec4 uSkyInfo;' : 'uniform highp sampler2DArray uSkyCover; uniform vec4 uSkyInfo;'}\n${surfPars}\n${lightPars}\n${opts.fragmentPars || ''}`,
     );
     fs = fs.replace('#include <color_fragment>', `#include <color_fragment>\n${opts.colorFragment || ''}\n${surfColor}`);
     fs = fs.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${opts.normalFragment || ''}\n${surfNormal}`);

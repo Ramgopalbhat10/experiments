@@ -1,3 +1,4 @@
+import { picture } from '../tex/squeeze.js';
 import * as THREE from 'three';
 import { lite, sprite, plain } from '../lite/stand.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -18,18 +19,11 @@ import { TileSet, reachGLSL } from './tiles.js';
 /** 0..1: how much this spot is damp low forest. */
 export const woodsAt = (hf, x, z, y) => smoothstep(0.07, 0.3, hf.forestAt(x, z)) * (1 - smoothstep(1180, 1480, y));
 
-export async function loadForest(assets, { anisotropy = 4 } = {}) {
-  const loader = new THREE.TextureLoader(), base = `${assets}/tex/`;
-  const tex = async (name, srgb, wrap = true) => {
-    const t = await loader.loadAsync(`${base}${name}.webp`);
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = anisotropy;
-    return t;
-  };
+export async function loadForest(assets, { anisotropy = 4, max = 2048 } = {}) {
+  const base = `${assets}/tex/`, tex = (name, use, wrap = true) => picture(`${base}${name}.webp`, { use, wrap, sharp: anisotropy, max: use === 'cutout' ? max * 2 : max }).userData.ready;
   const [rects, herbs, moss, fir, firN, cedar, cedarN] = await Promise.all([
-    fetch(`${base}herbs.json`).then((r) => r.json()), tex('herbs_c', true, false), tex('moss_c', true),
-    tex('firbark_c', true), tex('firbark_n', false), tex('cedarbark_c', true), tex('cedarbark_n', false)]);
+    fetch(`${base}herbs.json`).then((r) => r.json()), tex('herbs_c', 'cutout', false), tex('moss_c', 'color'),
+    tex('firbark_c', 'color'), tex('firbark_n', 'normal'), tex('cedarbark_c', 'color'), tex('cedarbark_n', 'normal')]);
   return { herbs, moss, by: (p) => rects.filter((r) => r.card.startsWith(p)), bark: { fir: [fir, firN], cedar: [cedar, cedarN] } };
 }
 
@@ -126,7 +120,7 @@ export function withTrunk(tree, trunk, stubsFrom) {
 /** Moss laid over whatever faces up in damp forest: call mossOver(p, amount) from a colour hook. */
 export const MOSS_GLSL = /* glsl */ `
   uniform sampler2D uMossC;
-  float dampAt(vec3 p) { return smoothstep(0.1, 0.4, texture2D(uSkyCover, p.xz / (2.0 * uSkyInfo.x) + 0.5).r) * (1.0 - smoothstep(1150.0, 1500.0, p.y)); }
+  float dampAt(vec3 p) { return smoothstep(0.1, 0.4, texture(uSkyCover, vec3(p.xz / (2.0 * uSkyInfo.x) + 0.5, 0.0)).r) * (1.0 - smoothstep(1150.0, 1500.0, p.y)); }
   vec3 mossCol(vec3 p, vec3 n) {
     vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
     vec3 c = texture2D(uMossC, p.zy * 1.25).rgb * w.x + texture2D(uMossC, p.xz * 1.25).rgb * w.y + texture2D(uMossC, p.xy * 1.25).rgb * w.z;

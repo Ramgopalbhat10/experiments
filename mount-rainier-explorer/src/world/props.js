@@ -1,3 +1,4 @@
+import { picture } from '../tex/squeeze.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -84,7 +85,7 @@ async function loadPack(loader, url) {
   return loader.parseAsync(glb, '');
 }
 
-export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
+export async function loadProps(assets, atmo, { anisotropy = 8, max = 2048 } = {}) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltfs = await Promise.all(PACKS.map((p) => loadPack(loader, `${assets}/models/${p}.json`)));
   const parts = new Map();
@@ -104,23 +105,15 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
   for (const p of parts.values()) (byAsset[p.asset] ||= []).push(p);
   for (const list of Object.values(byAsset)) list.sort((a, b) => a.part.localeCompare(b.part));
 
-  const texLoader = new THREE.TextureLoader();
-  const tex = (url, srgb) => {
-    const t = texLoader.load(url);
-    // glTF conventions: UV origin at the top of the image, samplers repeat
-    t.flipY = false;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = anisotropy;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
+  // glTF conventions: UV origin at the top of the image, samplers repeat
+  const tex = (url, use) => picture(url, { use, flip: false, sharp: anisotropy, max });
   const mats = new Map();
   const material = (asset) => {
     if (mats.has(asset)) return mats.get(asset);
     const kind = KIND[asset] || 'rock';
     const params = {
-      map: tex(`${assets}/models/tex/${asset}_c.webp`, true),
-      normalMap: tex(`${assets}/models/tex/${asset}_n.webp`, false),
+      map: tex(`${assets}/models/tex/${asset}_c.webp`, 'color'),
+      normalMap: tex(`${assets}/models/tex/${asset}_n.webp`, 'normal'),
       // glTF UVs run down the image, so without tangents the map's green flips (as GLTFLoader does)
       normalScale: new THREE.Vector2(1, -1),
     };
@@ -189,7 +182,7 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
   };
   // the gorges appear while walking: have their rock ready
   for (const a of Object.keys(KIND)) if (KIND[a] === 'cliff') material(a);
-  const [cards, forest] = await Promise.all([loadCards(assets, { anisotropy }), loadForest(assets)]);
+  const [cards, forest] = await Promise.all([loadCards(assets, { anisotropy, max }), loadForest(assets, { max })]);
   atmo.uniforms.uMossC = { value: forest.moss };
   return { forest, parts: [...parts.values()], byAsset, material, cards };
 }
@@ -199,25 +192,16 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
  * sprays, whorls and young-tree silhouettes from the fir sapling's real
  * needles, leafy clumps from shrub_04 and bunchgrass from grass_medium_02. rects[i] = { card, uv: [u, v, w, h], size: [w, h] metres }.
  */
-export async function loadCards(assets, { anisotropy = 8 } = {}) {
+export async function loadCards(assets, { anisotropy = 8, max = 2048 } = {}) {
   const rects = await (await fetch(`${assets}/tex/cards.json`)).json();
-  const texLoader = new THREE.TextureLoader();
   // loaded before use: the distant-tree impostors are rendered from these at start-up
   const atlas = async (name) => {
-    const [map, normalMap] = await Promise.all([
-      texLoader.loadAsync(`${assets}/tex/${name}_c.webp`), texLoader.loadAsync(`${assets}/tex/${name}_n.webp`)]);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = normalMap.anisotropy = anisotropy;
+    const [map, normalMap] = await Promise.all([['c', 'cutout', max * 2], ['n', 'color', max]].map(([k, use, max]) => picture(`${assets}/tex/${name}_${k}.webp`, { use, srgb: k === 'c', wrap: false, sharp: anisotropy, max }).userData.ready));
     const list = Object.entries(rects).filter(([k]) => k.startsWith(`${name}/`)).map(([, v]) => v);
     const by = (prefix) => list.filter((r) => r.card.startsWith(prefix));
     return { map, normalMap, rects: list, by, size: map.image.width };
   };
-  const one = async (name, wrap) => {
-    const t = await texLoader.loadAsync(`${assets}/tex/${name}_c.webp`);
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy;
-    if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    return t;
-  };
+  const one = (name, wrap = false) => picture(`${assets}/tex/${name}_c.webp`, { use: 'cutout', wrap, sharp: anisotropy, max: max * 2 }).userData.ready;
   const [bough, leaf, grass, meadow, maple, frond] = await Promise.all([atlas('bough_cards'), atlas('leaf_cards'), atlas('grass_cards'), atlas('meadow_cards'), one('maple_leaf'), one('frond', true)]);
   return { bough, leaf, grass, meadow, maple, frond };
 }

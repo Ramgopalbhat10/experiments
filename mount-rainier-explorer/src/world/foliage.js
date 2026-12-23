@@ -1,3 +1,4 @@
+import { kept } from '../tex/squeeze.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
@@ -475,8 +476,6 @@ export function makeImpostor(renderer, geometry, materials, { width, height = 1 
   for (let i = 0; i < pos.count; i++) rMax = Math.max(rMax, Math.abs(pos.getX(i)), Math.abs(pos.getZ(i)));
   width = Math.max(width, rMax * 2 * 1.04);
   const rt = new THREE.WebGLRenderTarget(256, 512, { samples: 4 });
-  rt.texture.generateMipmaps = true;
-  rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
   rt.texture.colorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
   // bake albedo only: the impostor material lights it in the scene like the
@@ -499,6 +498,7 @@ export function makeImpostor(renderer, geometry, materials, { width, height = 1 
   renderer.setRenderTarget(prev);
   renderer.setClearAlpha(prevClear);
   for (const m of [mats].flat()) m.dispose();
+  const texture = kept(renderer, rt, { use: 'cutout', srgb: true, sharp: 1 });
 
   const P = [], N = [], U = [], F = [];
   for (const a of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
@@ -513,5 +513,5 @@ export function makeImpostor(renderer, geometry, materials, { width, height = 1 
       F.push(v[k][1] / height);
     }
   }
-  return { geometry: finish(P, N, U, F), texture: rt.texture };
+  return { geometry: finish(P, N, U, F), texture };
 }

@@ -43,8 +43,7 @@ function gridGeometry(N) {
 }
 
 const TERRAIN_FRAG = /* glsl */ `
-uniform sampler2D uCover;
-uniform sampler2D uNormalTex;
+uniform highp sampler2DArray uCover;   // forest, meadow; snow, water or glacier; slope (heightfield.js)
 uniform sampler2D uTrail;
 uniform vec2 uHFf;
 uniform vec4 uHole;
@@ -181,8 +180,9 @@ vec3 gullies(vec2 p, vec2 f, float fw, float steep) {
 
 vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   vec2 uv = (wp.xz + uHFf.x) / (2.0 * uHFf.x);
-  vec4 cov = texture2D(uCover, uv);
-  float glacier = texture2D(uNormalTex, uv).a;
+  vec4 cov = vec4(texture(uCover, vec3(uv, 0.0)).rg, texture(uCover, vec3(uv, 1.0)).rg);
+  float glacier = max(0.0, 1.0 - 2.0 * cov.a);
+  cov.a = max(0.0, cov.a * 2.0 - 1.0);
   float slope = 1.0 - n.y;
   float h = wp.y;
   vec3 ddx = dFdx(wp), ddy = dFdy(wp);
@@ -504,7 +504,6 @@ export class Terrain {
       uHF: { value: new THREE.Vector2(hf.half, hf.cell) },
       uHFf: { value: new THREE.Vector2(hf.half, hf.cell) },
       uCover: { value: hf.coverTex },
-      uNormalTex: { value: hf.normalTex },
       uFocus: this.focus,
       uHalfN: { value: N / 2 },
       uMorphR: { value: Math.floor(N * 0.12) },
@@ -567,8 +566,8 @@ export class Terrain {
         fragmentPars: (patch ? 'varying float vWet; varying vec3 vPN;\n' : '') + 'uniform vec4 uShore;\n' + TERRAIN_FRAG + WET_PARS,
         normalFragment: /* glsl */ `
           vec2 tuv = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
-          vec3 tn = texture2D(uNormalTex, tuv).xyz * 2.0 - 1.0;
-          tn.y = texture2D(uNormalTex, tuv).y;
+          vec3 tn; tn.xz = texture(uCover, vec3(tuv, 2.0)).rg * 2.0 - 1.0;
+          tn.y = sqrt(max(0.02, 1.0 - dot(tn.xz, tn.xz)));
           // dither the 8-bit normals: on smooth snow their steps show as contour lines
           tn.xz += (vec2(hash12(gl_FragCoord.xy), hash12(gl_FragCoord.yx + 7.1)) - 0.5) * (2.0 / 255.0);
           tn = normalize(tn);
@@ -631,8 +630,8 @@ export class Terrain {
           if (uHole.x < uHole.z && all(greaterThan(vWorldPos.xz, uHole.xy)) && all(lessThan(vWorldPos.xz, uHole.zw))) discard;
           {
             vec2 tuv2 = (vWorldPos.xz + uHFf.x) / (2.0 * uHFf.x);
-            vec3 tn2 = texture2D(uNormalTex, tuv2).xyz * 2.0 - 1.0;
-            tn2.y = texture2D(uNormalTex, tuv2).y;
+            vec3 tn2; tn2.xz = texture(uCover, vec3(tuv2, 2.0)).rg * 2.0 - 1.0;
+            tn2.y = sqrt(max(0.02, 1.0 - dot(tn2.xz, tn2.xz)));
             tn2 = normalize(tn2);
             #ifdef USE_RELIEF
             {
@@ -761,7 +760,7 @@ export class TerrainShadow {
     this.atmo = atmo;
     this.rt = new THREE.WebGLRenderTarget(size, size, {
       type: THREE.UnsignedByteType,
-      format: THREE.RGBAFormat,
+      format: THREE.RedFormat,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: false,

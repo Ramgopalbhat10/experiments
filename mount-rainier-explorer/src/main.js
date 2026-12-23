@@ -8,6 +8,7 @@ import { Terrain, TerrainShadow } from './world/terrain.js';
 import { loadDetailTextures } from './world/textures.js';
 import { setSurfaceDetail } from './world/materials.js';
 import { loadProps } from './world/props.js';
+import { setupTextures, textured, endTextures, picture } from './tex/squeeze.js';
 import { mosaicTexture } from './world/mosaic.js';
 import { Sky } from './world/sky.js';
 import { PathNetwork } from './world/paths.js';
@@ -86,6 +87,8 @@ async function boot() {
     lite.herbs = lite.kinds.herbs; lite.kinds = lite.kinds.kinds;
   }
 
+  if (!lite.on) setupTextures(probe, { small: quality === 'low', plain: params.has('plain') });
+
   const wornShapes = lite.on ? null : shapes('hiker');
 
   setProgress(0.02, 'Reading the map…');
@@ -156,9 +159,9 @@ async function boot() {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
   };
-  setShadowSize(QUALITY[quality].shadow);
   const sc = sun.shadow.camera;
   sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 900;
+  setShadowSize(QUALITY[quality].shadow);
   // three adds the bias as it stands, but with a reversed depth buffer away from the light is the other way:
   // with the wrong sign everything that faces the sun shades itself
   const away = (renderer.capabilities?.reversedDepthBuffer ?? renderer.reversedDepthBuffer) ? 1 : -1;
@@ -195,10 +198,8 @@ async function boot() {
   // Sentinel-2 colour for mid and far ground (?sat=0 turns it off)
   let satellite = null;
   if (params.get('sat') !== '0' && !soft) {
-    satellite = new THREE.TextureLoader().load(`${ASSETS}/satellite.webp`);
-    satellite.colorSpace = THREE.SRGBColorSpace;
-    satellite.anisotropy = 8;
-    satellite.flipY = false;   // rows run north to south, like the height and cover data
+    // (rows run north to south, like the height and cover data)
+    satellite = picture(`${ASSETS}/satellite.webp`, { use: 'color', flip: false, wrap: false, sharp: 8 });
   }
   const S = soft && stubs(soft);
   let terrain = soft ? S.terrain : new Terrain(hf, atmo, { N: QUALITY[quality].terrainN, detail, satellite });
@@ -229,6 +230,7 @@ async function boot() {
   setProgress(0.78, 'Filling alpine lakes…');
   await frame();
   const lakes = new Lakes(features, hf, atmo, renderer);
+  await hf.seal();
   meadow.lakes = lakes;
   if (understory) understory.lakes = lakes;
   scene.add(lakes.mesh);
@@ -680,7 +682,7 @@ async function boot() {
   await travel(start, true, true);
   if (live && !soft) await warm();
   const settle = async () => { for (const p of PLACES) { clear(p); await new Promise((r) => setTimeout(r, 120)); } };   // the rest of the park's, a little at a time
-  const ready = async () => { setTimeout(settle, 1500); setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); if (eager) begin();
+  const ready = async () => { if (!soft) { await textured(); endTextures(); } setTimeout(settle, 1500); setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); if (eager) begin();
     setTimeout(() => keep(['heights.bin', 'cover.webp', 'flags.webp', 'relief.webp'].map((n) => `${ASSETS}/${n}`)), 8000);
   };
   const begin = () => {

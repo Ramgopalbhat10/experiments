@@ -1,3 +1,4 @@
+import { kept, drawScale } from '../tex/squeeze.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
@@ -353,6 +354,7 @@ const AZ = 8, ELS = [0, 30, 62];
 
 /** Renders a tree from AZ x ELS directions into an albedo and a normal atlas. */
 export function bakeViews(renderer, geometry, foliage, { cw = 160, ch = 384, barkMap = null } = {}) {
+  cw *= drawScale(); ch *= drawScale();
   geometry.computeBoundingBox();
   const pos = geometry.attributes.position;
   let R = 0;
@@ -360,12 +362,11 @@ export function bakeViews(renderer, geometry, foliage, { cw = 160, ch = 384, bar
   R *= 1.02;
   const H = Math.max(1, geometry.boundingBox.max.y), W = AZ * cw, HH = ELS.length * ch;
   const mk = () => {
-    const rt = new THREE.WebGLRenderTarget(W, HH, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-    rt.texture.anisotropy = 4;
+    const rt = new THREE.WebGLRenderTarget(W, HH, { samples: 4 });
+    rt.texture.colorSpace = THREE.NoColorSpace;
     return rt;
   };
-  const color = mk(), normal = mk();
-  color.texture.colorSpace = THREE.NoColorSpace;
+  const color = mk(), normal = mk(), done = [];
   // albedo is stored gamma-encoded by hand: linear 8-bit bands in the crown's dark heart
   const shader = (kind, map) => new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
@@ -410,10 +411,11 @@ export function bakeViews(renderer, geometry, foliage, { cw = 160, ch = 384, bar
     rt.viewport.set(0, 0, W, HH);
     renderer.autoClear = auto;
     for (const m of mesh.material) m.dispose();
+    done.push(kept(renderer, rt, { use: kind === 'color' ? 'cutout' : 'color', srgb: false, sharp: 4 }));
   }
   renderer.setRenderTarget(prev);
   renderer.setClearColor(pc, pa);
-  return { color: color.texture, normal: normal.texture, R, H, size: [W, HH] };
+  return { color: done[0], normal: done[1], R, H, size: [W, HH] };
 }
 
 /** Winter: snow lodged on the upper sides of the boughs (runs once `normal` is known). */
@@ -498,7 +500,7 @@ export class FarTrees {
         ${tint}`,
       normalFragment: `{
           vec4 nA = texture2D(tTreeN, vUa), nB = texture2D(tTreeN, vUb), nC = mix(nA, nB, vMixV);
-          vec3 ln = nC.rgb / max(nC.a, 0.05) * 2.0 - 1.0;
+          vec3 ln = nC.rgb / max(tC.a, 0.05) * 2.0 - 1.0;
           vec3 wn = vec3(ln.x * vYaw.x + ln.z * vYaw.y, ln.y, -ln.x * vYaw.y + ln.z * vYaw.x);
           normal = normalize((viewMatrix * vec4(normalize(wn), 0.0)).xyz);
         }

@@ -219,7 +219,6 @@ export class Lakes {
           const k = 1 - Math.abs(up) / 1.6, r = hash2(i * 5 + 1, j * 3 + 7) / 4294967296 - 0.5;
           hf.detail[j * D + i] = Math.max(0, Math.min(255, Math.round(128 + Math.max(k * (r * 9 + (fbm(x * 0.03, z * 0.03, 2) - 0.5) * 9), up > 0 ? -Math.max(0, up - 0.12) * 10 : -99))));
         }
-        hf.detailTex.needsUpdate = true;
       }
     }
   }
