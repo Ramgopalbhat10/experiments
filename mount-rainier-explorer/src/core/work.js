@@ -8,6 +8,8 @@ export const work = {
   ms: 3,
   all: true,      // finish everything now (arriving somewhere, offline rendering)
   end: 0,
-  start() { this.end = performance.now() + this.ms; },
-  more() { return this.all || performance.now() < this.end; },
+  rush: 0,        // a larger allowance (ms) until a frame leaves nothing undone: just after the game has started
+  short: true,
+  start() { if (this.rush && !this.short) this.rush = 0; this.short = false; this.end = performance.now() + (this.rush || this.ms); },
+  more() { if (this.all || performance.now() < this.end) return true; this.short = true; return false; },
 };

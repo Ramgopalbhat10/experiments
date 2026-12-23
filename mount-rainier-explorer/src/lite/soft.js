@@ -55,10 +55,16 @@ export class SoftRenderer {
     this.threads = globalThis.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' ? Math.max(1, Math.min(8, cores >= 4 ? cores - 1 : cores)) : 1;
     this.worker = new Worker(new URL('./render-worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => this._reply(e.data);
-    this.worker.onerror = (e) => { console.error('renderer', e.message); };
+    this.worker.onerror = (e) => { console.error('renderer', e.message); this._fail?.(new Error(e.message || 'renderer')); };
+    this.up = new Promise((r, j) => { this._ready = r; this._fail = j; }); this.up.catch(() => {});
+    const off = canvas.transferControlToOffscreen(), res = 2048, small = this.small = memory <= 2 || new URLSearchParams(location.search).get('lite') === 'small', low = small || this.threads < 3;
+    // it unpacks its pictures and gets its helpers going while the page reads the map
+    this.room = new Promise((r) => { this._room = r; });
+    this.kindId = new Map(Object.keys(lite.kinds).map((k, i) => [k, i]));
+    this.worker.postMessage({ do: 'init', canvas: off, url, assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores, sizes: { heights: res * res * 4, detail: 4096 * 4096, cover: res * res * 4, flags: res * res, mosaic: 512 * 512 * 4 } }, [off]);
   }
   /** Give the renderer the shape of the land; resolves when it can draw. */
-  init(hf, paths) {
+  async init(hf, paths) {
     const segs = [], T = { trail: 0, road: 2, stream: 3 };
     const put = (ax, az, bx, bz, l) => segs.push(ax, az, bx, bz, l.w, l.paved ? 1 : l.type === 'stream' && l.kind ? 4 : l.type === 'road' && !(l.kind > 1.5) ? 5 : T[l.type]);
     for (const l of paths.lines) for (let i = 0; i + 3 < l.pts.length; i += 2) {
@@ -66,24 +72,17 @@ export class SoftRenderer {
       if (!on.includes(true)) { put(ax, az, bx, bz, l); continue; }
       for (let k = 0, a = 0; k <= n; k++) if (k === n || on[k]) { if (k > a) put(ax + (bx - ax) * a / n, az + (bz - az) * a / n, ax + (bx - ax) * k / n, az + (bz - az) * k / n, l); a = k + 1; }   // no path on the river bed under its bridge
     }
-    const off = this.domElement.transferControlToOffscreen();
-    this.world = { heights: hf.heights, detail: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) };
-    const small = (navigator.deviceMemory || 4) <= 2 || new URLSearchParams(location.search).get('lite') === 'small', low = small || this.threads < 3; this.small = small;
-    this.worker.postMessage({ do: 'init', canvas: off, url: this.url, assets: this.assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores: navigator.hardwareConcurrency || 2, sizes: Object.fromEntries(Object.entries(this.world).map(([k, a]) => [k, a.byteLength])) }, [off]);
-    this.land = hf;
-    this.kindId = new Map(Object.keys(lite.kinds).map((k, i) => [k, i]));
-    return (this.up = new Promise((r, j) => { this._ready = r; this._fail = j; }));
+    const W = { heights: hf.heights, detail: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) }, m = await this.room;
+    const at = m.at, B = m.memory?.buffer;
+    if (B) {   // one copy of the park between us
+      for (const k in at) { if (W[k].byteLength > m.sizes[k]) throw new Error(`${k}: ${W[k].byteLength}`); new Uint8Array(B, at[k], W[k].byteLength).set(new Uint8Array(W[k].buffer, W[k].byteOffset, W[k].byteLength)); }
+      const { heights, detail, cover, flags } = at; hf.share(B, { heights, detail, cover, flags });
+    }
+    this.post({ do: 'land', world: B ? { segs: W.segs } : W });
   }
   post(m, t) { this.worker.postMessage(m, t || []); }
   _reply(m) {
-    if (m.room) {
-      const W = this.world; this.world = null;
-      if (m.memory) {   // one copy of the park between us
-        for (const k in W) new Uint8Array(m.memory.buffer, m.at[k], W[k].byteLength).set(new Uint8Array(W[k].buffer, W[k].byteOffset, W[k].byteLength));
-        const { heights, detail, cover, flags } = m.at; this.land.share(m.memory.buffer, { heights, detail, cover, flags }); this.post({ do: 'land' });
-      } else this.post({ do: 'land', world: W });
-      this.land = null; return;
-    }
+    if (m.room) { this._room(m); return; }
     if (m.ready) { this.ready = true; this._ready(m); return; }
     if (m.error) { console.error('renderer:', m.error); this._fail?.(new Error(m.error)); return; }
     if (m.photo) { this.photo?.(m.photo); return; }
@@ -273,15 +272,15 @@ export class SoftRenderer {
   }
 
   /** Draw the scene as it stands, unless the last pictures are still being worked on. */
-  frame(scene, camera, R) {
+  frame(scene, camera, R, early = false) {
     const { atmo, light, sun, hemi, time, overlay, jump, clouds, fire, torch } = R;
-    if (!this.ready || this.flying >= 2) return false;
+    if (early ? this.flying : this.behind()) return false;
     this.no++; this.nobj = 0; this.wet = false;
     const [objs, params] = this.buf.pop() || [new Uint8Array(MAXO * OBJ * 4), new Float32Array(NP)];
     this.F = new Float32Array(objs.buffer, 0, MAXO * OBJ); this.I = new Int32Array(objs.buffer, 0, MAXO * OBJ);
     this.pf ||= new Float32Array(4096 * 8); this.np = 0;
     this.puff ||= (x, y, z, rad, r, g, b, a) => { if (this.np >= 4096) return; this.pf.set([x, y, z, rad, r, g, b, a], this.np++ * 8); };
-    scene.updateMatrixWorld();
+    if (!early) scene.updateMatrixWorld();
     const ss = atmo.uniforms.uSeason.value, sl = atmo.uniforms.uSnowline.value; if (ss !== this.season || sl !== this.snow) { this.season = ss; this.snow = sl; this.post({ do: 'season', s: ss, snow: sl }); }
     this.mask?.classList.toggle('on', !!R.scope);
     const u = atmo.uniforms, ex = light.exposure; this.expo = ex; this.eye = camera.position; this.size = this._dims(); this.pxPerRad = this.size[1] / 2 / Math.tan(camera.fov * Math.PI / 360);

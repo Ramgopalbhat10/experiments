@@ -42,7 +42,7 @@ const DO = {
     // where everything goes; the page fills in the land itself while the pictures unpack
     const n = m.sizes, at = {}, A = m.assets, room = (b) => X.take(b + 64);
     for (const k in n) at[k] = room(n[k]);
-    const land = new Promise((ok) => { gotLand = ok; }); postMessage({ room: true, memory: shared ? mem : null, at });
+    const land = new Promise((ok) => { gotLand = ok; }); postMessage({ room: true, memory: shared ? mem : null, at, sizes: n });
     const U = unpackers(Math.max(1, Math.min(3, m.cores - 1)), shared), pic = { sat: room(2048 * 2048 * 2), shape: room(64 ** 3), detail: room(32 ** 3), weather: room(256 * 256 * 2) };
     const gc = take(512 * 512 * 8 * 3), gn = take(512 * 512 * 8 * 4), names = Object.keys(m.kinds), jobs = [];
     const sheets = [...new Set(names.map((k) => m.kinds[k].sheet))].map((s) => ({ s, list: names.filter((k) => m.kinds[k].sheet === s).map((k) => { const q = m.kinds[k], b = q.cw * q.az * q.ch * 3 >> (m.small ? 2 : 0); return { k, q, at: [room(b * 4), room(b)] }; }) }));
@@ -50,11 +50,12 @@ const DO = {
     jobs.push(U.ask({ do: 'sat', url: `${A}/satellite.webp`, at: pic.sat }, [pic.sat]), U.ask({ do: 'plain', k: 3, url: `${A}/ground_c.webp`, at: gc }, [gc]), U.ask({ do: 'normals', url: `${A}/ground_n.webp`, at: gn }, [gn]));
     for (const [k, c] of [['shape', 1], ['detail', 1], ['weather', 2]]) jobs.push(U.ask({ do: 'plain', k: c, url: `${A}/${k}.webp`, at: pic[k] }, [pic[k]]));
     const lat = new Float32Array(65536); { let q = 12345; for (let i = 0; i < 65536; i++) { q = (Math.imul(q, 1664525) + 1013904223) >>> 0; let x = q; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; lat[i] = (x >>> 8) / 16777216; } }
-    const [w] = await Promise.all([land, ...jobs]); U.close();
-    if (w) for (const k in w) new Uint8Array(mem.buffer, at[k], w[k].byteLength).set(new Uint8Array(w[k].buffer, w[k].byteOffset, w[k].byteLength));
-    X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.detail, at.cover, at.flags, pic.sat, at.mosaic, at.segs, n.segs / 24, pic.shape, pic.detail, pic.weather);
+    await Promise.all(jobs); U.close();
     X.layers(gc, gn); give(gc); give(gn);
     for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b);
+    const w = await land;
+    const segs = own(w.segs); if (!shared) for (const k in at) new Uint8Array(mem.buffer, at[k], w[k].byteLength).set(new Uint8Array(w[k].buffer, w[k].byteOffset, w[k].byteLength));
+    X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.detail, at.cover, at.flags, pic.sat, at.mosaic, segs, w.segs.length / 6, pic.shape, pic.detail, pic.weather);
     if (shared) for (let i = 1; i < threads; i++) {
       const h = new Worker(new URL('./helper-worker.js', import.meta.url), { type: 'module' });
       h.postMessage({ mod, mem, id: i, stack: X.take(1 << 18) + (1 << 18) });
@@ -90,14 +91,15 @@ function draw(m) {
   X.pause();
   for (const q of m.queue) DO[q.do](q);
   const w = m.w, h = m.h;
-  if (w !== W || h !== H) { W = canvas.width = w; H = canvas.height = h; img = ctx.createImageData(w, h); }
   new Float32Array(mem.buffer, X.param(), 256).set(m.params);
   new Uint32Array(mem.buffer, X.objects(), m.objs.byteLength / 4).set(new Uint32Array(m.objs.buffer, m.objs.byteOffset, m.objs.byteLength / 4));
   { const n = m.puffs ? m.puffs.length / 8 : 0, p = X.puffs(n); if (n) new Float32Array(mem.buffer, p, n * 8).set(m.puffs); }
   const ok = X.frame(m.no);
   X.resume();
   const t1 = performance.now();
-  if (ok) { img.data.set(new Uint8Array(mem.buffer, X.pixels(), w * h * 4)); ctx.putImageData(img, 0, 0); }
+  if (ok) {
+    if (w !== W || h !== H) { W = canvas.width = w; H = canvas.height = h; img = ctx.createImageData(w, h); }   // (touching the canvas waits for the page, which is busy while the game loads)
+    img.data.set(new Uint8Array(mem.buffer, X.pixels(), w * h * 4)); ctx.putImageData(img, 0, 0); }
   const t2 = performance.now();
   // the ground, shadows and far view still to do get their share even when frames follow one another
   const need = ok ? Math.max(3, (t1 - t0) * 0.25) : 40; let left = X.pending();

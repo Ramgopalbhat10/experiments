@@ -11,7 +11,7 @@ The satellite saw the park on summer mornings, so its slopes carry that sun's
 light and shadow. We divide out a hillshade computed from our own elevation
 for that sun, leaving (roughly) the ground's colour for our lighting to shade.
 
-    python3 tools/build_satellite.py      # reads assets/terrain.png, writes assets/satellite.webp
+    python3 tools/build_satellite.py      # reads tools/land/terrain.png, writes assets/satellite.webp
 """
 import os
 import sys
@@ -38,8 +38,8 @@ def main():
     print('Imagery (Sentinel-2 cloudless 2016, EOX) at z13...')
     img = bd.build_imagery(lat, lon)                      # float RGB 0..255
 
-    print('Hillshade from assets/terrain.png...')
-    t = np.asarray(Image.open(os.path.join(bd.OUT, 'terrain.png')).convert('RGB')).astype(np.float32)
+    print('Hillshade from tools/land/terrain.png...')
+    t = np.asarray(Image.open(os.path.join(bd.LAND, 'terrain.png')).convert('RGB')).astype(np.float32)
     h = (t[..., 0] * 256 + t[..., 1]) / 10.0            # metres on the 2048 grid
     hi = np.asarray(Image.fromarray(h).resize((OUT_RES, OUT_RES), Image.BILINEAR))
     dzdx = np.gradient(hi, cell, axis=1)

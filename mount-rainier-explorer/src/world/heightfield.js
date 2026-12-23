@@ -6,45 +6,13 @@ export const FLAG_RIVER = 2;
 export const FLAG_ROAD = 4;
 export const FLAG_GLACIER = 8;
 
-async function decodePNG(url, onProgress) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
-  const total = +res.headers.get('content-length') || 0;
-  let blob;
-  if (res.body && total && onProgress) {
-    const reader = res.body.getReader();
-    const chunks = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      got += value.length;
-      onProgress(got / total);
-    }
-    blob = new Blob(chunks, { type: 'image/png' });
-  } else {
-    blob = await res.blob();
-  }
-  let bmp;
-  try {
-    bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  } catch {
-    bmp = await new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = URL.createObjectURL(blob);
-    });
-  }
-  const w = bmp.width, h = bmp.height;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(bmp, 0, 0);
-  return { w, h, data: ctx.getImageData(0, 0, w, h).data };
-}
+/** A piece of the park, unpacked by a worker of its own (src/land). */
+const piece = (m, tell) => new Promise((ok, no) => {
+  const w = new Worker(new URL('../land/land-worker.js', import.meta.url), { type: 'module' }), end = (f, v) => { w.terminate(); f(v); };
+  w.onmessage = ({ data: d }) => { if (d.out) end(ok, d.out); else if (d.error) end(no, new Error(d.error)); else tell?.(d.part); };
+  w.onerror = (e) => end(no, new Error(e.message || 'land'));
+  w.postMessage(m);
+});
 
 function crW(t, out) {
   const t2 = t * t, t3 = t2 * t;
@@ -70,46 +38,31 @@ export class Heightfield {
     this.patches = [];
   }
 
-  async load(base, progress = () => {}, { detail = true } = {}) {
-    const [t, lc, dt] = await Promise.all([
-      decodePNG(`${base}/terrain.png`, (p) => progress(0, p)),
-      decodePNG(`${base}/landcover.png`, (p) => progress(1, p)),
-      detail ? decodePNG(`${base}/detail.webp`).catch(() => null) : null,
+  /** `lean`: whoever draws works normals out for itself (the no-GPU renderer), so none are kept. */
+  async load(base, progress = () => {}, { detail = true, lean = false } = {}) {
+    const n = this.res, at = (f) => new URL(`${base}/${f}`, location.href).href, wasm = new URL('../land/heights.wasm', import.meta.url).href;
+    const [[heights], [cover, flags, riparian], relief] = await Promise.all([
+      piece({ do: 'heights', url: at('heights.bin'), wasm, n }, (p) => progress(0, p)),
+      piece({ do: 'cover', url: at('cover.webp'), flags: at('flags.webp'), n }, (p) => progress(1, p)),
+      detail ? piece({ do: 'relief', url: at('relief.webp') }).catch(() => null) : null,
     ]);
-    const n = this.res * this.res;
-    const heights = (this.heights = new Float32Array(n));
-    const flags = (this.flags = new Uint8Array(n));
-    const cover = (this.cover = new Uint8Array(n * 4));
-    for (let i = 0; i < n; i++) {
-      heights[i] = (t.data[i * 4] * 256 + t.data[i * 4 + 1]) / 10;
-      flags[i] = t.data[i * 4 + 2];
-      cover[i * 4] = lc.data[i * 4];
-      cover[i * 4 + 1] = lc.data[i * 4 + 1];
-      cover[i * 4 + 2] = lc.data[i * 4 + 2];
-      cover[i * 4 + 3] = flags[i] & FLAG_RIVER ? 255 : flags[i] & FLAG_LAKE ? 110 : 0;
-    }
+    Object.assign(this, { heights, cover, flags, riparian });
+    this.shared = lean;
     this._buildNormals();
-    this._buildRiparian();
-    this._healMeadow();
     this._buildTextures();
-    if (dt) this._buildDetail(dt);
+    if (relief) this._buildDetail(relief[0]);
   }
 
   /**
    * Fine relief: USGS 3DEP at ~10 m minus our 20 m surface (tools/build_detail.py),
    * added to every height on the CPU and in the terrain shader. None under lakes.
    */
-  _buildDetail(img) {
-    const D = (this.dRes = img.w), n = D * D;
+  _buildDetail(d) {
+    const D = (this.dRes = Math.sqrt(d.length));
     this.dCell = this.size / D;
-    const d = (this.detail = new Uint8Array(n));
-    const R = this.res, k = R / D;
-    for (let j = 0; j < D; j++) {
-      for (let i = 0; i < D; i++) {
-        const lake = this.flags[Math.floor(j * k) * R + Math.floor(i * k)] & FLAG_LAKE;
-        d[j * D + i] = lake ? 128 : img.data[(j * D + i) * 4];
-      }
-    }
+    this.detail = d;
+    const R = this.res, k = D / R, flags = this.flags;
+    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) if (flags[j * R + i] & FLAG_LAKE) for (let y = j * k; y < (j + 1) * k; y++) d.fill(128, y * D + i * k, y * D + (i + 1) * k);
     const tex = new THREE.DataTexture(d, D, D, THREE.RedFormat, THREE.UnsignedByteType);
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
@@ -136,7 +89,7 @@ export class Heightfield {
   share(buffer, at) {
     for (const k in at) { const a = this[k]; this[k] = new a.constructor(buffer, at[k], a.length); }
     this.heightTex.image.data = this.heights; this.coverTex.image.data = this.cover; if (this.detailTex) this.detailTex.image.data = this.detail;
-    this.normalTex.image.data = this.normals = null; this.shared = true;
+    this.shared = true;
   }
 
   /** What `normals` holds, straight from the heights. */
@@ -172,61 +125,6 @@ export class Heightfield {
     }
   }
 
-  _buildRiparian() {
-    // Box-blurred river mask: where alders & cottonwoods line the valley floors.
-    const R = this.res, r = 3;
-    const src = new Float32Array(R * R);
-    for (let i = 0; i < R * R; i++) src[i] = this.flags[i] & FLAG_RIVER ? 1 : 0;
-    const tmp = new Float32Array(R * R);
-    for (let z = 0; z < R; z++) {
-      let acc = 0;
-      for (let x = -r; x <= r; x++) acc += src[z * R + clamp(x, 0, R - 1)];
-      for (let x = 0; x < R; x++) {
-        tmp[z * R + x] = acc / (2 * r + 1);
-        acc += src[z * R + Math.min(x + r + 1, R - 1)] - src[z * R + Math.max(x - r, 0)];
-      }
-    }
-    const out = (this.riparian = new Uint8Array(R * R));
-    for (let x = 0; x < R; x++) {
-      let acc = 0;
-      for (let z = -r; z <= r; z++) acc += tmp[clamp(z, 0, R - 1) * R + x];
-      for (let z = 0; z < R; z++) {
-        out[z * R + x] = Math.min(255, (acc / (2 * r + 1)) * 600);
-        acc += tmp[Math.min(z + r + 1, R - 1) * R + x] - tmp[Math.max(z - r, 0) * R + x];
-      }
-    }
-  }
-
-  /**
-   * Land cover comes from 10 m imagery that reads lodge roofs, car parks and
-   * worn lawns as bare rock. In the subalpine band, small bare gaps on gentle
-   * ground that sits in the middle of vegetation become meadow again; big bare
-   * areas (moraines, river bars, talus) keep their own surroundings and stay.
-   */
-  _healMeadow() {
-    const R = this.res, c = this.cover, r = 7, W = 2 * r + 1;
-    const veg = new Float32Array(R * R), tmp = new Float32Array(R * R);
-    // (a lake counts as whatever vegetation surrounds it, so its shores grow in)
-    for (let i = 0; i < R * R; i++) veg[i] = this.flags[i] & FLAG_LAKE ? 150 : Math.min(255, c[i * 4] + c[i * 4 + 1]);
-    for (let z = 0; z < R; z++) {
-      let a = 0;
-      for (let x = -r; x <= r; x++) a += veg[z * R + clamp(x, 0, R - 1)];
-      for (let x = 0; x < R; x++) { tmp[z * R + x] = a / W; a += veg[z * R + Math.min(x + r + 1, R - 1)] - veg[z * R + Math.max(x - r, 0)]; }
-    }
-    for (let x = 0; x < R; x++) {
-      let a = 0;
-      for (let z = -r; z <= r; z++) a += tmp[clamp(z, 0, R - 1) * R + x];
-      for (let z = 0; z < R; z++) {
-        const i = z * R + x, h = this.heights[i], around = a / W;
-        a += tmp[Math.min(z + r + 1, R - 1) * R + x] - tmp[Math.max(z - r, 0) * R + x];
-        if (h < 1150 || h > 1950 || around < 95 || this.flags[i] & FLAG_RIVER) continue;
-        const flat = smoothstep(0.86, 0.95, this.normals[i * 4 + 1] / 255);
-        const want = 215 * smoothstep(95, 150, around) * flat * (1 - this.riparian[i] / 255) - c[i * 4];
-        if (want > c[i * 4 + 1]) c[i * 4 + 1] = want;
-      }
-    }
-  }
-
   _buildTextures() {
     const R = this.res;
     const ht = new THREE.DataTexture(this.heights, R, R, THREE.RedFormat, THREE.FloatType);
@@ -243,6 +141,7 @@ export class Heightfield {
     ct.needsUpdate = true;
     this.coverTex = ct;
 
+    if (this.shared) return;
     const nt = new THREE.DataTexture(this.normals, R, R, THREE.RGBAFormat);
     nt.minFilter = THREE.LinearMipmapLinearFilter;
     nt.magFilter = THREE.LinearFilter;
@@ -280,7 +179,7 @@ export class Heightfield {
     if (flat) this.detailTex.needsUpdate = true;
     this._buildNormals(Math.max(0, j0 - 1), Math.min(R - 1, j1 + 1), Math.max(0, i0 - 1), Math.min(R - 1, i1 + 1));
     this.heightTex.needsUpdate = true;
-    this.normalTex.needsUpdate = true;
+    if (this.normalTex) this.normalTex.needsUpdate = true;
   }
 
   inside(x, z, margin = 0) {

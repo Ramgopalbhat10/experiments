@@ -33,6 +33,7 @@ from PIL import Image, ImageDraw, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, ".cache")
 OUT = os.path.join(HERE, "..", "assets")
+LAND = os.path.join(HERE, "land")   # what pack_land.py packs for the web
 
 # --- World frame -----------------------------------------------------------
 LAT0, LON0 = 46.845, -121.715       # centre of the baked square
@@ -560,13 +561,13 @@ def main():
 
     lc = np.stack([smooth(forest, 0.8), smooth(veg, 0.8), smooth(snow, 0.6)], axis=-1)
     Image.fromarray(np.clip(lc * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(
-        os.path.join(OUT, "landcover.png"), optimize=True)
+        os.path.join(LAND, "landcover.png"), optimize=True)
 
     dm = np.clip(np.round(h * 10.0), 0, 65535).astype(np.uint16)
     flags = ((masks["lake"] > 0.5) * 1 | (masks["river"] > 0.35) * 2 |
              (masks["road"] > 0.4) * 4 | (masks["glacier"] > 0.5) * 8).astype(np.uint8)
     rgb = np.stack([(dm >> 8).astype(np.uint8), (dm & 255).astype(np.uint8), flags], axis=-1)
-    Image.fromarray(rgb, "RGB").save(os.path.join(OUT, "terrain.png"), optimize=True)
+    Image.fromarray(rgb, "RGB").save(os.path.join(LAND, "terrain.png"), optimize=True)
 
     feats["meta"] = {
         "lat0": LAT0, "lon0": LON0, "size": SIZE_M, "res": RES, "cell": CELL,
@@ -580,9 +581,8 @@ def main():
     }
     with open(os.path.join(OUT, "features.json"), "w") as f:
         json.dump(feats, f, separators=(",", ":"))
-    for fn in ("terrain.png", "landcover.png", "features.json"):
-        p = os.path.join(OUT, fn)
-        print(f"  wrote {fn}: {os.path.getsize(p) / 1e6:.2f} MB")
+    for p in (os.path.join(LAND, "terrain.png"), os.path.join(LAND, "landcover.png"), os.path.join(OUT, "features.json")):
+        print(f"  wrote {os.path.basename(p)}: {os.path.getsize(p) / 1e6:.2f} MB")
     print({k: len(v) for k, v in feats.items() if isinstance(v, list)})
 
 

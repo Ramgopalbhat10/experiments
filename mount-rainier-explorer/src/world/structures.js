@@ -1,3 +1,4 @@
+import { work } from '../core/work.js';
 import { lite } from '../lite/stand.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -186,7 +187,8 @@ export class Structures {
     });
 
     // --- OSM buildings (Paradise Inn, Longmire, Sunrise lodge, cabins) --------
-    const sites = [];   // buildings that stand together are drawn together, so the rest of the park's cost nothing
+    // buildings that stand together are drawn together, and put up when someone comes near enough to see them
+    this.houseMat = houseMat; this.sites = [];
     for (const b of features.buildings) {
       const pts = [];
       for (let i = 0; i < b.p.length; i += 2) pts.push(new THREE.Vector2(b.p[i], b.p[i + 1]));
@@ -198,18 +200,11 @@ export class Structures {
       }
       if (Math.abs(area) < 12) continue;
       if (area < 0) pts.reverse();
-      let site = sites.find((s) => Math.hypot(s.x - pts[0].x, s.z - pts[0].y) < 160);
-      if (!site) sites.push((site = { x: pts[0].x, z: pts[0].y, parts: [] }));
-      site.parts.push(this._building(pts, b, hf));
+      let site = this.sites.find((s) => Math.hypot(s.x - pts[0].x, s.z - pts[0].y) < 160);
+      if (!site) this.sites.push((site = { x: pts[0].x, z: pts[0].y, r: 0, plans: [], mesh: null }));
+      site.plans.push([pts, b]); for (const p of pts) site.r = Math.max(site.r, Math.hypot(p.x - site.x, p.y - site.z) + 4);
       this.polys.push(pts);
     }
-    this.sites = sites.map((s) => {
-      const m = new THREE.Mesh(mergeGeometries(s.parts), houseMat);
-      m.geometry.computeBoundingSphere();
-      m.castShadow = m.receiveShadow = true;
-      this.group.add(m);
-      return m;
-    });
 
     // --- Fire lookouts ----------------------------------------------------
     const lg = assets ? photoLookoutGeometry() : lookoutGeometry();
@@ -467,10 +462,24 @@ export class Structures {
     return g;
   }
 
+  _put(s) {
+    const m = s.mesh = new THREE.Mesh(mergeGeometries(s.plans.map(([p, b]) => this._building(p, b, this.hf))), this.houseMat);
+    m.geometry.computeBoundingSphere();
+    m.castShadow = m.receiveShadow = true;
+    this.group.add(m); s.plans = null;
+  }
+
   update(atmo, focus) {
     this.glassGlow.value = atmo.uniforms.uNight.value;
     // past a few kilometres a lodge is a pixel or two
-    if (focus) for (const m of this.sites) { const b = m.geometry.boundingSphere; m.visible = b.center.distanceTo(focus) < 1200 + b.radius * 60; }
+    if (focus) {
+      let put = false;
+      for (const s of this.sites) {
+        const d = Math.hypot(s.x - focus.x, s.z - focus.z), seen = d < 1200 + s.r * 60;
+        if (seen && !s.mesh && (work.all || d < 700 || (!put && work.more()))) { put = true; this._put(s); }
+        if (s.mesh) s.mesh.visible = seen;
+      }
+    }
     if (!focus || atmo.uniforms.uNight.value < 0.02) return;
     if (this.lampAt && Math.hypot(focus.x - this.lampAt.x, focus.z - this.lampAt.z) < 0.5) return;
     (this.lampAt ||= new THREE.Vector3()).copy(focus);

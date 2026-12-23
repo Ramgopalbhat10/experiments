@@ -522,8 +522,9 @@ export class Vegetation {
   }
 
   /** Keep viewpoints open: no trees within r of these spots. */
-  setClearings(list) {
-    this.clearings = list;
+  addClearing(c) {
+    this.clearings.push(c);
+    if (Math.hypot(c.x - this.last.x, c.z - this.last.z) > this.farRadius + 1000) return;   // nothing planted there yet
     this.cache.clear();
     this.last.set(1e9, 0, 1e9);
   }

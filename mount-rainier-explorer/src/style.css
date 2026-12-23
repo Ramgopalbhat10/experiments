@@ -33,9 +33,8 @@ button { font: inherit; }
 #loading .bar { width: min(340px, 80vw); height: 4px; background: rgba(255, 240, 220, 0.25); border-radius: 2px; overflow: hidden; }
 #load-bar { height: 100%; width: 0; background: #fff1d8; transition: width 0.3s; }
 #load-label { font: 500 12px var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: #fff1d8; }
-#start-btn { display: none; }
-#loading.done .bar, #loading.done #load-label { display: none; }
-#loading.done #start-btn { display: inline-block; animation: rise 0.6s ease; }
+#loading.eager #start-btn { opacity: 0.55; pointer-events: none; }
+#loading.done .bar, #loading.done #load-label { visibility: hidden; }
 .keys { margin-top: 26px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; font-size: 12px; color: #fff0da; opacity: 0.85; }
 .keys b { font: 600 11px var(--display); letter-spacing: 0.08em; background: rgba(40, 20, 30, 0.45); padding: 2px 6px; border-radius: 3px; margin-right: 4px; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

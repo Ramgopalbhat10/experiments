@@ -21,7 +21,6 @@ export class TileSet {
     this.last = new THREE.Vector2(1e9, 1e9);
     this.queue = [];
     this.job = null;
-    this.fresh = true;
   }
 
   /** Forget everything (season or quality changed); the next update fills in at once. */
@@ -31,7 +30,6 @@ export class TileSet {
     this.queue.length = 0;
     this.job = null;
     this.last.set(1e9, 1e9);
-    this.fresh = true;
   }
 
   _drop(t) { for (const m of t.meshes) if (m) { this.group.remove(m); m.dispose(); } }
@@ -43,7 +41,7 @@ export class TileSet {
 
   update(focus) {
     const s = this.size, fx = focus.x, fz = focus.z, moved = Math.hypot(fx - this.last.x, fz - this.last.y);
-    const sync = this.fresh || moved > this.reach;
+    const sync = work.all;
     if (moved > Math.min(4, s * 0.2)) {
       this.last.set(fx, fz);
       const cr = Math.ceil((this.reach + s) / s), cx = Math.floor(fx / s), cz = Math.floor(fz / s);
@@ -69,7 +67,6 @@ export class TileSet {
       const r = this.job.it.next();
       if (r.done) { this._place(this.job.tx, this.job.tz, r.value, this._dist(this.job.tx, this.job.tz, fx, fz)); this.job = null; }
     }
-    this.fresh = false;
   }
 
   _lod(t, d) {

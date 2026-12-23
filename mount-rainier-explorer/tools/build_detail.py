@@ -8,7 +8,7 @@ The game adds it back on the GPU (vertex heights and fragment normals) and on
 the CPU (walking, placement), so gullies, moraines, rock steps and road cuts
 show up without doubling the heightfield.
 
-    python3 tools/build_detail.py     # reads assets/terrain.png, writes assets/detail.webp
+    python3 tools/build_detail.py     # reads tools/land/terrain.png, writes tools/land/detail.webp
 
 detail.webp: grey, 4096 px over the same 40.96 km square; value 128 = 0, one
 step = 0.1 m (so +-12.7 m). Lossy WebP (q90) costs ~0.2 m rms, far below the
@@ -52,13 +52,13 @@ def main():
     print('Elevation at zoom 14...')
     fine = bd.build_dem(lat, lon)
 
-    t = np.asarray(Image.open(os.path.join(bd.OUT, 'terrain.png')).convert('RGB')).astype(np.float64)
+    t = np.asarray(Image.open(os.path.join(bd.LAND, 'terrain.png')).convert('RGB')).astype(np.float64)
     base = (t[..., 0] * 256 + t[..., 1]) / 10.0
     coarse = catmull_rom_upsample(base, OUT_RES // base.shape[0])
     d = fine - coarse
     print(f'  detail: std {d.std():.2f} m, |d| p99 {np.percentile(np.abs(d), 99):.1f} m, max {np.abs(d).max():.1f} m')
     q = np.clip(np.round(d / STEP) + 128, 0, 255).astype(np.uint8)
-    path = os.path.join(bd.OUT, 'detail.webp')
+    path = os.path.join(bd.LAND, 'detail.webp')
     Image.fromarray(q, 'L').convert('RGB').save(path, 'WEBP', quality=90, method=6)
     print(f'  wrote detail.webp: {os.path.getsize(path) / 1e6:.2f} MB')
 

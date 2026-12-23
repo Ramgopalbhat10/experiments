@@ -46,7 +46,7 @@ struct Pick { int k, a, b; };
 static bool pick(Pick &o) {
   if (sh.on && sh.given < sh.n) { o = {0, sh.given++, 0}; return true; }
   int best = -1, bl = 0; float bd = 1e9f; const f3 e = F.cam.e, f = F.cam.f;
-  for (int l = Clip::LV - 1; l >= 0 && best < 0; l--) { Clip::Level &v = C.lv[l]; if (v.nw <= 0) continue; if (l < 7 && paStep >= 0 && pa[paStep].given < pa[paStep].n && !coarse) break; float s = Clip::texel(l) * Clip::B; for (int k = 0; k < Clip::NB * Clip::NB; k++) if (v.want[k]) { float dx = (v.kx[k] + 0.5f) * s - e.x, dz = (v.kz[k] + 0.5f) * s - e.z, d = sqf(dx * dx + dz * dz) / s; if (l < 9) d -= 3 * (dx * f.x + dz * f.z) / s / mx(d, 0.5f); if (d < bd) { bd = d; best = k; bl = l; } } }
+  for (int l = Clip::LV - 1; l >= 0 && best < 0; l--) { Clip::Level &v = C.lv[l]; if (v.nw <= 0) continue; if (l < (coarse ? 4 : 7) && paStep >= 0 && pa[paStep].given < pa[paStep].n) break; float s = Clip::texel(l) * Clip::B; for (int k = 0; k < Clip::NB * Clip::NB; k++) if (v.want[k]) { float dx = (v.kx[k] + 0.5f) * s - e.x, dz = (v.kz[k] + 0.5f) * s - e.z, d = sqf(dx * dx + dz * dz) / s; if (l < 9) d -= 3 * (dx * f.x + dz * f.z) / s / mx(d, 0.5f); if (d < bd) { bd = d; best = k; bl = l; } } }
   if (best >= 0) { C.lv[bl].want[best] = 0; C.lv[bl].nw--; o = {1, bl, best}; return true; }
   if (paStep >= 0 && pa[paStep].given < pa[paStep].n) { o = {2 + paStep, pa[paStep].given++, 0}; return true; }
   for (int l = 0; l < Clip::LV; l++) { Clip::Level &v = C.lv[l]; if (v.ns <= 0) continue; for (int k = 0; k < Clip::NB * Clip::NB; k++) if (v.stale[k]) { v.stale[k] = 0; v.ns--; if (v.ready[k]) { o = {6, l, k}; return true; } } }

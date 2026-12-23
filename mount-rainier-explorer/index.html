@@ -7,25 +7,94 @@
   <meta name="description" content="Hike a real-terrain Mount Rainier National Park in the browser: glaciers, waterfalls, forests and fall colour." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Work+Sans:ital,wght@0,400;0,500;0,600;1,500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Work+Sans:ital,wght@0,400;0,500;0,600;1,500&display=swap" rel="stylesheet" crossorigin media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="./src/style.css" />
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
-        "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js",
-        "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+        "three": "./vendor/three/three.module.js",
+        "three/webgpu": "./vendor/three/three.webgpu.js",
+        "three/tsl": "./vendor/three/three.tsl.js",
+        "three/addons/": "./vendor/three/addons/"
       }
     }
   </script>
+  <!-- modules: tools/vendor.mjs -->
+  <link rel="modulepreload" href="./src/main.js" />
+  <link rel="modulepreload" href="./vendor/three/three.module.js" />
+  <link rel="modulepreload" href="./vendor/three/three.core.js" />
+  <link rel="modulepreload" href="./src/world/heightfield.js" />
+  <link rel="modulepreload" href="./src/core/noise.js" />
+  <link rel="modulepreload" href="./src/core/geo.js" />
+  <link rel="modulepreload" href="./src/world/atmosphere.js" />
+  <link rel="modulepreload" href="./src/world/skylight.js" />
+  <link rel="modulepreload" href="./src/shaders/common.glsl.js" />
+  <link rel="modulepreload" href="./src/world/physatmo.js" />
+  <link rel="modulepreload" href="./src/world/sky.js" />
+  <link rel="modulepreload" href="./src/world/mosaic.js" />
+  <link rel="modulepreload" href="./src/world/daylight.js" />
+  <link rel="modulepreload" href="./src/world/terrain.js" />
+  <link rel="modulepreload" href="./src/shaders/wet.glsl.js" />
+  <link rel="modulepreload" href="./src/shaders/mirror.glsl.js" />
+  <link rel="modulepreload" href="./src/world/materials.js" />
+  <link rel="modulepreload" href="./src/world/textures.js" />
+  <link rel="modulepreload" href="./src/world/props.js" />
+  <link rel="modulepreload" href="./vendor/three/addons/loaders/GLTFLoader.js" />
+  <link rel="modulepreload" href="./vendor/three/addons/utils/BufferGeometryUtils.js" />
+  <link rel="modulepreload" href="./vendor/three/addons/utils/SkeletonUtils.js" />
+  <link rel="modulepreload" href="./vendor/three/addons/libs/meshopt_decoder.module.js" />
+  <link rel="modulepreload" href="./src/world/oldgrowth.js" />
+  <link rel="modulepreload" href="./src/lite/stand.js" />
+  <link rel="modulepreload" href="./src/world/tiles.js" />
+  <link rel="modulepreload" href="./src/core/work.js" />
+  <link rel="modulepreload" href="./src/world/paths.js" />
+  <link rel="modulepreload" href="./src/world/foliage.js" />
+  <link rel="modulepreload" href="./src/world/vegetation.js" />
+  <link rel="modulepreload" href="./src/world/meadow.js" />
+  <link rel="modulepreload" href="./src/world/leafy.js" />
+  <link rel="modulepreload" href="./src/world/conifers.js" />
+  <link rel="modulepreload" href="./src/world/water.js" />
+  <link rel="modulepreload" href="./src/world/waterfalls.js" />
+  <link rel="modulepreload" href="./src/world/cascades.js" />
+  <link rel="modulepreload" href="./src/lite/dress.js" />
+  <link rel="modulepreload" href="./src/world/flowers.js" />
+  <link rel="modulepreload" href="./src/world/clouds.js" />
+  <link rel="modulepreload" href="./src/world/volclouds.js" />
+  <link rel="modulepreload" href="./src/world/structures.js" />
+  <link rel="modulepreload" href="./src/world/footbridges.js" />
+  <link rel="modulepreload" href="./src/player/character.js" />
+  <link rel="modulepreload" href="./src/core/sculpt.js" />
+  <link rel="modulepreload" href="./src/player/controller.js" />
+  <link rel="modulepreload" href="./src/post.js" />
+  <link rel="modulepreload" href="./src/shadows.js" />
+  <link rel="modulepreload" href="./src/perf.js" />
+  <link rel="modulepreload" href="./src/audio.js" />
+  <link rel="modulepreload" href="./src/world/stars.js" />
+  <link rel="modulepreload" href="./src/core/store.js" />
+  <link rel="modulepreload" href="./src/core/shapes.js" />
+  <link rel="modulepreload" href="./src/gameplay/viewmodel.js" />
+  <link rel="modulepreload" href="./src/gameplay/gear.js" />
+  <link rel="modulepreload" href="./vendor/three/addons/geometries/RoundedBoxGeometry.js" />
+  <link rel="modulepreload" href="./src/gameplay/camp.js" />
+  <link rel="modulepreload" href="./src/gameplay/campsite.js" />
+  <link rel="modulepreload" href="./src/gameplay/game.js" />
+  <link rel="modulepreload" href="./src/data/radio.js" />
+  <link rel="modulepreload" href="./src/gameplay/jev.js" />
+  <link rel="modulepreload" href="./src/gameplay/ranger.js" />
+  <link rel="modulepreload" href="./src/data/ranger.js" />
+  <link rel="modulepreload" href="./src/ui/hud.js" />
+  <link rel="modulepreload" href="./src/data/places.js" />
+  <link rel="modulepreload" href="./src/world/interact.js" />
+  <link rel="modulepreload" href="./src/ui/map.js" />
+  <link rel="modulepreload" href="./src/lite/soft.js" />
+  <!-- /modules -->
 </head>
 <body>
   <canvas id="scene"></canvas>
 
   <!-- intro / loading -->
   <div id="intro">
-    <picture class="hero" aria-hidden="true"><img src="./assets/hero.webp" alt="" /></picture>
+    <picture class="hero" aria-hidden="true"><img src="./assets/hero.webp" alt="" fetchpriority="high" /></picture>
     <div class="intro-card">
       <div class="kicker">Mount Rainier National Park · Washington</div>
       <h1>RAINIER</h1>

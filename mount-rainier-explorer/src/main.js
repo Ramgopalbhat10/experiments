@@ -8,6 +8,7 @@ import { Terrain, TerrainShadow } from './world/terrain.js';
 import { loadDetailTextures } from './world/textures.js';
 import { setSurfaceDetail } from './world/materials.js';
 import { loadProps } from './world/props.js';
+import { mosaicTexture } from './world/mosaic.js';
 import { Sky } from './world/sky.js';
 import { PathNetwork } from './world/paths.js';
 import { Vegetation } from './world/vegetation.js';
@@ -30,6 +31,8 @@ import { GpuTimer, Governor, runBench } from './perf.js';
 import { work } from './core/work.js';
 import { Ambience, MusicPlayer } from './audio.js';
 import { StarSky } from './world/stars.js';
+import { isolate, keep } from './core/store.js';
+import { loadShapes } from './core/shapes.js';
 import { ViewModel } from './gameplay/viewmodel.js';
 import { Camp } from './gameplay/camp.js';
 import { Game } from './gameplay/game.js';
@@ -65,20 +68,29 @@ const SHAFTS = +(params.get('shafts') || 1);
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 async function boot() {
+  // the button works from the first moment: pressed early, the walk begins as soon as there is somewhere to walk
+  let eager = false;
+  $('start-btn').onclick = () => { eager = true; $('loading').classList.add('eager'); };
+  const shapes = (n) => loadShapes(`${ASSETS}/${n}.pack`), hands = shapes('hands'); hands.catch(() => {});
+  const mapData = fetch(`${ASSETS}/features.json`).then((r) => r.json());
   const mobile = matchMedia('(pointer: coarse)').matches;
   let quality = params.get('q') || (params.has('trailer') ? 'high' : mobile ? 'low' : 'medium');
   if (!QUALITY[quality] || quality === 'lite') quality = 'medium';
   // no GPU (or ?lite): the picture is drawn by the processor instead (see src/lite)
   const probe = document.createElement('canvas').getContext('webgl2'), chosen = quality;
   lite.on = needed(params, probe);
+  if (lite.on && await isolate()) return;   // (the page starts over with threads)
   if (lite.on) {
     quality = 'lite';
     [lite.kinds, lite.slab, lite.hiker] = await Promise.all(['kinds.json', 'slab.json', 'hiker.bin'].map((n) => fetch(`${ASSETS}/lite/${n}`).then((r) => (n.endsWith('.bin') ? r.arrayBuffer() : r.json()))));
     lite.herbs = lite.kinds.herbs; lite.kinds = lite.kinds.kinds;
   }
 
+  const wornShapes = lite.on ? null : shapes('hiker');
+
   setProgress(0.02, 'Reading the map…');
-  const features = await (await fetch(`${ASSETS}/features.json`)).json();
+  const soft = lite.on ? new SoftRenderer($('scene'), { url: new URL('./lite/', import.meta.url).href, assets: `${ASSETS}/lite` }) : null;
+  const features = await mapData;
   const meta = features.meta;
   const geo = new Geo(meta);
   const hf = new Heightfield(meta);
@@ -87,18 +99,15 @@ async function boot() {
   const detailLoad = params.get('detail') === '0' || lite.on ? Promise.resolve(null)
     : loadDetailTextures(ASSETS, quality === 'low' ? 512 : 1024, { low: 2, medium: 3, high: 4 }[quality]).catch((e) => { console.warn('ground textures', e); return null; });
   // ?relief=0 leaves out the 10 m lidar relief
-  await hf.load(ASSETS, (i, p) => {
+  const land = hf.load(ASSETS, (i, p) => {
     prog[i] = p;
     setProgress(0.05 + 0.55 * (prog[0] * 0.65 + prog[1] * 0.35), 'Surveying 1,600 km² of terrain…');
-  }, { detail: params.get('relief') !== '0' });
-  setProgress(0.62, 'Growing old-growth forest…');
-  await frame();
+  }, { detail: params.get('relief') !== '0', lean: lite.on });
 
   // --- renderer ---------------------------------------------------------
   const canvas = $('scene');
   const clipControl = !!probe?.getExtension('EXT_clip_control');
   // ?webgpu: the same game on WebGPU, if the browser has it (see gpu/program.js)
-  const soft = lite.on ? new SoftRenderer(canvas, { url: new URL('./lite/', import.meta.url).href, assets: `${ASSETS}/lite` }) : null;
   const gpu = !soft && params.has('webgpu') && params.get('webgpu') !== '0' ? await (await import('./gpu/renderer.js')).webgpu(canvas) : null, onGPU = !!gpu;
   const renderer = soft || gpu || new THREE.WebGLRenderer({
     canvas,
@@ -124,6 +133,10 @@ async function boot() {
   // photo-scanned rocks, ferns, logs and branches (?props=0 falls back to the procedural ones)
   const propsLoad = params.get('props') === '0' || soft ? Promise.resolve(null)
     : loadProps(ASSETS, atmo).catch((e) => { console.warn('scanned props', e); return null; });
+  mosaicTexture();   // (made once, for everyone: use the wait for the map)
+  await land;
+  setProgress(0.62, 'Growing old-growth forest…');
+  await frame();
   atmo.uniforms.uWorld.value.set(hf.half, hf.size);
   atmo.uniforms.uSkyCover.value = hf.coverTex;
   atmo.uniforms.uSkyInfo.value.x = hf.half;
@@ -233,12 +246,13 @@ async function boot() {
   const camp = new Camp(atmo, hf, fireLight, props, paths);
   scene.add(camp.group);
 
-  const hiker = new Character(atmo, soft && hikerShapes());
+  const garments = soft ? hikerShapes() : await wornShapes.then((l) => (i) => l[i]);
+  const hiker = new Character(atmo, garments);
   scene.add(hiker.root);
   const controller = new Controller({ camera, dom: canvas, character: hiker, hf, lakes, vegetation, structures });
 
   // --- places -----------------------------------------------------------
-  soft?.init(hf, paths);   // (every pass over the heights is done by now)
+  if (soft) await soft.init(hf, paths);   // (every pass over the heights is done by now)
   const [sx, sz] = geo.toWorld(46.8529, -121.7604);
   const summit = { x: sx, z: sz };
   if (soft) soft.summit = summit;
@@ -307,7 +321,9 @@ async function boot() {
     return [x, z];
   };
 
-  function arrival(p) {
+  // where one stands on getting there: worked out once
+  const arrival = (p) => (p.arrive ||= arrivalAt(p));
+  function arrivalAt(p) {
     let x = p.x, z = p.z, fx = summit.x, fz = summit.z;
     if (p.kind === 'waterfall') {
       const w = falls.nearest(p.x, p.z);
@@ -449,20 +465,23 @@ async function boot() {
   // offline rendering does everything afresh for every frame; the live game spreads it out
   const live = !params.has('cine') || params.has('live');
   let governor = null;
-  async function travel(p, instant = false) {
+  async function travel(p, instant = false, first = false) {
     if (!instant) { fade.classList.add('on'); await new Promise((r) => setTimeout(r, 450)); }
     const [x, z, fx, fz] = arrival(p);
+    clearAround(x, z, vegetation.farRadius + 1500);
     work.all = true;             // under cover of the fade: build everything there is to see
     controller.teleport(x, z, fx, fz);
     controller.update(0.016, 0);
     camera.updateMatrixWorld();
     terrain.update(camera.position);
     vegetation.update(controller.pos);
+    structures.update(atmo, controller.pos);
+    if (first && soft) { work.all = false; work.rush = 30; work.start(); }   // the small things fill in behind the title, nearest first
+    falls.update(camera, 0);
+    paths.update(controller.pos, QUALITY[quality].paths);
     meadow.update(controller.pos);
     understory?.update(controller.pos);
     flowers.update(controller.pos);
-    falls.update(camera, 0);
-    paths.update(controller.pos, QUALITY[quality].paths);
     bridges.update(controller.pos);
     const w = PLACES.indexOf(p);
     vclouds?.setWeather(w);
@@ -472,6 +491,17 @@ async function boot() {
     work.all = !live;
     if (!instant) { await (soft ? soft.arrived() : frame()); fade.classList.remove('on'); }
     hud.title(p.name, `${p.regionLabel} · ${p.ft.toLocaleString()} ft`);
+  }
+
+  const light = new Daylight({ atmo, phys, hf, sun, hemi });
+  const startId = params.get('at') || 'myrtle';
+  const start = PLACES.find((p) => p.id === startId) || PLACES[0];
+  if (soft) {   // the ground and the far view can be painted while the rest is put up
+    const [x, z, fx, fz] = arrival(start), v = new THREE.Vector3(fx - x, 0, fz - z).normalize();
+    camera.position.set(x, hf.heightAt(x, z) + 1.7, z); camera.lookAt(camera.position.clone().add(v)); camera.updateMatrixWorld();
+    atmo.update(0); phys.update(camera, live); light.update(camera);
+    soft.view = [innerWidth, innerHeight];
+    soft.frame(new THREE.Scene(), camera, { rays: 0, grade: light.grade(), atmo, light, sun, hemi, time: 0, jump: true, clouds: null }, true);
   }
 
   // --- audio, HUD, map ----------------------------------------------------
@@ -534,7 +564,7 @@ async function boot() {
   $('btn-map')?.addEventListener('click', () => { hud.togglePanel(null); map.toggle(); });
 
   const music = new MusicPlayer(audio);
-  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), renderer });
+  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), hands: await hands, renderer });
   const game = new Game({
     controller, atmo, hf, audio, music, viewmodel, camp, stars, map, hud,
     fireLight, flashLight, places: PLACES, features,
@@ -634,32 +664,37 @@ async function boot() {
   const benchMode = params.has('bench');
   if (benchMode) { post.mark = (n) => timer.mark(n); shadows.mark = post.mark; }
 
-  vegetation.setClearings(PLACES.map((p) => {
+  // nobody arrives inside a bush: each place keeps a clearing, found before any forest is planted near it
+  const cleared = new Set();
+  const clear = (p) => {
+    if (cleared.has(p)) return; cleared.add(p);
     const [x, z, fx, fz] = arrival(p), l = Math.hypot(fx - x, fz - z) || 1;
-    return { x, z, dx: (fx - x) / l, dz: (fz - z) / l, r: p.kind === 'forest' ? 9 : 14, far: p.kind === 'forest' ? 12 : 16 };
-  }));
+    vegetation.addClearing({ x, z, dx: (fx - x) / l, dz: (fz - z) / l, r: p.kind === 'forest' ? 9 : 14, far: p.kind === 'forest' ? 12 : 16 });
+  };
+  const clearAround = (x, z, r) => { for (const p of PLACES) if (Math.hypot(p.x - x, p.z - z) < r) clear(p); };
 
   // --- start -------------------------------------------------------------
   setProgress(0.9, 'Lacing up boots…');
   atmo.update(0);
   bake.update(true);
-  const startId = params.get('at') || 'myrtle';
-  const start = PLACES.find((p) => p.id === startId) || PLACES[0];
-  await travel(start, true);
+  await travel(start, true, true);
   if (live && !soft) await warm();
-  const ready = async () => { setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); };
-  if (!soft) await ready();
-  $('start-btn').onclick = () => {
+  const settle = async () => { for (const p of PLACES) { clear(p); await new Promise((r) => setTimeout(r, 120)); } };   // the rest of the park's, a little at a time
+  const ready = async () => { setTimeout(settle, 1500); setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); if (eager) begin();
+    setTimeout(() => keep(['heights.bin', 'cover.webp', 'flags.webp', 'relief.webp'].map((n) => `${ASSETS}/${n}`)), 8000);
+  };
+  const begin = () => {
     $('intro').classList.add('gone');
     startAudio();
-    if (!mobile) canvas.requestPointerLock?.();
+    if (!mobile) try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the first click does it */ }
     hud.title(start.name, `${start.regionLabel} · ${start.ft.toLocaleString()} ft`);
   };
+  $('start-btn').onclick = begin;
+  if (!soft) await ready();
 
   // --- loop --------------------------------------------------------------
   let t = 0, hudTimer = 0, fpsAcc = 0, fpsN = 0;
   const camDir = new THREE.Vector3(), sunUV = new THREE.Vector3(), sunScreen = new THREE.Vector2();
-  const light = new Daylight({ atmo, phys, hf, sun, hemi });
   const skylight = soft ? S.idle : new SkyLight(renderer, atmo, sky, phys);
   viewmodel.sky.pano = skylight.pano?.texture;
   function applyLights() {
