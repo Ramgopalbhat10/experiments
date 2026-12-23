@@ -1,3 +1,4 @@
+import { lite } from '../lite/stand.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
@@ -434,8 +435,13 @@ export class Structures {
       // a whole number of window bays to each wall, none on the narrow returns
       const bays = Math.max(1, Math.round(L / winSp)), u0 = run * (L / bays), u1 = u0 + L;
       bay = [L / bays, L < 1.9 ? 0 : Math.min(winW, L / bays * 0.62)];
-      push(a.x, base, a.y, wallCol, 0, u0, base - g0); push(c.x, base, c.y, wallCol, 0, u1, base - g0); push(c.x, top, c.y, wallCol, 0, u1, top - g0);
-      push(a.x, base, a.y, wallCol, 0, u0, base - g0); push(c.x, top, c.y, wallCol, 0, u1, top - g0); push(a.x, top, a.y, wallCol, 0, u0, top - g0);
+      // (the no-GPU renderer has one picture for the stone foot and another for the wall above it)
+      const cuts = lite.on && base < g0 + 0.9 && top > g0 + 1 ? [base, g0 + 0.9, top] : [base, top];
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const lo = cuts[k], hi = cuts[k + 1];
+        push(a.x, lo, a.y, wallCol, 0, u0, lo - g0); push(c.x, lo, c.y, wallCol, 0, u1, lo - g0); push(c.x, hi, c.y, wallCol, 0, u1, hi - g0);
+        push(a.x, lo, a.y, wallCol, 0, u0, lo - g0); push(c.x, hi, c.y, wallCol, 0, u1, hi - g0); push(a.x, hi, a.y, wallCol, 0, u0, hi - g0);
+      }
       run += bays;
       bay = null;
       // corner boards

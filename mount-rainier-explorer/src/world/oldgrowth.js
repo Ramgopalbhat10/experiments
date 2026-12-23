@@ -400,9 +400,13 @@ export class Understory {
     const K = (n, o) => ({ geo: sprite(n, o), mat: plain }), set = (span, ...a) => { const s = this._tiles(...a); s.span = span; return s; };
     this.reachS = { value: new THREE.Vector3(0, 20, 0.7) }; this.reachB = { value: new THREE.Vector3(0, 60, 0.8) };
     const bark = lambert(this.atmo, { vertexColors: true }, { key: 'litelog' });
-    bark.userData.lite = { map: 'bark' };
-    this.ferns = set(this.reachF, 12, [K('fern0', { shadow: 1 }), K('fern1', { shadow: 1 })], (...a) => this._ferns(...a), 1.4);
-    this.low = set(this.reachH, 5, [K('sorrel'), K('herb'), K('sprig')], (...a) => this._low(...a), 0.4);
+    bark.userData.lite = { map: 'bark', color: (g, v, o) => { o[0] = o[1] = o[2] = 1; } };
+    // the ferns at one's knees are the real thing, frond by frond
+    const F = { by: (p) => lite.herbs.filter((r) => r.card.startsWith(p)) }, frond = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: 0.4 });
+    frond.userData.lite = { map: 'herbs', tint: [1.75, 1.6, 1.2], color: (g, v, o) => { const h = g.attributes.aHerb, q = h.getZ(v) * 7.3 % 1, s = Math.sqrt(h.getX(v) * 0.8); o[0] = s * (0.9 + 0.19 * q); o[1] = s * (0.96 + 0.09 * q); o[2] = s * (0.97 - 0.05 * q); } };
+    const near = (seed) => ({ r: 5.5, mat: frond, geo: fernGeometry(F, { fronds: 20, segs: 3, seed }) }), low = (geo) => ({ near: { r: 3.2, mat: frond, geo }, r0: 3 });
+    this.ferns = set(this.reachF, 12, [K('fern0', { shadow: 1, near: near(1), r0: 5.2 }), K('fern1', { shadow: 1, near: near(5), r0: 5.2 })], (...a) => this._ferns(...a), 1.4);
+    this.low = set(this.reachH, 5, [K('sorrel', low(sorrelGeometry(F, { leaves: 44 }))), K('herb', low(herbGeometry(F, { segs: 1 }))), K('sprig')], (...a) => this._low(...a), 0.4);
     this.logs = this._tiles(26, [...[5, 9].map((seed) => ({ geo: nurseLogGeometry({ seed, long: seed === 5 ? 25 : 17, seg: 9, rows: 8 }), mat: bark })), K('fern1'), K('sorrel')], (...a) => this._logs(...a), 2.5, true);
     const stones = () => [0, 1, 2].map((i) => K(`cobble${i}`, { tint: 'stone' }));
     this.cobbles = set(this.reachS, 5, stones(), (...a) => this._stones(0.2, 0.045, 0.13, ...a), 0.4, false, true);

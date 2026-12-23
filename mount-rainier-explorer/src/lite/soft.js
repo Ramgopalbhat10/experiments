@@ -29,8 +29,10 @@ export function hikerShapes() {
 export function rockProps() {
   const fam = (f) => names(`rock${f}_`).map((n) => ({ asset: n, part: n, size: size(n), lods: [0, 1, 2].map(() => sprite(n)) }));
   const a = fam(2), b = fam(3);
-  const slab = lite.slab.lods.map((q) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u.map((_, i) => (i & 1 ? q.p[(i >> 1) * 3 + 1] + q.p[(i >> 1) * 3 + 2] * 0.5 : q.p[(i >> 1) * 3] + q.p[(i >> 1) * 3 + 2] * 0.3) / 7), 2)); g.setIndex(q.i); g.userData.trimmed = g; return g; });
-  const slabMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }); slabMat.userData.lite = { map: 'slab', tint: [1.9, 1.9, 1.9] };
+  const slab = lite.slab.lods.map((q) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2)); g.setIndex(q.i); g.userData.trimmed = g;
+    const m = [0, 1, 2].map((k) => q.n.reduce((s, v, i) => s + (i % 3 === k ? v : 0), 0)), l = Math.hypot(...m), n = q.p.length / 3, up = Float32Array.from({ length: n }, (_, i) => (q.p[i * 3] * m[0] + q.p[i * 3 + 1] * m[1] + q.p[i * 3 + 2] * m[2]) / l), s = Float32Array.from(up).sort(), a = s[n * 0.04 | 0], b = s[n * 0.62 | 0], C = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const t = Math.max(0, Math.min(1, (up[i] - a) / (b - a))); C.fill(0.25 + 0.75 * t * t * (3 - 2 * t), i * 3, i * 3 + 3); } g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return g; });   // dark where one tucks in behind the next
+  const slabMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true }); slabMat.userData.lite = { map: 'slab', still: true, tint: [1.55, 1.55, 1.55] };
   return { lite: true, byAsset: { namaqualand_cliff_02: [{ asset: 'slab', part: 'slab', size: lite.slab.size, lods: slab }], rock_moss_set_02: fam(0), rock_moss_set_01: fam(1), boulder_01: a.slice(0, 1), namaqualand_boulder_03: a.slice(1), rock_face_01: b.slice(0, 2), rock_face_02: b.slice(2) }, material: (a) => (a === 'slab' ? slabMat : plain) };
 }
 
@@ -58,7 +60,12 @@ export class SoftRenderer {
   /** Give the renderer the shape of the land; resolves when it can draw. */
   init(hf, paths) {
     const segs = [], T = { trail: 0, road: 2, stream: 3 };
-    for (const l of paths.lines) for (let i = 0; i + 3 < l.pts.length; i += 2) segs.push(l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3], l.w, l.paved ? 1 : l.type === 'stream' && l.kind ? 4 : l.type === 'road' && !(l.kind > 1.5) ? 5 : T[l.type]);
+    const put = (ax, az, bx, bz, l) => segs.push(ax, az, bx, bz, l.w, l.paved ? 1 : l.type === 'stream' && l.kind ? 4 : l.type === 'road' && !(l.kind > 1.5) ? 5 : T[l.type]);
+    for (const l of paths.lines) for (let i = 0; i + 3 < l.pts.length; i += 2) {
+      const [ax, az, bx, bz] = l.pts.subarray(i, i + 4), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.5), on = l.type === 'trail' && hf.bridges ? Array.from({ length: n }, (_, k) => hf.bridges.deckAt(ax + (bx - ax) * (k + 0.5) / n, az + (bz - az) * (k + 0.5) / n, 1) != null) : [];
+      if (!on.includes(true)) { put(ax, az, bx, bz, l); continue; }
+      for (let k = 0, a = 0; k <= n; k++) if (k === n || on[k]) { if (k > a) put(ax + (bx - ax) * a / n, az + (bz - az) * a / n, ax + (bx - ax) * k / n, az + (bz - az) * k / n, l); a = k + 1; }   // no path on the river bed under its bridge
+    }
     const off = this.domElement.transferControlToOffscreen();
     const world = { heights: hf.heights, relief: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) };
     const low = this.threads < 3;
@@ -103,7 +110,7 @@ export class SoftRenderer {
     let e = this.texs.get(t); const img = t.image;
     if (!img || (img.complete === false) || !(img.width || img.naturalWidth)) return -1;
     if (e && e.v === t.version) return e.id;
-    let w = img.width, h = img.height; const k = Math.min(1, 512 / Math.max(w, h)); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+    let w = img.width, h = img.height; const k = Math.min(1, (t.userData.max || 512) / Math.max(w, h)); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
     if (img.data) { const s = new ImageData(new Uint8ClampedArray(img.data), img.width, img.height); g.putImageData(s, 0, 0); } else g.drawImage(img, 0, 0, w, h);
     const d = g.getImageData(0, 0, w, h).data, px = new Uint8Array(d.buffer), srgb = t.colorSpace === THREE.SRGBColorSpace, flip = t.flipY && !img.data;
@@ -122,7 +129,7 @@ export class SoftRenderer {
     if (e && e.key === key) return e.id;
     if (!e) { e = { id: this.mats.size }; this.mats.set(m, e); }
     e.key = key;
-    const flags = (m.side === THREE.DoubleSide ? 1 : 0) | (m.isMeshBasicMaterial ? 2 : 0) | (m.alphaTest > 0 ? 4 : 0) | (m.transparent || L.blend ? 8 : 0) | (L.water ? 16 | 1 : 0) | (L.foam ? 64 : 0) | (held ? 32 : 0);
+    const flags = (m.side === THREE.DoubleSide ? 1 : 0) | (m.isMeshBasicMaterial ? 2 : 0) | (m.alphaTest > 0 ? 4 : 0) | (m.transparent || L.blend ? 8 : 0) | (L.water ? 16 | 1 : 0) | (L.foam ? 64 : 0) | (held ? 32 : 0) | (L.still ? 128 : 0);
     e.flags = L.water ? flags & ~8 : flags;
     this.post({ do: 'mat', id: e.id, color: [c.r * k, c.g * k, c.b * k], tex, flags: e.flags, alpha: op, cut: m.alphaTest || 0, emis: E ? [m.emissive.r * E, m.emissive.g * E, m.emissive.b * E] : [0, 0, 0], scroll: L.scroll || [0, 0] });
     return e.id;
@@ -188,7 +195,7 @@ export class SoftRenderer {
     let e = this.sets.get(o);
     if (!e) { e = { id: this.freeSets.pop() ?? this.nset++, ver: '', on: false }; if (e.id >= 4096) return; this.sets.set(o, e); }
     e.seen = this.no;
-    const S = U.span?.value; const r0 = S ? S.x : 0, r1 = S ? S.y : U.r1 || 1e6, soft = S ? S.z : 0.85, v = `${ver},${r0},${r1}`;
+    const S = U.span?.value; const r0 = Math.max(U.r0 || 0, S ? S.x : 0), r1 = S ? S.y : U.r1 || 1e6, soft = S ? S.z : 0.85, v = `${ver},${r0},${r1}`;
     if (e.ver !== v) {
       const f = fill(); e.ver = v; e.on = true;
       this.post({ do: 'set', id: e.id, kind: this.kindId.get(kind), data: f.data, n: f.n, r0, r1, soft, shadow: U.shadow || 0, x: f.x, y: f.y, z: f.z, rad: f.rad, on: true }, [f.data.buffer]);
@@ -217,7 +224,7 @@ export class SoftRenderer {
     if (U.trees) { const T = U.trees; if (T.n) this._set(o, T.name, `t${T.version}`, { shadow: 2, span: null, r1: 1e6 }, () => ({ data: T.data.slice(0, T.n * 10), n: T.n, x: 0, y: 0, z: 0, rad: 1e9 })); }
     else if (o.isMesh && !U.skipLite) {
       const g = o.geometry, G = g.userData;
-      if (G.sprite) { if (o.isInstancedMesh && o.count) { const K = lite.kinds[G.sprite]; this._set(o, G.sprite, `${o.instanceMatrix.version},${o.count}`, { shadow: G.shadow, r1: G.r1, span: U.span }, () => this._instances(o, K, G.tint)); } }
+      if (G.sprite) { if (o.isInstancedMesh && o.count) { if (G.near) this._near(o, G.near); const K = lite.kinds[G.sprite]; this._set(o, G.sprite, `${o.instanceMatrix.version},${o.count}`, { shadow: G.shadow, r0: G.r0, r1: G.r1, span: U.span }, () => this._instances(o, K, G.tint)); } }
       else {
         const M = o.material, one = !Array.isArray(M);
         if (!(one && (M.isShaderMaterial && !M.userData.lite || M.userData.lite?.skip || M.isMeshDepthMaterial || M.colorWrite === false))) {
@@ -232,6 +239,12 @@ export class SoftRenderer {
       }
     }
     for (const c of o.children) this._walk(c, held);
+  }
+  /** Plants within arm's reach, leaf by leaf. */
+  _near(o, N) {
+    const a = o.instanceMatrix.array, c = o.instanceColor?.array, e = this.eye, R = N.r * N.r; let parts = null;
+    for (let i = 0; i < o.count; i++) { const k = i * 16, dx = a[k + 12] - e.x, dz = a[k + 14] - e.z; if (dx * dx + dz * dz > R) continue;
+      if (!parts) parts = this._geo(N.geo, N.mat).map((p) => { const m = Array.isArray(N.mat) ? N.mat[p.mi] : N.mat; return [p, this._mat(m, null), !m.userData.lite.own]; }); _m.fromArray(a, k); for (const [p, mt, t] of parts) if (mt >= 0) this._emit(p, mt, _m.elements, c && t ? c[i * 3] : 1, c && t ? c[i * 3 + 1] : 1, c && t ? c[i * 3 + 2] : 1); }
   }
   /** The hiker's body, posed here: a few thousand points a frame, and only when seen. */
   _skin(o) {
@@ -278,7 +291,7 @@ export class SoftRenderer {
     rgb(33, u.uNightZenith.value); rgb(36, u.uNightHorizon.value); rgb(39, u.uSunDisk.value); q[42] = SUN_E;
     q[43] = 0.05 * n; rgb(44, u.uNightHorizon.value, 0.8);
     if (clouds) { put(47, clouds.radiance); put(50, clouds.ambTop); put(53, clouds.ambBottom); }
-    q[57] = jump ? 1 : 0; q[58] = this.wet ? 1 : 0;
+    q[59] = globalThis.__dbg || 0; q[115] = 0; q[116] = u.uMist.value; if (R.cirrus) put(117, R.cirrus); if (R.rays > 0.01) { rgb(112, sun.color, R.rays); q[115] = 140; } q[57] = jump ? 1 : 0; q[58] = this.wet ? 1 : 0;
     for (let i = 0; i < 8; i++) { const r = u.uRip.value[i]; q[60 + i * 4] = r.x; q[61 + i * 4] = r.y; q[62 + i * 4] = r.z; q[63 + i * 4] = r.w; }
     const A = u.uWoodAir.value; q[92] = A.x; q[93] = A.y; q[94] = A.z; q[95] = A.w;
     q.fill(0, 96, 112); if (fire?.intensity > 0) { rgb(96, fire.color, fire.intensity); fire.getWorldPosition(_v); put(99, _v); } if (torch?.intensity > 0) { rgb(102, torch.color, torch.intensity); torch.getWorldPosition(_v); put(105, _v); torch.target.getWorldPosition(_w).sub(_v).normalize(); put(108, _w); }

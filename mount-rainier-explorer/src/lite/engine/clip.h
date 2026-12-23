@@ -39,6 +39,7 @@ struct Clip {
     int st = t < 0.7f ? 4 : 1, g = B / st + 3; float hh[36 * 36], cc[36 * 36][5]; float sx = x0 + 0.5f * t - st * t;
     float e = st * t, zz = z0 + 0.5f * t - st * t;
     for (int j = 0; j < g; j++) for (int i = 0; i < g; i++) { float x = sx + i * e, z = zz + j * e; hh[j * g + i] = m > 0 ? W->heightMip(x, z, m) : W->height(x, z); W->coverAt(x, z, m, cc[j * g + i]); }
+    const Lake *lk = 0; if (t < 3) { float cx = x0 + B * t * 0.5f, cz = z0 + B * t * 0.5f; for (int i = 0; i < nlake; i++) { float dx = cx - lake[i].x, dz = cz - lake[i].z, r = lake[i].r + B * t; if (dx * dx + dz * dz < r * r && (!lk || absf(hh[(g / 2) * g + g / 2] - lake[i].level) < absf(hh[(g / 2) * g + g / 2] - lk->level))) lk = &lake[i]; } }
     f3 slopeN; Seg near[96]; int nn = 0; if (t < 12) { int c0 = clampi((int)((x0 - 3 + W->half) / W->gcell), 0, World::GC - 1), c1 = clampi((int)((x0 + B * t + 3 + W->half) / W->gcell), 0, World::GC - 1), d0 = clampi((int)((z0 - 3 + W->half) / W->gcell), 0, World::GC - 1), d1 = clampi((int)((z0 + B * t + 3 + W->half) / W->gcell), 0, World::GC - 1);
       float cx = x0 + B * t * 0.5f, cz = z0 + B * t * 0.5f, rr = B * t * 0.71f + 4; if (W->nseg) for (int d = d0; d <= d1; d++) for (int c = c0; c <= c1; c++) for (u32 q = W->cellAt[d * World::GC + c]; q < W->cellAt[d * World::GC + c + 1] && nn < 96; q++) { const Seg &s = W->segs[W->cellSeg[q]]; if (segd(cx, cz, s) < rr + s.w * 0.5f) { bool dup = false; for (int a = 0; a < nn; a++) if (near[a].x0 == s.x0 && near[a].z0 == s.z0 && near[a].x1 == s.x1) dup = true; if (!dup) near[nn++] = s; } } }
     for (int j = 0; j < B; j++) for (int i = 0; i < B; i++) {
@@ -50,6 +51,8 @@ struct Clip {
         const float *c = cc[b * g + a]; for (int q = 0; q < 5; q++) cv[q] = mix(mix(c[q], c[q + 5], u), mix(c[q + g * 5], c[q + g * 5 + 5], u), w); }
       f3 n = norm({-dx, 1, -dz}); if (st == 1) { float r = t < 2.5f ? 1 : 2.5f / t, bx = (W->base(x + 20, z) - W->base(x - 20, z)) * 0.025f, bz = (W->base(x, z + 20) - W->base(x, z - 20)) * 0.025f; slopeN = norm({-mix(bx, dx, r), 1, -mix(bz, dz, r)}); } else slopeN = n;   // from afar the small relief no longer decides what lies where
       Ground::Out o = G->at({x, y, z}, n, slopeN, cv, W->satAt(x, z), t, dist);
+      if (lk) { float up = y - lk->level, n_ = 1 - smooth(lk->r * 0.95f, lk->r, sqf((x - lk->x) * (x - lk->x) + (z - lk->z) * (z - lk->z))); if (n_ > 0 && up < 1.2f && up > -3 && W->season < 2) { // the lake's margin: a dark wet line, then washed gravel grading into turf
+        float q = vnoise(x * 0.9f, z * 0.9f) * 0.6f + vnoise(x * 4.3f, z * 4.3f) * 0.4f; Det d = G->planar(x, z, 6, 1.7f, 0.8f, 0.5f, t); float k_ = n_ * (1 - smooth(0.2f, 0.62f, up + (q - 0.5f) * 0.5f)) * 0.9f; o.c = mix(o.c, f3{0.112f, 0.104f, 0.09f} * d.c * (0.6f + 0.6f * q), k_) * mix(1, 0.4f, n_ * (1 - smooth(0.04f, 0.2f, up + (q - 0.5f) * 0.12f))); } }
       if (nn) path(near, nn, x, z, t, dist, o);
       int q = (oz + j) * N + ox + i; f3 c = o.c; int r_ = (int)(sqf(sat(c.x)) * 255 + 0.5f), g_ = (int)(sqf(sat(c.y)) * 255 + 0.5f), b_ = (int)(sqf(sat(c.z)) * 255 + 0.5f);
       v.alb[q] = r_ | g_ << 8 | b_ << 16 | (u32)(int)(sat(o.fst) * 255) << 24;
@@ -57,13 +60,14 @@ struct Clip {
     }
     light(l, k); __atomic_store_n(&v.ready[k], (u8)1, __ATOMIC_RELEASE);
   }
+  struct Lake { float x, z, r, level; } lake[64]; int nlake = 0;
   static float segd(float x, float z, const Seg &s) { float dx = s.x1 - s.x0, dz = s.z1 - s.z0, t = sat(((x - s.x0) * dx + (z - s.z0) * dz) / mx(dx * dx + dz * dz, 1e-6f)); dx = x - s.x0 - dx * t; dz = z - s.z0 - dz * t; return sqf(dx * dx + dz * dz); }
   void path(const Seg *s, int n, float x, float z, float t, float dist, Ground::Out &o) const {
     float wob = (vnoise(x * 1.7f, z * 1.7f) - 0.5f) * 0.55f + (vnoise(x * 6.1f, z * 6.1f) - 0.5f) * 0.22f; float d[6] = {9, 9, 9, 9, 9, 9}, wd[6] = {1, 1, 1, 1, 1, 1};
     for (int i = 0; i < n; i++) { float q = segd(x, z, s[i]) - s[i].w * 0.5f; if (q < d[s[i].type]) { d[s[i].type] = q; wd[s[i].type] = s[i].w; } }
     float aa = mx(t * 0.6f, 0.06f); f3 P = v3(0);
     static const u8 ORD[6] = {4, 3, 5, 2, 0, 1}; for (int o_ = 0; o_ < 6; o_++) { int k = ORD[o_]; float e = k == 1 || k == 2 ? wob * 0.18f : wob; if (d[k] > 1.6f + aa) continue; float in = 1 - smooth(-aa - 0.12f, aa + 0.12f, d[k] + e), rim = 1 - smooth(0, 0.9f, d[k] + e * 1.6f); f3 c;
-      if (k == 3 || k == 4) { Det g = G->planar(x, z, 6, 1.9f, 1, 0.4f, t); float deep = smooth(0, -wd[k] * 0.35f, d[k] + e); c = SRGB(0.33, 0.31, 0.28) * g.c; c *= mix(0.62f, 0.34f, deep); P = g.p; o.c = mix(o.c, SRGB(0.38, 0.36, 0.33) * g.c * 0.8f, rim * 0.75f); }
+      if (k == 3 || k == 4) { Det g = G->planar(x, z, 6, 1.9f, 1, 0.4f, t); float deep = smooth(0, -wd[k] * 0.35f, d[k] + e); c = SRGB(0.33, 0.31, 0.28) * g.c; { float far_ = smooth(1.2f, 3.5f, t); if (k == 4) c = mix(c * 1.5f, f3{0.02f, 0.036f, 0.03f} * mix(v3(1), g.c, 0.3f), smooth(-0.2f, 0.8f, -d[k] - wd[k] * 0.12f) * far_); else c *= mix(0.62f, 0.34f, deep); } P = g.p; o.c = mix(o.c, SRGB(0.38, 0.36, 0.33) * g.c * 0.8f, rim * 0.75f); }
       else if (k == 5) { Det g = G->planar(x, z, 6, 2.4f, 0.8f, 0.45f, t); c = mix(f3{0.085f, 0.078f, 0.07f}, f3{0.12f, 0.108f, 0.094f}, vnoise(x * 0.6f, z * 0.6f)) * g.c; P = g.p; o.c = mix(o.c, c * 0.8f, rim * 0.5f); }
       else if (k == 0) { Det g = G->planar(x, z, 4, 2.3f, 0.9f, 0.55f, t); c = SRGB(0.47, 0.40, 0.31) * g.c * (0.84f + 0.32f * vnoise(x * 0.8f, z * 0.8f)); P = g.p; o.c = mix(o.c, c * 0.72f, rim * 0.6f); }
       else { Det g = G->planar(x, z, 3, 1.1f, 0.35f, 0.1f, t); c = (k == 1 ? mix(f3{0.09f, 0.082f, 0.072f}, f3{0.125f, 0.113f, 0.098f}, vnoise(x * 0.8f, z * 0.8f)) : mix(f3{0.05f, 0.05f, 0.055f}, f3{0.07f, 0.07f, 0.075f}, vnoise(x * 0.5f, z * 0.5f))) * mix(v3(1), g.c, 0.4f);

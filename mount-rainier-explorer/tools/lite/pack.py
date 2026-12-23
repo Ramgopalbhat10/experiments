@@ -55,7 +55,12 @@ for k, v, x, y in place:
     C[s], A[s], N[s] = bleed(c[..., :3], c[..., 3]), c[..., 3], bleed(n[..., :3], c[..., 3]); kinds[k] = dict(R=v['R'], H=v['H'], y0=v['y0'], cw=v['cw'], ch=v['ch'], az=v['az'], sheet='plants', x=x, y=y, size=[round(q, 4) for q in v['size']])
 save('plants', C, A, N)
 # noise and weather for the clouds, the ground's scans, the satellite picture
-json.dump(dict(kinds=kinds), open(O + 'kinds.json', 'w'), separators=(',', ':'))
+# the ferns' fronds, for those close enough to be drawn leaf by leaf
+fr = [r for r in json.load(open('assets/tex/herbs.json')) if r['card'].startswith(('frond', 'leaf', 'sorrel'))]; h_ = Image.open('assets/tex/herbs_c.webp').resize((1024, 512), Image.LANCZOS); h_.save(O + 'herbs.webp', quality=78, method=6)
+# maple leaves, evened out: the season's own colour is laid over them (average 1 of a scale that ends at 2.4)
+m_ = np.asarray(Image.open('assets/tex/maple_leaf_c.webp').resize((1024, 512), Image.LANCZOS)).astype(np.float32) / 255; k_ = m_[..., 3] > .5; l_ = (m_[..., :3] ** 2.2); l_ = l_ / l_[k_].mean(0); g_ = l_ @ np.array([.3, .59, .11]); l_ = np.clip((l_ * .4 + g_[..., None] * .6) / 2.4, 0, 1) ** (1 / 2.2)
+Image.fromarray((np.dstack([l_, m_[..., 3]]) * 255).astype(np.uint8)).save(O + 'leaves.webp', quality=78, method=6)
+json.dump(dict(kinds=kinds, herbs=fr), open(O + 'kinds.json', 'w'), separators=(',', ':'))
 for n, w in (('layers_c.rgb', 3), ('layers_n.rgba', 4)):
     a = np.frombuffer(open(D + n, 'rb').read(), np.uint8).reshape(8, 512, 512, w)
     if w == 3: Image.fromarray(a.reshape(4096, 512, 3)).save(O + 'ground_c.webp', quality=80, method=6)
@@ -72,24 +77,21 @@ def flat(c, n, out, size, k=1.0, grey=None, q=80):
     if n:
         m = np.asarray(Image.open(R + n).convert('RGB').resize(size, Image.LANCZOS)).astype(np.float32) / 127.5 - 1; lin = lin * np.clip(0.62 + k * (0.5 * m[..., 1] * 0.9 + 0.42 * np.sqrt(np.maximum(1 - m[..., 0] ** 2 - m[..., 1] ** 2, 0))), 0.2, 1.7)[..., None]
     Image.fromarray((np.clip(lin, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(O + out, quality=q, method=6)
-# the gorge's rock: the scanned cliff the ground uses, laid flat across each slab
-c_, n_ = np.asarray(Image.open(O + 'ground_c.webp').convert('RGB'))[1024:1536] / 255., np.asarray(Image.open(O + 'ground_n.webp').convert('RGB'))[1024:1536] / 127.5 - 1
-l_ = (c_ ** 2.2) @ np.array([.3, .59, .11]); l_ = (l_ / l_.mean()) ** 0.75 * np.clip(0.62 + 0.5 * n_[..., 1] + 0.42 * np.sqrt(np.maximum(1 - n_[..., 0] ** 2 - n_[..., 1] ** 2, 0)), .25, 1.6)
-Image.fromarray((np.clip(l_[..., None] / l_.mean() * np.array([.165, .15, .13]), 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(O + 'slab.webp', quality=80, method=6)
+# (the gorge's rock, slab.webp, comes from slab.mjs and slab.py)
 flat('tex/firbark_c.webp', 'tex/firbark_n.webp', 'bark.webp', (256, 512), 1.1, (.115, .088, .07))
 from PIL import ImageDraw, ImageFilter
 flat('models/tex/grey_roof_01_c.webp', 'models/tex/grey_roof_01_n.webp', 'roof.webp', (256, 256), 1.1, (.6, .6, .6))
 flat('models/tex/rustic_stone_wall_02_c.webp', 'models/tex/rustic_stone_wall_02_n.webp', 'stone.webp', (256, 256), 1.0, (.55, .55, .55))
 flat('models/tex/weathered_plank_siding_c.webp', 'models/tex/weathered_plank_siding_n.webp', 'siding.webp', (256, 256), 1.1, (.6, .6, .6))
-# one bay of wall (3.2 m high, from 0.9 m up): boards, and a window in its painted frame, cream or the green of Paradise.
-# The house's own colour (about 0.14) multiplies all of it, so the paint is worked back from what it should come to
-def bay(out, paint):
-    w = Image.open(O + 'siding.webp').convert('RGB').resize((256, 256)); q = tuple(int(min(1, c / 0.224) ** (1 / 2.2) * 255) for c in paint); d = ImageDraw.Draw(w)
-    x0, x1, y0, y1 = 80, 176, int(256 * (1 - .72)), int(256 * (1 - .2)); f = 9
-    sh = Image.new('L', w.size, 0); ImageDraw.Draw(sh).rectangle([x0 - 8, y0 - 6, x1 + 12, y1 + 18], fill=110); w = Image.composite(Image.new('RGB', w.size, (50, 50, 50)), w, sh.filter(ImageFilter.GaussianBlur(4))); d = ImageDraw.Draw(w)
+# one bay of wall (3.2 m high, from 0.9 m up): boards, and a window in its painted frame, for each of the park's three paints
+def bay(out, wall, paint):
+    lin = lambda h: np.array([(int(h[i:i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4)]); enc = lambda c: tuple(int(min(1, max(0, v)) ** (1 / 2.2) * 255) for v in c)
+    b = (np.asarray(Image.open(O + 'siding.webp').convert('RGB').resize((256, 256))) / 255.) ** 2.2; b = b.mean(-1); b = b / b.mean(); w = Image.fromarray((np.clip(b[..., None] * lin(wall), 0, 1) ** (1 / 2.2) * 255).astype(np.uint8))
+    x0, x1, y0, y1 = 82, 174, int(256 * (1 - .72)), int(256 * (1 - .2)); f = 9; q = enc(paint)
+    sh = Image.new('L', w.size, 0); ImageDraw.Draw(sh).rectangle([x0 - 8, y0 - 6, x1 + 12, y1 + 18], fill=120); w = Image.composite(Image.new('RGB', w.size, enc(lin(wall) * .3)), w, sh.filter(ImageFilter.GaussianBlur(4))); d = ImageDraw.Draw(w)
     d.rectangle([x0, y0, x1, y1], fill=q); d.rectangle([x0 - 8, y1, x1 + 8, y1 + 7], fill=q)
-    for y in range(y0 + f, y1 - f): t = (y - y0) / (y1 - y0); d.line([x0 + f, y, x1 - f, y], fill=tuple(int(a + (b - a) * t) for a, b in zip((104, 122, 140), (52, 60, 66))))
+    for y in range(y0 + f, y1 - f): t = (y - y0) / (y1 - y0); d.line([x0 + f, y, x1 - f, y], fill=enc(np.array([.075, .1, .13]) * (1 - t) ** 1.5 + np.array([.028, .031, .034])))
     m = (x0 + x1) // 2; d.rectangle([m - 2, y0, m + 2, y1], fill=q); m = (y0 + y1) // 2; d.rectangle([x0, m - 2, x1, m + 2], fill=q)
-    d.line([x0 + f, y0 + f, x1 - f, y0 + f], fill=(24, 26, 28), width=4); w.save(O + out, quality=84, method=6)
-bay('wall.webp', (.36, .33, .27)); bay('wallg.webp', (.055, .17, .12))
+    w.save(O + out, quality=84, method=6)
+bay('wall_p.webp', '6d6d63', (.055, .17, .12)); bay('wall_b.webp', '50392a', (.36, .33, .27)); bay('wall_t.webp', '665f54', (.36, .33, .27))
 print(sum(os.path.getsize(O + f) for f in os.listdir(O)) / 1e6, 'MB'); print({f: os.path.getsize(O + f) // 1000 for f in os.listdir(O)})

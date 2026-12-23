@@ -30,7 +30,7 @@ async function kinds(K, A) {
     for (const k of names) {
       const q = K[k]; if (q.sheet !== s) continue; const w = q.cw * q.az, h = q.ch * 3, a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4), soft = /grass|heath|shrub|fern|bush|tuft|flower|herb|sorrel|sprig|leafy/.test(k), gain = GAIN[k] || 1;
       for (let y = 0; y < h; y++) { let i = ((q.y + y) * C.width + q.x) * 4, o = y * w * 4; for (let x = 0; x < w; x++, i += 4, o += 4) { let t = c[i + 3]; if (soft && t) { // no plant ends in a straight line: its foot thins out into the ground
-        const up = (q.ch - 1 - y % q.ch) / q.ch, f = (up + 0.02 - 0.1 * Math.abs(Math.sin(x * 0.71 + Math.sin(x * 0.23) * 3))) / (y < q.ch ? 0.16 : 0.1); if (f < 1) t = f <= 0 ? 0 : t * f; } const G = t * gain; a[o] = Math.min(t, c[i] * G / 255 + 0.5); a[o + 1] = Math.min(t, c[i + 1] * G / 255 + 0.5); a[o + 2] = Math.min(t, c[i + 2] * G / 255 + 0.5); a[o + 3] = t; b[o] = n[i]; b[o + 1] = n[i + 1]; b[o + 2] = n[i + 2]; b[o + 3] = 255; } }
+        const up = (q.ch - 1 - y % q.ch) / q.ch, f = (up + 0.02 - 0.1 * Math.abs(Math.sin(x * 0.71 + Math.sin(x * 0.23) * 3))) / (y < q.ch ? 0.16 : 0.2); if (f < 1) t = f <= 0 ? 0 : t * f; } const G = t * gain; a[o] = Math.min(t, c[i] * G / 255 + 0.5); a[o + 1] = Math.min(t, c[i + 1] * G / 255 + 0.5); a[o + 2] = Math.min(t, c[i + 2] * G / 255 + 0.5); a[o + 3] = t; b[o] = n[i]; b[o + 1] = n[i + 1]; b[o + 2] = n[i + 2]; b[o + 3] = 255; } }
       X.addKind(names.indexOf(k), q.R, q.H, q.cw, q.ch, q.az, 3, own(a), own(b));
     }
   }
@@ -81,6 +81,7 @@ const DO = {
   pose(m) { const l = geos.get(m.id), n = sizes.get(m.id); if (!l || n[0] * 3 !== m.pos.length) return; put(m.pos, l[0]); put(m.nrm, l[1]); X.setGeo(m.id, ...l, ...n, ...m.sphere); },
   patches(m) { patchMem.splice(0).forEach(give); m.list.forEach((p, i) => { const h = put(p.h); patchMem.push(h); X.patch(i, p.x0, p.z0, p.x1, p.z1, p.step, p.nx, p.nz, h); }); X.patches(m.list.length); },
   season(m) { X.season(m.s, m.snow); },
+  lakes(m) { m.list.forEach((l, i) => X.lake(i, ...l)); },
   clouds(m) { X.clouds(m.cover, m.oro, m.time, m.sx, m.sz, m.on ? 1 : 0); },
   grade(m) { X.grade(...m.wb); },
   async photo() { const b = await canvas.convertToBlob({ type: 'image/png' }); postMessage({ photo: b }); },

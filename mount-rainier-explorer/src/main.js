@@ -74,7 +74,7 @@ async function boot() {
   if (lite.on) {
     quality = 'lite';
     [lite.kinds, lite.slab, lite.hiker] = await Promise.all(['kinds.json', 'slab.json', 'hiker.bin'].map((n) => fetch(`${ASSETS}/lite/${n}`).then((r) => (n.endsWith('.bin') ? r.arrayBuffer() : r.json()))));
-    lite.kinds = lite.kinds.kinds;
+    lite.herbs = lite.kinds.herbs; lite.kinds = lite.kinds.kinds;
   }
 
   setProgress(0.02, 'Reading the map…');
@@ -790,16 +790,17 @@ async function boot() {
     const rays = facing > 0 && sd.y > -0.03 && !atmo.moon ? Math.min(1, facing * 1.3) * (0.35 + 0.65 * (1 - Math.min(1, sd.y * 2.5))) : 0;
     // the shafts and god rays were tuned against the old fixed exposure: keep their share of the frame
     const expRef = 1.85 / light.exposure;
-    if (soft) soft.frame(scene, camera, { atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
+    // sunlight scattering through the trees: strongest in the misty morning and low sun
+    const um = atmo.uniforms.uMist.value, damp = atmo.moon ? 0 : THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * um) * SHAFTS * LOOK.shafts * expRef;
+    if (soft) soft.frame(scene, camera, { rays: damp, cirrus: sky.material.uniforms.uShift.value, atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
     else post.render(scene, camera, t, {
       overlay: view.overlay, scope: view.scope,
       sun: { uv: sunScreen.set(sunUV.x * 0.5 + 0.5, sunUV.y * 0.5 + 0.5), strength: rays * Math.sqrt(expRef), color: atmo.sunColor },
       grade: light.grade(),
       sunDir: L,
-      // sunlight scattering through the trees: strongest in the misty morning and low sun
       shafts: params.get('shafts') === '0' || atmo.moon ? null : {
         light: sun, far: farSun, hills: u,
-        strength: THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * u.uMist.value) * SHAFTS * LOOK.shafts * expRef,
+        strength: damp,
       },
     });
 

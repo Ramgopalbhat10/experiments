@@ -22,7 +22,7 @@ float *g_lat;
 #define WAIT(x, v, ns) 0
 #define WAKE(x) 0
 #endif
-static World W; static Layers Ly; static Ground G; static TerrainShade TS; static Light L; static Clip C; static Sky S; static Pano P; static Clouds CL; static Frame F; static TreeShadow TR;
+static World W; static Layers Ly; static Ground G; static TerrainShade TS; static Light L; static Clip C; static Sky S; static Pano P; static Clouds CL; static Frame F; static TreeShadow TR; static ThingShadow TH;
 static int NT = 1; static float params[256]; static bool up = false;
 // ---- shared work: the parts of a frame, and in between the slow things behind it
 static volatile int job = 0, kind = 0, nxt = 0, count = 0, done = 0, paused = 1, busy = 0, lockv = 0, more = 0;
@@ -30,7 +30,7 @@ OUTL static void part(int k, int i, int t) {
   switch (k) {
     case 0: F.ground(t, i); break; case 1: { int a = i * 64, b = imn(F.no, a + 64); for (; a < b; a++) F.object(t, F.objs[a]); break; }
     case 2: { int a = i * 32, b = imn(F.ns, a + 32); for (; a < b; a++) F.collect(t, a); break; } case 3: F.project(i * 256, imn(F.nord, i * 256 + 256)); break;
-    case 4: F.band(i, NT); break; case 5: F.settle(i); break; case 6: F.water(i); break; case 7: F.finish(i); break; }
+    case 4: F.band(i, NT); break; case 5: F.settle(i); break; case 6: F.water(i); break; case 7: F.finish(i); break; case 8: TH.draw(i); break; }
 }
 // nxt and count only ever go up, and nothing is handed out past count: a thread that arrives late finds nothing, never someone else's part
 static volatile int base = 0;
@@ -72,9 +72,10 @@ API int wanting(int from) { int n = 0; for (int l = from; l < Clip::LV; l++) n +
 API float *param() { return params; }
 API void init(int threads, int maxPix, int panoW, float *lat, float *hgt, u8 *rel, u8 *cov, u8 *flags, u16 *sat, u8 *mos, float *segs, int nseg, u8 *shape, u8 *detail, u8 *weather) {
   NT = imn(threads, Frame::MAXT); g_lat = lat; W.hgt = hgt; W.rel = rel; W.cov = cov; W.flags = flags; W.sat = sat; W.mosaic = mos; W.nseg = nseg; W.segs = (Seg *)alloc(nseg * sizeof(Seg) + 64); for (int i = 0; i < nseg; i++) { const float *s = segs + i * 6; W.segs[i] = {s[0], s[1], s[2], s[3], s[4], (int)s[5]}; } W.indexSegs(); W.init();
-  S.init(); G.W = &W; G.L = &Ly; TS.init(&W); C.init(&W, &G, &TS, &L); CL.shape = shape; CL.detail = detail; CL.weather = weather; C.cl = &CL; P.init(&W, &C, &S, &L, panoW); P.cl = &CL; F.init(&W, &C, &P, &S, &L, &TS, maxPix); F.threads(NT); TR.init(&F); C.trees = &TR;
+  S.init(); G.W = &W; G.L = &Ly; TS.init(&W); C.init(&W, &G, &TS, &L); CL.shape = shape; CL.detail = detail; CL.weather = weather; C.cl = &CL; P.init(&W, &C, &S, &L, panoW); P.cl = &CL; F.init(&W, &C, &P, &S, &L, &TS, maxPix); F.threads(NT); TR.init(&F); C.trees = &TR; TH.init(&F); F.OS = &TH;
 }
 API void layers(const u8 *rgb, const u8 *nrm) { static u8 lin[256]; for (int i = 0; i < 256; i++) { float c = i / 255.f; c = c <= 0.04045f ? c / 12.92f : powf_((c + 0.055f) / 1.055f, 2.4f); lin[i] = (u8)(sqf(c) * 255 + 0.5f); } Ly.init(rgb, nrm, lin); }
+API void lake(int i, float x, float z, float r, float level) { if (i < 64) { C.lake[i] = {x, z, r, level}; C.nlake = imx(C.nlake, i + 1); } }
 API void season(int s, float snow) { W.season = s; W.snowline = snow; for (int l = 0; l < Clip::LV; l++) for (int k = 0; k < Clip::NB * Clip::NB; k++) if (!C.lv[l].want[k] && C.lv[l].kx[k] != 1 << 28) { C.lv[l].want[k] = 1; C.lv[l].nw++; } wantPano = true; }
 API void clouds(float cover, float oro, float time, float sx, float sz, int on) { CL.cover = cover; CL.oro = oro; CL.time = time; CL.sx = sx; CL.sz = sz; CL.on = on; wantPano = true; C.spoil(Clip::LV - 1); }
 static void mips(u32 **px, int w, int h, int lv) { for (int l = 1; l < lv; l++) { int a = imx(1, w >> (l - 1)), ww = imx(1, w >> l), hh = imx(1, h >> l), hs = imx(1, h >> (l - 1)); if (!px[l]) px[l] = (u32 *)alloc(ww * hh * 4); for (int y = 0; y < hh; y++) for (int x = 0; x < ww; x++) { int x1 = imn(x * 2 + 1, a - 1), y0 = imn(y * 2, hs - 1), y1 = imn(y * 2 + 1, hs - 1); const u8 *q[4] = {(u8 *)&px[l - 1][y0 * a + x * 2], (u8 *)&px[l - 1][y0 * a + x1], (u8 *)&px[l - 1][y1 * a + x * 2], (u8 *)&px[l - 1][y1 * a + x1]}; u8 *o = (u8 *)&px[l][y * ww + x]; for (int k = 0; k < 4; k++) o[k] = (q[0][k] + q[1][k] + q[2][k] + q[3][k] + 2) >> 2; } } }
@@ -99,7 +100,7 @@ static f3 litSun = {0, -2, 0}, litC = {0, 0, 0}, skySun = {0, -2, 0};
 // ---- a frame: call between pause() and resume()
 API int frame(int no) {
   const float *q = params; Cam K; K.e = V(0); K.r = V(3); K.u = V(6); K.f = V(9); K.F = q[12]; K.W = (int)q[13]; K.H = (int)q[14]; K.cx = K.W * 0.5f; K.cy = K.H * 0.5f; float t = q[15], dt = t - F.time; F.time = t; F.no = no;
-  L.sun = V(16); L.sunC = V(19); L.up = V(22); L.down = V(25); L.expo = q[28]; f3 sun = V(29); P.nightK = q[32]; P.night0 = V(33); P.night1 = V(36); P.sunDisk = V(39); P.sunE = q[42]; F.fogD = q[43]; F.fogC = V(44) * L.expo; F.woodC = V(92); F.wood.w = q[95]; CL.rad = V(47); CL.a0 = V(50); CL.a1 = V(53); CL.ld = L.sun; CL.time += dt > 0 && dt < 1 ? dt : 0;
+  L.sun = V(16); L.sunC = V(19); L.up = V(22); L.down = V(25); L.expo = q[28]; f3 sun = V(29); P.nightK = q[32]; P.night0 = V(33); P.night1 = V(36); P.sunDisk = V(39); P.sunE = q[42]; F.fogD = q[43]; F.fogC = V(44) * L.expo; F.rayC = V(112) * L.expo; F.rayMax = q[115]; P.mist = q[116]; P.cshift = V(117); F.woodC = V(92); F.wood.w = q[95]; CL.rad = V(47); CL.a0 = V(50); CL.a1 = V(53); CL.ld = L.sun; CL.time += dt > 0 && dt < 1 ? dt : 0;
   for (int i = 0; i < 8; i++) { F.rings[i] = V(60 + i * 4); F.ringW[i] = q[63 + i * 4]; }
   F.lampOn = q[96] > 0 || q[102] > 0; F.fireC = V(96); F.fireP = V(99); F.torchC = V(102); F.torchP = V(105); F.torchD = V(108);
   F.cam = K; S.camR = 6360 + mx(K.e.y, 0) * 0.001f + 0.001f; bool jump = !up || q[57] > 0.5f; f3 d = K.e - P.eye[imx(P.cur, 0)]; float far = sqf(dot(d, d)); bool onIt = false; if (paStep >= 0) { f3 o = K.e - P.eye[paB]; onIt = dot(o, o) < 200 * 200; }
@@ -112,5 +113,5 @@ API int frame(int no) {
   if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }
   coarse = !up; if (!up) return 0;
   if (P.cur < 0) return 0; mixT = mn(1, mixT + mx(dt, 0.001f) * 2.2f); F.farMix = mixT * mixT * (3 - 2 * mixT); for (int b = 0; b < 2; b++) P.show[b] = sqf(L.expo / P.expoAt[b]); C.expose(L.expo);
-  F.begin(K); F.overcast(first1 || no == 0); first1 = false; run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); F.sortDraws(NT); run(3, (F.nord + 255) / 256); F.bins(); run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } run(7, F.nb); return 1;
+  F.begin(K); F.overcast(first1 || no == 0); first1 = false; TH.begin(); F.dbg = (int)q[59]; if (F.dbg & 1) TS.ready = false; if (F.dbg & 2) TR.cur = -1; F.gorge = false; for (int i = 0; i < W.npatch; i++) { const Patch &p = W.patch[i]; F.gorge |= K.e.x > p.x0 - 300 && K.e.x < p.x1 + 300 && K.e.z > p.z0 - 300 && K.e.z < p.z1 + 300; } run(8, 2); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); F.sortDraws(NT); run(3, (F.nord + 255) / 256); F.bins(); run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } F.sunGlare(dt); run(7, F.nb); return 1;
 }

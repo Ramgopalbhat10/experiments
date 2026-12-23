@@ -444,12 +444,17 @@ export class Vegetation {
       branch: pool(names('branch'), 200), stump: pool(names('stump'), 60, { shadow: 1 }),
       pebble: names('rock0_').map((n) => ({ lod: [one(n, 700)], size: size(n) })),
     };
+    // near by, the maples are the trees themselves, every leaf of them
+    const limb = new THREE.MeshLambertMaterial(), leaf = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: 0.42 });
+    limb.userData.lite = { map: 'bark', own: true, uv: (g, v, o) => { const p = g.attributes.position; o[0] = (p.getX(v) + p.getZ(v)) * 6; o[1] = p.getY(v) * 3; }, color: (g, v, o) => { o[0] = o[1] = o[2] = 1; } };
+    leaf.userData.lite = { map: 'leaves', tint: [3, 3, 2.8], color: (g, v, o) => { const a = g.attributes.aInfo, q = a.getY(v) * 7.31 % 1; o[0] = o[1] = o[2] = Math.sqrt(Math.min(1, (0.74 + 0.52 * q) * a.getX(v) * 0.72)); } };
+    const near = (r, o) => ({ r, geo: leafyTree(o), mat: [limb, leaf] });
     const bark = lambert(this.atmo, { vertexColors: true }, { key: 'litebark' });
     bark.userData.lite = { map: 'bark' };
     S.log = [0, 1].map(() => ({ lod: [mk(logGeometry(), 60, bark)], size: [7.5, 0.9, 0.9] }));
     this.pools = {
-      decid: one('maple', 1500, { shadow: 2 }), snag: one('snag', 1500, { shadow: 2 }), log: mk(logGeometry(), 1, bark),
-      shrub: [one('bush0', q.shrubCap / 2, { shadow: 1 }), one('bush1', q.shrubCap / 2, { shadow: 1 })],
+      decid: one('maple', 1500, { shadow: 2, r0: 17, near: near(18, { seed: 5, twigs: 4, pairs: 2, leaf: 0.04, fine: false }) }), snag: one('snag', 1500, { shadow: 2 }), log: mk(logGeometry(), 1, bark),
+      shrub: [one('bush0', q.shrubCap / 2, { shadow: 1 }), one('bush1', q.shrubCap / 2, { shadow: 1, r0: 8, near: near(8.5, { seed: 34, stems: 5, reach: 2.1, thick: 0.75, twigs: 2, pairs: 2, leaf: 0.062, fine: false }) })],
       rock: [], scanned: S, grass: one('tuft', q.grassCap, { r1: q.grassR }), flower: one('bloom', 100),
       trunk: mk(new THREE.CylinderGeometry(0.62, 1, 1, 12, 3, true).translate(0, 0.5, 0), 300, bark),
     };

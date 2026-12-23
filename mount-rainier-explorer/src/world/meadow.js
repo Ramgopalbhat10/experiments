@@ -176,7 +176,18 @@ export class MeadowCarpet {
 
     if (lite.on) {
       const K = (names, o) => names.map((n) => ({ geo: sprite(n, o), mat: plain }));
-      this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], K(['near_shrub', 'near_heath', 'near_grass'], { shadow: 1 }));
+      // within arm's reach a bush is leaves, over the picture of itself
+      const leaf = (shrub) => {
+        const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+        m.userData.lite = { tint: [1.5, 1.5, 1.5], color: (g, v, o) => {
+          const a = g.attributes.aLeaf, own = a.getY(v), h2 = (own * 7.13) % 1, h3 = (own * 23.7) % 1, l = Math.min(1, a.getX(v)) * (0.72 + 0.62 * h2) / 1.34, t = h3 * h3;
+          const c = a.getW(v) ? [0.6, 0.6, 0.6] : shrub ? (own > 0.86 ? [1, 1, 0.5] : own < 0.12 ? [0.55, 1, 0.6] : [0.8 + 0.2 * t, 0.8 + 0.1 * t, 0.8 - 0.24 * t]) : [0.75 + 0.25 * h3, 0.8 + 0.08 * h3, 0.8 - 0.13 * h3];
+          for (let i = 0; i < 3; i++) o[i] = Math.sqrt(l * c[i]);
+        } };
+        return m;
+      };
+      const near = [leafyGeometry({ twigs: 13, leaves: 13, len: 0.085, rise: 0.68, spread: 0.55, seed: 5 }), leafyGeometry({ twigs: 26, leaves: 8, len: 0.085, wide: 0.26, rise: 0.82, spread: 0.56, narrow: true, seed: 6 })].map((geo, i) => ({ r: 3.4, geo, mat: leaf(!i) }));
+      this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], [...K(['near_shrub'], { shadow: 1, near: near[0] }), ...K(['near_heath'], { shadow: 1, near: near[1] }), ...K(['near_grass'], { shadow: 1 })]);
       this.mid = this._tiles(MID_CELL, 2, [[2.3, 0.82], [2.1, 0.5], [2.0, 0.5]], K(['mid_shrub', 'mid_heath', 'mid_grass']));
       this.near.span = this.reachN; this.mid.span = this.reachM;
       this.sets = [this.near, this.mid];
