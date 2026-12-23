@@ -1,27 +1,86 @@
 /*
- * Do the translated shaders give the same picture? Draws noise, rock and terrain height with the game's
- * GLSL on WebGL and with translate.mjs's output on WebGPU, and compares them pixel by pixel.
+ * Draws the same views on WebGL and on WebGPU and compares every pixel. Needs no graphics card:
+ * both run on Chromium's software renderer, so times say nothing about real speed.
  *
- *   npm install && node compare.mjs      (needs Playwright with Chromium; software rendering will do)
+ *   npm install && node compare.mjs [--q medium] [--size 640x360] [--out out] [name=place,hour,yaw,pitch,height,season ...]
+ *
+ * Set CHROMIUM to use a Chromium other than Playwright's own. yaw is in degrees away from the summit. Writes <out>/<name>-webgl.png, -webgpu.png and -diff.png
+ * (differences times 8). The two round differently, which moves single pixels of anything random, so a view
+ * fails when any 16-pixel square differs on average by more than 1.5 of 255, or more than 2% of all pixels do.
  */
+import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
-import { build } from './translate.mjs';
+import { fileURLToPath } from 'node:url';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
-const here = import.meta.dirname, root = path.join(here, '..', '..'), tsl = build();
-const server = http.createServer(async (q, r) => {
-  const u = path.normalize(q.url.split('?')[0]);
-  const f = u === '/' ? path.join(here, 'compare.html') : u.startsWith('/node_modules/') ? path.join(here, u) : path.join(root, u);
-  try { const d = u === '/common.tsl.js' ? tsl : await readFile(f); r.writeHead(200, { 'content-type': u === '/' ? 'text/html' : 'text/javascript' }); r.end(d); } catch { r.writeHead(404); r.end(); }
-}).listen(0, '127.0.0.1', async () => {
-  const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message));
-  await p.goto(`http://127.0.0.1:${server.address().port}/`);
-  await p.waitForFunction('window.ready', null, { timeout: 20000 });
-  const o = await p.evaluate(() => window.run()); console.log(o);
-  const bad = o.backend !== 'WebGPUBackend' || Object.values(o).some((v) => v.over1pct > 0);
-  await b.close(); server.close(); console.log(bad ? 'DIFFERENT' : 'identical'); process.exit(bad ? 1 : 0);
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..');
+const opt = { q: 'medium', size: '640x360', out: 'out' };
+let views = [];
+for (let a = process.argv.slice(2); a.length;) { const x = a.shift(); if (x.startsWith('--')) opt[x.slice(2)] = a.shift(); else views.push(x); }
+if (!views.length) views = ['noon=paradise,13', 'sunset=tipsoo,18.6', 'night=paradise,23,0,6', 'winter=paradise,10,20,4,1.7,winter', 'air=paradise,8,0,-12,1800,autumn'];
+const [width, height] = opt.size.split('x').map(Number);
+fs.mkdirSync(opt.out, { recursive: true });
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png' };
+const server = http.createServer((req, res) => {
+  const file = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
+  fs.readFile(file, (e, data) => { res.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' }); res.end(data); });
 });
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+
+// --use-vulkan=swiftshader matters: without it headless Chromium dies on the first draw to a WebGPU canvas
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+let bad = 0;
+async function draw(mode) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(180000);
+  const complain = (t) => { if (!/GPU stall/.test(t)) { bad++; console.log(`${mode ? 'WebGPU' : 'WebGL'}: ${t.slice(0, 1200)}`); } };
+  page.on('pageerror', (e) => complain(e.stack || e.message));
+  page.on('console', (m) => /error|warn/.test(m.type()) && complain(m.text()));
+  const three = fs.existsSync(path.join(here, 'node_modules/three')) && path.join(here, 'node_modules/three');
+  if (three) await page.route('**/npm/three@0.186.0/**', (r) => r.fulfill({ path: path.join(three, new URL(r.request().url()).pathname.replace(/.*three@0\.186\.0\//, '')), contentType: 'text/javascript' }));
+  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?webgpu=${mode}&still&q=${opt.q}`);
+  await page.waitForFunction(() => window.__stage || /wrong/.test(document.getElementById('load-label')?.textContent || ''));
+  const pictures = {};
+  for (const v of views) {
+    const [name, spec] = v.split('='), t0 = Date.now();
+    const url = await page.evaluate(async ([at, hour, yaw = 0, pitch = 3, up = 1.7, season]) => {
+      const S = window.__stage, rad = Math.PI / 180;
+      if (!S) throw new Error(document.getElementById('load-label').textContent);
+      if (season && S.atmo.season !== season) S.atmo.setSeason(season);
+      S.atmo.hours = +hour;
+      S.place(at);
+      S.eye.yaw += yaw * rad; S.eye.pitch = pitch * rad; S.eye.up = +up;
+      for (let i = 0; i < 2; i++) { Object.assign(S.light.adapt, { t: 0, x: 1e9 }); S.step(1 / 30); }   // no easing in
+      return S.canvas.toDataURL('image/png');   // in the same task as the draw, or the canvas is already cleared
+    }, spec.split(','));
+    const png = Buffer.from(url.split(',')[1], 'base64');
+    fs.writeFileSync(path.join(opt.out, `${name}-${mode ? 'webgpu' : 'webgl'}.png`), png);
+    pictures[name] = PNG.sync.read(png);
+    console.log(`${mode ? 'WebGPU' : 'WebGL'} ${name} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  }
+  await page.close();
+  return pictures;
+}
+const gl = await draw(0), gpu = await draw(1);
+for (const [name, A] of Object.entries(gl)) {
+  const B = gpu[name], D = new PNG({ width: A.width, height: A.height });
+  let sum = 0, max = 0, off = 0;
+  const wide = Math.ceil(A.width / 16), blocks = new Float64Array(wide * Math.ceil(A.height / 16) * 3);
+  for (let i = 0; i < A.data.length; i += 4) {
+    let worst = 0;
+    for (let c = 0; c < 3; c++) { const s = A.data[i + c] - B.data[i + c], d = Math.abs(s), k = i / 4; blocks[((k / A.width >> 4) * wide + (k % A.width >> 4)) * 3 + c] += s / 256; sum += d; worst = Math.max(worst, d); D.data[i + c] = Math.min(255, d * 8); }
+    D.data[i + 3] = 255;
+    max = Math.max(max, worst);
+    if (worst > 2) off++;
+  }
+  const n = A.width * A.height, share = (100 * off) / n, block = blocks.reduce((m, v) => Math.max(m, Math.abs(v)), 0), fail = share > 2 || block > 1.5;
+  if (fail) bad++;
+  fs.writeFileSync(path.join(opt.out, `${name}-diff.png`), PNG.sync.write(D));
+  console.log(`${fail ? 'DIFFERS ' : 'matches '} ${name}: mean ${(sum / n / 3).toFixed(3)} of 255, largest ${max}, worst square ${block.toFixed(2)}, ${share.toFixed(3)}% of pixels off by more than 2`);
+}
+await browser.close();
+server.close();
+process.exit(bad ? 1 : 0);

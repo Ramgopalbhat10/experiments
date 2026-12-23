@@ -199,7 +199,11 @@ python3 ../build_detail.py        # assets/detail.webp: 10 m relief from zoom-14
 
 ## Toward WebGPU
 
-three.js's WebGPU renderer cannot run the GLSL hooks this game is built from. `tools/gpu/translate.mjs` turns the shared GLSL into TSL so both renderers can work from one source, and `tools/gpu/compare.mjs` draws the result on WebGL and WebGPU and compares every pixel. So far it covers noise, rock and terrain height. The game itself still runs on WebGL2.
+The game runs on WebGL2. Add `?webgpu` to the address for a preview of the WebGPU version: the real terrain, sky, air, light and colour grade, to walk around in (WASD, drag to look, Shift to hurry, E / Q for height, `[` `]` for the hour). `&q=high`, `&at=tipsoo`, `&t=18.5` and `&season=winter` pick the quality, place, hour and season. Trees, water, clouds, stars, cast shadows from objects, ambient occlusion and sun shafts are not in it yet.
+
+There is one set of shaders. three.js's WebGPU renderer cannot run GLSL, so `src/gpu/program.js` puts together the same GLSL program WebGL would have compiled for a material, `src/gpu/glsl2wgsl.js` translates it to WGSL, and three.js nodes feed it. The classes in `src/world` do not know which renderer they are on.
+
+`tools/gpu/compare.mjs` draws the same views on both and compares every pixel. It uses software rendering, so it checks the picture, not the speed.
 
 ## Attribution
 
