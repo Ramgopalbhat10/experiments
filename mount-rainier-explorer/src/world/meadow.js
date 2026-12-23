@@ -25,13 +25,12 @@ const SHRUB = 0, HEATH = 1, GRASS = 2;
 // as a ratio to it, so the plants average exactly to the mosaic's colour
 const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top: 0.031, grass: 0.058, maple: 0.084 };
 
-const mixed = (a, b, t) => a + (b - a) * t;
 /**
  * Crossed cards standing on the ground plus tilted ones laid over the top.
  * Unit footprint (about 1 m across) and unit height; aInfo = (gain, height).
  */
-export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, splay = 0.06, root = 1, seed = 5 }) {
-  const P = [], NR = [], U = [], I = [], idx = [];
+export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, splay = 0.06, seed = 5 }) {
+  const P = [], NR = [], U = [], I = [], K = [], idx = [];
   const r = mulberry32(seed);
   const quad = (pts, uv, gain) => {
     const b = P.length / 3;
@@ -42,6 +41,7 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
       const nx = p[0] * 1.1, ny = p[1] * 0.7 + 0.55, nz = p[2] * 1.1, l = Math.hypot(nx, ny, nz);
       NR.push(nx / l, ny / l, nz / l);
       I.push(gain, p[1]);
+      K.push(uv[0] + uv[2] / 2, uv[2] / 2);
     }
     U.push(uv[0], uv[1], uv[0] + uv[2], uv[1], uv[0] + uv[2], uv[1] + uv[3], uv[0], uv[1] + uv[3]);
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -54,16 +54,7 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
     const ca = Math.cos(a), sa = Math.sin(a), off = sides > 1 ? (r() - 0.5) * 2 * spread : 0;
     const w = 0.5 * width * (0.9 + r() * 0.2), h = 0.9 + r() * 0.2, lean = splay > 0.1 ? splay * (0.5 + r()) * (off > 0 ? 1 : -1) : (r() - 0.5) * splay * 2;
     const at = (u, y) => [ca * u - sa * (off + lean * y), y, sa * u + ca * (off + lean * y)];
-    const uv = inset(c.uv), gain = gainOf(c);
-    if (root === 1) quad([at(-w, 0), at(w, 0), at(w, h), at(-w, h)], uv, gain);
-    else {
-      // a tuft: its blades come up close together and fan out
-      const K = [[0, root], [0.16, mixed(root, 1, 0.5)], [0.42, mixed(root, 1, 0.86)], [1, 1.06]];
-      for (let k = 0; k < 3; k++) {
-        const [a0, w0] = K[k], [a1, w1] = K[k + 1];
-        quad([at(-w * w0, h * a0), at(w * w0, h * a0), at(w * w1, h * a1), at(-w * w1, h * a1)], [uv[0], uv[1] + uv[3] * a0, uv[2], uv[3] * (a1 - a0)], gain);
-      }
-    }
+    quad([at(-w, 0), at(w, 0), at(w, h), at(-w, h)], inset(c.uv), gainOf(c));
   }
   for (let i = 0; i < tops; i++) {
     const c = tc[i % tc.length], a = r() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
@@ -79,6 +70,7 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
   g.setAttribute('normal', new THREE.Float32BufferAttribute(NR, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   g.setAttribute('aInfo', new THREE.Float32BufferAttribute(I, 2));
+  if (side === 'grass') g.setAttribute('aCard', new THREE.Float32BufferAttribute(K, 2));   // where in the atlas: middle, half width
   g.setIndex(idx);
   return g;
 }
@@ -88,10 +80,10 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
   const m = lambert(atmo, { map, alphaTest: 0.38, side: THREE.DoubleSide }, {
     key: `meadow-${key}${map.image.width}${inner ? '-inner' : ''}${reach ? '-reach' : ''}`,
     uniforms: reach ? { uReach: reach } : {}, rough: 0.55, sheen: 0.7, leaf: true,
-    vertexPars: `attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;${reach ? '\nuniform vec3 uReach, uFocus;' : ''}`,
+    vertexPars: `attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;${key === 'grass' ? '\nattribute vec2 aCard;\nvarying vec2 vCard;' : ''}${reach ? '\nuniform vec3 uReach, uFocus;' : ''}`,
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
-      vInfo = aInfo;
+      vInfo = aInfo;${key === 'grass' ? '\n      vCard = aCard;' : ''}
       vTint = instanceColor;
       {
         // gusts roll across the meadow; each plant also trembles on its own
@@ -115,9 +107,13 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         }
         #endif
       }${reach ? reachGLSL : ''}`,
-    fragmentPars: 'varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;\nuniform float uSeason;',
+    fragmentPars: `${key === 'grass' ? 'varying vec2 vCard;' : ''}varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;\nuniform float uSeason;`,
     colorFragment: /* glsl */ `
       {
+        ${key === 'grass' ? `// a tuft: its blades come up close together and fan out
+        float up_ = clamp(vInfo.y, 0.0, 1.0), out_ = (vMapUv.x - vCard.x) / (vCard.y * mix(0.36, 1.0, sqrt(up_ * (2.0 - up_))));
+        diffuseColor = texture2D(map, vec2(vCard.x + clamp(out_, -1.0, 1.0) * vCard.y, vMapUv.y));
+        diffuseColor.a *= 1.0 - smoothstep(0.9, 1.0, abs(out_));` : ''}
         vec3 tx = diffuseColor.rgb;
         // the scan gives leaf shapes, light and shade; the mosaic gives the colour.
         // Woody stems and dry seed heads (redder than green) keep their own.
@@ -214,7 +210,7 @@ export class MeadowCarpet {
     this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], [
       { geo: G('shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), mat: material('shrub', twig, 0.05, 0.5, 0.2, N) },
       { geo: G('heath_side', 'heath_top', { ...heathCards, seed: 8 }), mat: material('heath', 'vTint', 0.015, 0.55, 0.14, N) },
-      { geo: G('grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, root: 0.42, seed: 11 }), mat: material('grass', straw, 0.13, 0.5, 0, N) },
+      { geo: G('grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), mat: material('grass', straw, 0.13, 0.5, 0, N) },
     ]);
     // past 70 m or so a bush is a few dozen pixels: fewer, larger sprays
     this.mid = this._tiles(MID_CELL, 2, [[2.3, 0.82], [2.1, 0.5], [2.0, 0.5]], [
