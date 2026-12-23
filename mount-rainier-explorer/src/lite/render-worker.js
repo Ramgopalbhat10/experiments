@@ -58,9 +58,10 @@ const DO = {
     for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) { X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b); const n = q.cw * q.az * q.ch * 3 >> (m.small ? 2 : 0); X.spare(a, n * 4); X.spare(b, n); }
     for (const k of names) X.leafy(names.indexOf(k), /grass|tuft/.test(k) ? 2 : /shrub|heath|bush|herb|sprig|sorrel|maple/.test(k) ? 1 : 0);
     const { x: B } = await blood(), gb = 129024, g = B.blood_alloc(gb, 16) >>> 0; B.park_grain(g, gb); X.grain(put(new Uint8Array(B.memory.buffer, g, gb), room(gb))); B.blood_free(g, gb);
-    const w = await land;
+    const { world: w, cells: used } = await land, end = used + 63 & ~63;
     const segs = own(w.segs); if (!shared) for (const k in at) new Uint8Array(mem.buffer, at[k], w[k].byteLength).set(new Uint8Array(w[k].buffer, w[k].byteOffset, w[k].byteLength));
-    X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.detail, at.cover, at.flags, pic.sat, at.mosaic, segs, w.segs.length / 6, pic.shape, pic.detail, pic.weather);
+    X.spare(at.cells + end, n.cells - end);   // (it was not known how small it would be)
+    X.init(threads, m.maxPix, m.pano, own(lat), at.heights, at.detail, at.cells, pic.sat, at.mosaic, segs, w.segs.length / 6, pic.shape, pic.detail, pic.weather);
     if (shared) for (let i = 1; i < threads; i++) {
       const h = new Worker(new URL('./helper-worker.js', import.meta.url), { type: 'module' });
       h.postMessage({ mod, mem, id: i, stack: X.take(1 << 18) + (1 << 18) });
@@ -141,7 +142,7 @@ chan.port1.onmessage = () => {
 onmessage = (e) => {
   const m = e.data;
   if (m.do === 'init') { DO.init(m).catch((err) => postMessage({ error: String(err.stack || err) })); return; }
-  if (m.do === 'land') { gotLand(m.world); return; }
+  if (m.do === 'land') { gotLand(m); return; }
   if (m.do === 'frame') { m.queue = queue; queue = []; frames.push(m); idle(); return; }
   if (m.do === 'photo') { DO.photo(); return; }
   if (m.do === 'pace') { bgMs = m.ms; return; }

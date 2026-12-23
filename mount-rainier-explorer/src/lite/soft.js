@@ -63,7 +63,7 @@ export class SoftRenderer {
     // it unpacks its pictures and gets its helpers going while the page reads the map
     this.room = new Promise((r) => { this._room = r; });
     this.kindId = new Map(Object.keys(lite.kinds).map((k, i) => [k, i]));
-    this.worker.postMessage({ do: 'init', canvas: off, url, assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores, sizes: { heights: res * res * 2, detail: 4096 * 4096, cover: res * res * 4, flags: res * res, mosaic: 512 * 512 * 4 } }, [off]);
+    this.worker.postMessage({ do: 'init', canvas: off, url, assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores, sizes: { heights: res * res * 2, detail: 4096 * 4096, cells: res * res * 2, mosaic: 512 * 512 * 4 } }, [off]);
   }
   /** Give the renderer the shape of the land; resolves when it can draw. */
   async init(hf, paths) {
@@ -74,13 +74,13 @@ export class SoftRenderer {
       if (!on.includes(true)) { put(ax, az, bx, bz, l); continue; }
       for (let k = 0, a = 0; k <= n; k++) if (k === n || on[k]) { if (k > a) put(ax + (bx - ax) * a / n, az + (bz - az) * a / n, ax + (bx - ax) * k / n, az + (bz - az) * k / n, l); a = k + 1; }   // no path on the river bed under its bridge
     }
-    const W = { heights: hf.heights, detail: hf.detail, cover: hf.cover, flags: hf.flags, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) }, m = await this.room;
+    const W = { heights: hf.heights, detail: hf.detail, cells: hf.cells, mosaic: new Uint8Array(mosaicTexture().image.data), segs: new Float32Array(segs) }, m = await this.room;
     const at = m.at, B = m.memory?.buffer;
     if (B) {   // one copy of the park between us
       for (const k in at) { if (W[k].byteLength > m.sizes[k]) throw new Error(`${k}: ${W[k].byteLength}`); new Uint8Array(B, at[k], W[k].byteLength).set(new Uint8Array(W[k].buffer, W[k].byteOffset, W[k].byteLength)); }
-      const { heights, detail, cover, flags } = at; hf.share(B, { heights, detail, cover, flags });
+      const { heights, detail, cells } = at; hf.share(B, { heights, detail, cells });
     }
-    this.post({ do: 'land', world: B ? { segs: W.segs } : W });
+    this.post({ do: 'land', world: B ? { segs: W.segs } : W, cells: W.cells.byteLength });
   }
   post(m, t) { this.worker.postMessage(m, t || []); }
   _reply(m) {

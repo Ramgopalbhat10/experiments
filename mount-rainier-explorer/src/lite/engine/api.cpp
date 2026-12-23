@@ -86,8 +86,8 @@ API int pending() { int n = sh.on ? sh.n - sh.ended : 0; for (int l = 0; l < Cli
 API int wanting(int from) { int n = 0; for (int l = from; l < Clip::LV; l++) n += C.lv[l].nw; return n; }
 // ---- set-up
 API float *param() { return params; }
-API void init(int threads, int maxPix, int panoW, float *lat, u16 *hgt, u8 *rel, u8 *cov, u8 *flags, u16 *sat, u8 *mos, float *segs, int nseg, u8 *shape, u8 *detail, u8 *weather) {
-  NT = imn(threads, Frame::MAXT); g_lat = lat; W.hgt = hgt; W.rel = rel; W.cov = cov; W.flags = flags; W.sat = sat; W.mosaic = mos; W.nseg = nseg; W.segs = (Seg *)alloc(nseg * sizeof(Seg) + 64); for (int i = 0; i < nseg; i++) { const float *s = segs + i * 6; W.segs[i] = {s[0], s[1], s[2], s[3], s[4], (int)s[5]}; } W.indexSegs(); W.init();
+API void init(int threads, int maxPix, int panoW, float *lat, u16 *hgt, u8 *rel, u8 *cells, u16 *sat, u8 *mos, float *segs, int nseg, u8 *shape, u8 *detail, u8 *weather) {
+  NT = imn(threads, Frame::MAXT); g_lat = lat; W.hgt = hgt; W.rel = rel; W.cells = cells; W.sat = sat; W.mosaic = mos; W.nseg = nseg; W.segs = (Seg *)alloc(nseg * sizeof(Seg) + 64); for (int i = 0; i < nseg; i++) { const float *s = segs + i * 6; W.segs[i] = {s[0], s[1], s[2], s[3], s[4], (int)s[5]}; } W.indexSegs(); W.init();
   S.init(); G.W = &W; G.L = &Ly; TS.init(&W); C.init(&W, &G, &TS, &L); CL.shape = shape; CL.detail = detail; CL.weather = weather; C.cl = &CL; P.init(&W, &C, &S, &L, panoW); P.cl = &CL; F.init(&W, &C, &P, &S, &L, &TS, maxPix); F.threads(NT); TR.init(&F); C.trees = &TR; TH.init(&F); F.OS = &TH;
 }
 API void layers(const u8 *rgb, const u8 *nrm) { static u8 lin[256]; for (int i = 0; i < 256; i++) { float c = i / 255.f; c = c <= 0.04045f ? c / 12.92f : powf_((c + 0.055f) / 1.055f, 2.4f); lin[i] = (u8)(sqf(c) * 255 + 0.5f); } Ly.init(rgb, nrm, lin); }

@@ -42,12 +42,13 @@ export class Heightfield {
   /** `lean`: whoever draws works normals out for itself (the no-GPU renderer), so none are kept. */
   async load(base, progress = () => {}, { detail = true, lean = false } = {}) {
     const n = this.res, at = (f) => new URL(`${base}/${f}`, location.href).href;
-    const [[heights], [cover, flags, riparian], relief] = await Promise.all([
+    const [[heights], land, relief] = await Promise.all([
       piece({ do: 'heights', url: at('heights.bin'), n }, (p) => progress(0, p)),
-      piece({ do: 'cover', url: at('cover.webp'), flags: at('flags.webp'), n }, (p) => progress(1, p)),
+      piece({ do: 'cover', url: at('cover.webp'), flags: at('flags.webp'), n, pack: lean }, (p) => progress(1, p)),
       detail ? piece({ do: 'relief', url: at('relief.webp') }).catch(() => null) : null,
     ]);
-    Object.assign(this, { heights, cover, flags, riparian });   // (heights: two bytes each, sixteenths of a metre above 300 m)
+    if (lean) { const [cells, riparian] = land; Object.assign(this, { heights, riparian }); this._cells(cells); }
+    else { const [cover, flags, riparian] = land; Object.assign(this, { heights, cover, flags, riparian }); }   // (heights: two bytes each, sixteenths of a metre above 300 m)
     this.shared = lean;
     if (!lean) this._buildTextures();
     if (relief) this._buildDetail(relief[0]);
@@ -61,8 +62,8 @@ export class Heightfield {
     const D = (this.dRes = Math.sqrt(d.length));
     this.dCell = this.size / D;
     this.detail = d;
-    const R = this.res, k = D / R, flags = this.flags;
-    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) if (flags[j * R + i] & FLAG_LAKE) for (let y = j * k; y < (j + 1) * k; y++) d.fill(128, y * D + i * k, y * D + (i + 1) * k);
+    const R = this.res, k = D / R;
+    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) if (this.cover_(i, j, 4) & FLAG_LAKE) for (let y = j * k; y < (j + 1) * k; y++) d.fill(128, y * D + i * k, y * D + (i + 1) * k);
     // (the card reads it packed: the page then stands on exactly what the card shows)
     if (!this.shared) this.detailTex = pixels(this._shaped.then(() => this.detail), D, D, { use: 'one', ch: 1, back: (seen) => { this.detail = seen; } });
   }
@@ -84,6 +85,21 @@ export class Heightfield {
   /** Read the park from memory shared with the no-GPU renderer; the copies here can go. */
   share(buffer, at) {
     for (const k in at) { const a = this[k]; this[k] = new a.constructor(buffer, at[k], a.length); }
+    if (at.cells) this._cells(this.cells);
+  }
+
+  /** Cover and flags in the small form that cells.blood makes: read with cover_. */
+  _cells(c) { this.cells = c; this.cellAt = new Uint32Array(c.buffer, c.byteOffset, (this.res >> 3) ** 2); }
+
+  /** What covers cell i, j (0..255): forest, meadow, snow, water; or, as the fifth, its flags. */
+  cover_(i, j, part) {
+    const R = this.res, c = this.cells;
+    if (!c) return part === 4 ? this.flags[j * R + i] : this.cover[(j * R + i) * 4 + part];
+    const b = this.cellAt[(j >> 3) * (R >> 3) + (i >> 3)], bits = c[b + part * 2 + 1];
+    if (!bits) return c[b + part * 2];
+    let o = b + 10; for (let q = 0; q < part; q++) o += c[b + q * 2 + 1] << 3;
+    const s = (i & 7) * bits; o += (j & 7) * bits + (s >> 3);
+    return c[b + part * 2] + (((c[o] | c[o + 1] << 8) >> (s & 7)) & ((1 << bits) - 1));
   }
 
   /** The slope of the surveyed surface, eased between its 20 m cells as the card does it. */
@@ -197,15 +213,9 @@ export class Heightfield {
     return h + this.detailAt(x, z);
   }
 
-  _idx(x, z) {
-    const R = this.res;
-    const ix = clamp(Math.floor((x + this.half) / this.cell), 0, R - 1);
-    const iz = clamp(Math.floor((z + this.half) / this.cell), 0, R - 1);
-    return iz * R + ix;
-  }
-
   flagsAt(x, z) {
-    return this.flags[this._idx(x, z)];
+    const R = this.res;
+    return this.cover_(clamp(Math.floor((x + this.half) / this.cell), 0, R - 1), clamp(Math.floor((z + this.half) / this.cell), 0, R - 1), 4);
   }
 
   /** Bilinear sample of a byte channel (0..1). */
@@ -221,10 +231,17 @@ export class Heightfield {
     return ((a + (b - a) * fx) * (1 - fz) + (e + (d - e) * fx) * fz) / 255;
   }
 
-  forestAt(x, z) { return this._bilinear(this.cover, 4, 0, x, z); }
-  meadowAt(x, z) { return this._bilinear(this.cover, 4, 1, x, z); }
-  snowAt(x, z) { return this._bilinear(this.cover, 4, 2, x, z); }
-  waterAt(x, z) { return this._bilinear(this.cover, 4, 3, x, z); }
+  _coverAt(k, x, z) {
+    const R = this.res, gx = clamp((x + this.half) / this.cell - 0.5, 0, R - 1.001), gz = clamp((z + this.half) / this.cell - 0.5, 0, R - 1.001);
+    const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
+    const a = this.cover_(i, j, k), b = this.cover_(i + 1, j, k), e = this.cover_(i, j + 1, k), d = this.cover_(i + 1, j + 1, k);
+    return ((a + (b - a) * fx) * (1 - fz) + (e + (d - e) * fx) * fz) / 255;
+  }
+
+  forestAt(x, z) { return this._coverAt(0, x, z); }
+  meadowAt(x, z) { return this._coverAt(1, x, z); }
+  snowAt(x, z) { return this._coverAt(2, x, z); }
+  waterAt(x, z) { return this._coverAt(3, x, z); }
   riparianAt(x, z) { return this._bilinear(this.riparian, 1, 0, x, z, this.res / 2); }
 
   normalAt(x, z, out = new THREE.Vector3()) {

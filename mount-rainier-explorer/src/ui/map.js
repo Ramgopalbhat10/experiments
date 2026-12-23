@@ -116,10 +116,10 @@ export class PaperMap {
         let sh = 0.86 + (-dx * 0.6 - dz * 0.6) * 0.55 / Math.sqrt(1 + dx * dx + dz * dz);
         sh = Math.max(0.58, Math.min(1.08, sh));
         let r = 239, g = 227, b = 200;                         // paper
-        const f = hf.cover[i * 4] / 255, m = hf.cover[i * 4 + 1] / 255, sn = hf.cover[i * 4 + 2] / 255;
+        const f = hf.cover_(gx, gy, 0) / 255, m = hf.cover_(gx, gy, 1) / 255, sn = hf.cover_(gx, gy, 2) / 255;
         r = r * (1 - f * 0.16); g = g * (1 - f * 0.05); b = b * (1 - f * 0.2);
         r -= m * 12; b -= m * 18;
-        const fl = hf.flags[i];
+        const fl = hf.cover_(gx, gy, 4);
         if (fl & FLAG_GLACIER || sn > 0.5) { r = 248; g = 250; b = 252; sh = 0.9 + (sh - 0.86) * 0.6; }
         if (fl & FLAG_LAKE) { r = 132; g = 180; b = 196; sh = 1; }
         const o = (y * S + x) * 4;

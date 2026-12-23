@@ -1,0 +1,96 @@
+/// Keeps what covers the park in about a third of the room, with nothing lost: in a square of 8 x 8 cells most values
+/// lie close together, or are all the same.
+namespace park
+
+const PARTS: u64 = 5
+
+/// `out`: where each square starts (four bytes each, row by row), then the squares. A square holds, for forest, meadow,
+/// snow, water and flags in turn, its least value and how many bits lie above it; then those bits, eight rows for each.
+/// Returns how much of `out` is used, or 0 if it is too small.
+@export("park_pack")
+pub fn park_pack(cover: [u8], flags: [u8], mut out: [u8], size: u32) -> u32 {
+    let n: u64 = size.to_u64()
+    let squares: u64 = n / 8
+    let at: u64 = squares * squares * 4
+    for sz: u64 in 0..squares {
+        for sx: u64 in 0..squares {
+            if at + PARTS * 66 + 2 > out.len() { return 0 }
+            let k: u64 = (sz * squares + sx) * 4
+            let a: u32 = at.to_u32()
+            out[k] = (a & 255).to_u8()
+            out[k + 1] = ((a >> 8) & 255).to_u8()
+            out[k + 2] = ((a >> 16) & 255).to_u8()
+            out[k + 3] = (a >> 24).to_u8()
+            let head: u64 = at
+            at += PARTS * 2
+            for part: u64 in 0..PARTS {
+                let low: u8 = 255
+                let high: u8 = 0
+                for y: u64 in 0..8 {
+                    for x: u64 in 0..8 {
+                        let v: u8 = value(cover, flags, (sz * 8 + y) * n + sx * 8 + x, part)
+                        if v < low { low = v }
+                        if v > high { high = v }
+                    }
+                }
+                let bits: u32 = 0
+                let span: u32 = high.to_u32() - low.to_u32()
+                while span >> bits != 0 { bits += 1 }
+                out[head + part * 2] = low
+                out[head + part * 2 + 1] = bits.to_u8()
+                if bits == 0 { continue }
+                for y: u64 in 0..8 {
+                    let held: u32 = 0
+                    let have: u32 = 0
+                    for x: u64 in 0..8 {
+                        let v: u8 = value(cover, flags, (sz * 8 + y) * n + sx * 8 + x, part)
+                        held = held | ((v.to_u32() - low.to_u32()) << have)
+                        have += bits
+                        while have >= 8 {
+                            out[at] = (held & 255).to_u8()
+                            at += 1
+                            held = held >> 8
+                            have -= 8
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (at + 2).to_u32()   // (a reader takes two bytes at a time)
+}
+@inline priv fn value(cover: [u8], flags: [u8], i: u64, part: u64) -> u8 { if part == 4 { flags[i] } else { cover[i * 4 + part] } }
+
+/// One value back again, as the renderer and the page read it.
+priv fn packed(p: [u8], squares: u64, x: u64, y: u64, part: u64) -> u32 {
+    let k: u64 = (y / 8 * squares + x / 8) * 4
+    let b: u64 = p[k].to_u64() + p[k + 1].to_u64() * 256 + p[k + 2].to_u64() * 65536
+    let o: u64 = b + PARTS * 2
+    for q: u64 in 0..part { o += p[b + q * 2 + 1].to_u64() * 8 }
+    let bits: u64 = p[b + part * 2 + 1].to_u64()
+    if bits == 0 { return p[b + part * 2].to_u32() }
+    let s: u64 = (x & 7) * bits
+    o += (y & 7) * bits + s / 8
+    p[b + part * 2].to_u32() + (((p[o].to_u32() + p[o + 1].to_u32() * 256) >> (s & 7).to_u32()) & ((1u32 << bits.to_u32()) - 1))
+}
+
+test "packed cover comes back as it was" {
+    let cover: [u8; 1024] = [0; 1024]
+    let flags: [u8; 256] = [0; 256]
+    let out: [u8; 2048] = [0; 2048]
+    for i: u64 in 0..256 {
+        cover[i * 4] = ((i * 37) & 255).to_u8()
+        cover[i * 4 + 1] = (100 + (i & 3)).to_u8()
+        cover[i * 4 + 2] = 7
+        cover[i * 4 + 3] = if i > 128 { 255 } else { 0 }
+        flags[i] = (i / 40).to_u8()
+    }
+    let used: u32 = park_pack(cover, flags, mut out, 16)
+    assert used > 0
+    assert used < 1280
+    for i: u64 in 0..256 {
+        for part: u64 in 0..5 {
+            assert packed(out, 2, i & 15, i / 16, part) == value(cover, flags, i, part).to_u32()
+        }
+    }
+}

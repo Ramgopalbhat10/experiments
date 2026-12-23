@@ -5,8 +5,13 @@ struct Seg { float x0, z0, x1, z1, w; int type; };      // type 0 trail, 1 paved
 struct Patch { float x0, z0, x1, z1, step; int nx, nz; float *h; u8 *wet; };
 struct World {
   enum { R = 2048, D = 4096, S = 2048, MIPS = 6 };
-  const u16 *hgt; u8 *rel; u8 *cov; u8 *flags; u16 *sat; u8 *trail; u8 *mosaic; // R2 sixteenths of a metre from 300 up, D2, R2x4, R2, S2 565, 1024^2, 256^2 x4
+  const u16 *hgt; u8 *rel; const u8 *cells; u16 *sat; u8 *trail; u8 *mosaic; // R2 sixteenths of a metre from 300 up, D2, packed (see blood/cells.blood), S2 565, 1024^2, 256^2 x4
   u16 *hm[MIPS]; static constexpr float HS = 0.08f; static float hv(u16 v) { return v * HS; } static u16 hq(float h) { return (u16)clampf(h / HS + 0.5f, 0, 65535); } u8 *cm[MIPS]; u8 *gm[MIPS];                              // mips of height (relief folded in), cover, glacier; the finest heights and glaciers are read from the park itself
+  // forest, meadow, snow, water and flags of one cell
+  MFN void cellAt5(int i, int j, u8 *o) const {
+    const u8 *b = cells + ((const u32 *)cells)[(j >> 3) * (R >> 3) + (i >> 3)], *p = b + 10; int x = i & 7, y = j & 7;
+    for (int k = 0; k < 5; k++, b += 2) { int n = b[1], v = b[0]; if (n) { int s = x * n; const u8 *q = p + y * n + (s >> 3); v += ((q[0] | q[1] << 8) >> (s & 7)) & ((1 << n) - 1); p += n * 8; } o[k] = v; }
+  }
   float half = 20480, cell = 20;
   Seg *segs; int nseg = 0; u32 *cellAt; u32 *cellSeg; enum { GC = 320 }; float gcell = 128;  // segments by 128 m cell
   Patch patch[8]; int npatch = 0;
@@ -39,9 +44,11 @@ struct World {
   }
   void coverAt(float x, float z, int m, float *o) const {  // forest, meadow, snow, water, glacier 0..1
     int n = R >> m; float c = cell * (1 << m), gx = clampf((x + half) / c - 0.5f, 0, n - 1.01f), gz = clampf((z + half) / c - 0.5f, 0, n - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j;
-    const u8 *p = cm[m] + (j * n + i) * 4; float w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b;
+    float w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b;
+    if (!m) { u8 q[4][5]; cellAt5(i, j, q[0]); cellAt5(i + 1, j, q[1]); cellAt5(i, j + 1, q[2]); cellAt5(i + 1, j + 1, q[3]); for (int k = 0; k < 4; k++) o[k] = (q[0][k] * w0 + q[1][k] * w1 + q[2][k] * w2 + q[3][k] * w3) * (1.f / 255); o[4] = (q[0][4] & 8 ? w0 : 0) + (q[1][4] & 8 ? w1 : 0) + (q[2][4] & 8 ? w2 : 0) + (q[3][4] & 8 ? w3 : 0); return; }
+    const u8 *p = cm[m] + (j * n + i) * 4;
     for (int k = 0; k < 4; k++) o[k] = (p[k] * w0 + p[k + 4] * w1 + p[k + n * 4] * w2 + p[k + n * 4 + 4] * w3) * (1.f / 255);
-    if (!m) { const u8 *f = flags + j * n + i; o[4] = (f[0] & 8 ? w0 : 0) + (f[1] & 8 ? w1 : 0) + (f[n] & 8 ? w2 : 0) + (f[n + 1] & 8 ? w3 : 0); return; } const u8 *g = gm[m] + j * n + i;
+    const u8 *g = gm[m] + j * n + i;
     o[4] = (g[0] * w0 + g[1] * w1 + g[n] * w2 + g[n + 1] * w3) * (1.f / 255);
   }
   f3 satAt(float x, float z) const {        // linear light
@@ -50,10 +57,11 @@ struct World {
   }
   static f3 c565(u16 v) { return {(float)(v >> 11) * (1.f / 31), (float)((v >> 5) & 63) * (1.f / 63), (float)(v & 31) * (1.f / 31)}; }
   void init() {                             // mips; call once the arrays are in
-    hm[0] = 0; cm[0] = cov; gm[0] = 0;
+    hm[0] = 0; cm[0] = 0; gm[0] = 0;
     for (int m = 1; m < MIPS; m++) { int n = R >> m, q = n * 2; hm[m] = (u16 *)alloc((size_t)n * n * 2); cm[m] = alloc((size_t)n * n * 4); gm[m] = alloc((size_t)n * n);
       for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { int i2 = i * 2, j2 = j * 2; if (m > 1) { const u16 *p = hm[m - 1] + j2 * q + i2; hm[m][j * n + i] = (p[0] + p[1] + p[q] + p[q + 1] + 2) >> 2; } else hm[m][j * n + i] = hq((cellHeight(i2, j2) + cellHeight(i2 + 1, j2) + cellHeight(i2, j2 + 1) + cellHeight(i2 + 1, j2 + 1)) * 0.25f + 300);
-        const u8 *c = cm[m - 1] + (j * 2 * q + i * 2) * 4, *g = (m > 1 ? gm[m - 1] : flags) + j2 * q + i2; for (int k = 0; k < 4; k++) cm[m][(j * n + i) * 4 + k] = (c[k] + c[k + 4] + c[k + q * 4] + c[k + q * 4 + 4] + 2) >> 2; gm[m][j * n + i] = m > 1 ? (g[0] + g[1] + g[q] + g[q + 1] + 2) >> 2 : ((g[0] >> 3 & 1) + (g[1] >> 3 & 1) + (g[q] >> 3 & 1) + (g[q + 1] >> 3 & 1)) * 255 >> 2; } }
+        if (m == 1) { u8 q[4][5]; for (int k = 0; k < 4; k++) cellAt5(i2 + (k & 1), j2 + (k >> 1), q[k]); for (int k = 0; k < 4; k++) cm[1][(j * n + i) * 4 + k] = (q[0][k] + q[1][k] + q[2][k] + q[3][k] + 2) >> 2; gm[1][j * n + i] = ((q[0][4] >> 3 & 1) + (q[1][4] >> 3 & 1) + (q[2][4] >> 3 & 1) + (q[3][4] >> 3 & 1)) * 255 >> 2; continue; }
+        const u8 *c = cm[m - 1] + (j * 2 * q + i * 2) * 4, *g = gm[m - 1] + j2 * q + i2; for (int k = 0; k < 4; k++) cm[m][(j * n + i) * 4 + k] = (c[k] + c[k + 4] + c[k + q * 4] + c[k + q * 4 + 4] + 2) >> 2; gm[m][j * n + i] = (g[0] + g[1] + g[q] + g[q + 1] + 2) >> 2; } }
   }
   void indexSegs() {                        // counting sort of the path segments into cells
     cellAt = (u32 *)alloc((GC * GC + 1) * 4); for (int i = 0; i <= GC * GC; i++) cellAt[i] = 0; const float m = 3;

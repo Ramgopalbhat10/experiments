@@ -21,10 +21,12 @@ const DO = {
     const [data, B] = await Promise.all([bytes(url, tell), blood()]), h = new Uint16Array(n * n);
     B.call('park_heights', [data, B.out(h)], n); return [h];
   },
-  /** Forest, meadow and snow one below the other, and what the flags say about water. */
-  async cover({ url, flags, n }, tell) {
+  /** Forest, meadow and snow one below the other, and what the flags say about water. `pack`: in the small form (cells.blood). */
+  async cover({ url, flags, n, pack }, tell) {
     const [p, f, B] = await Promise.all([grey(url, tell), grey(flags, () => {}), blood()]), m = n * n, c = new Uint8Array(m * 4), banks = new Uint8Array(m / 4);
-    B.call('park_cover', [p, B.both(f), B.out(c), B.out(banks)], n); return [c, f, banks];
+    B.call('park_cover', [p, B.both(f), B.out(c), B.out(banks)], n);
+    if (!pack) return [c, f, banks];
+    const o = new Uint8Array(m * 5 + n * n / 64 * 14 + 400), used = B.call('park_pack', [c, f, B.out(o)], n); if (!used) throw new Error('cover'); return [o.slice(0, used), banks];
   },
   /** Fine relief at n x n; given up where a lake lies (the page sees to that). */
   async relief({ url }, tell) { return [await grey(url, tell)]; },

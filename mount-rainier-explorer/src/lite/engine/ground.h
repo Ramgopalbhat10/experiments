@@ -2,22 +2,23 @@
 #pragma once
 #include "world.h"
 struct Layers {                             // scanned ground: 8 layers, colour (8-bit sqrt) and normal xy + roughness, with mips
-  enum { N = 512, LV = 10 }; u8 *c[8][LV], *n[8][LV]; f3 mean[8];
+  enum { N = 512, LV = 10 }; u8 *c[8][LV];   // six bytes a dot
+  f3 mean[8];
   void init(const u8 *rgb, const u8 *nrm, u8 *lin) { // lin: scratch
     for (int l = 0; l < 8; l++) {
-      c[l][0] = alloc(N * N * 4); n[l][0] = alloc(N * N * 4);
-      for (int i = 0; i < N * N; i++) { const u8 *p = rgb + (l * N * N + i) * 3, *q = nrm + (l * N * N + i) * 4; u8 *o = c[l][0] + i * 4, *m = n[l][0] + i * 4;
-        for (int k = 0; k < 3; k++) o[k] = lin[p[k]]; o[3] = 255; m[0] = q[0]; m[1] = q[1]; m[2] = q[3]; m[3] = 255; }
-      for (int v = 1; v < LV; v++) { int s = N >> v, w = s * 2; c[l][v] = alloc(s * s * 4); n[l][v] = alloc(s * s * 4);
-        for (int j = 0; j < s; j++) for (int i = 0; i < s; i++) for (int k = 0; k < 3; k++) { const u8 *p = c[l][v - 1] + (j * 2 * w + i * 2) * 4 + k, *q = n[l][v - 1] + (j * 2 * w + i * 2) * 4 + k; int o = (j * s + i) * 4 + k;
-          float a = p[0], b = p[4], d = p[w * 4], e = p[w * 4 + 4]; c[l][v][o] = (u8)(sqf((a * a + b * b + d * d + e * e) * 0.25f) + 0.5f); n[l][v][o] = (q[0] + q[4] + q[w * 4] + q[w * 4 + 4] + 2) >> 2; } }
+      c[l][0] = alloc(N * N * 6);
+      for (int i = 0; i < N * N; i++) { const u8 *p = rgb + (l * N * N + i) * 3, *q = nrm + (l * N * N + i) * 4; u8 *o = c[l][0] + i * 6, *m = o + 3;
+        for (int k = 0; k < 3; k++) o[k] = lin[p[k]]; m[0] = q[0]; m[1] = q[1]; m[2] = q[3]; }
+      for (int v = 1; v < LV; v++) { int s = N >> v, w = s * 2; c[l][v] = alloc(s * s * 6);
+        for (int j = 0; j < s; j++) for (int i = 0; i < s; i++) for (int k = 0; k < 3; k++) { const u8 *p = c[l][v - 1] + (j * 2 * w + i * 2) * 6 + k, *q = p + 3; int o = (j * s + i) * 6 + k;
+          float a = p[0], b = p[6], d = p[w * 6], e = p[w * 6 + 6]; c[l][v][o] = (u8)(sqf((a * a + b * b + d * d + e * e) * 0.25f) + 0.5f); c[l][v][o + 3] = (q[0] + q[6] + q[w * 6] + q[w * 6 + 6] + 2) >> 2; } }
       const u8 *p = c[l][LV - 1]; mean[l] = maxf(f3{p[0] * p[0] / 65025.f, p[1] * p[1] / 65025.f, p[2] * p[2] / 65025.f}, 0.015f);
     }
   }
   void tap(int l, int lv, float u, float v, float *o) const {  // rgb (linear), nx, ny (-1..1), rough
     int s = N >> lv; float x = fract(u) * s - 0.5f, y = (1 - fract(v)) * s - 0.5f, ix = flr(x), iy = flr(y), a = x - ix, b = y - iy; int m = s - 1, i0 = (int)ix & m, i1 = (i0 + 1) & m, j0 = (int)iy & m, j1 = (j0 + 1) & m;
-    int k[4] = {(j0 * s + i0) * 4, (j0 * s + i1) * 4, (j1 * s + i0) * 4, (j1 * s + i1) * 4}; float w[4] = {(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b}, r[6] = {0, 0, 0, 0, 0, 0};
-    for (int t = 0; t < 4; t++) { const u8 *p = c[l][lv] + k[t], *q = n[l][lv] + k[t]; for (int e = 0; e < 3; e++) { r[e] += p[e] * w[t]; r[e + 3] += q[e] * w[t]; } }
+    int k[4] = {(j0 * s + i0) * 6, (j0 * s + i1) * 6, (j1 * s + i0) * 6, (j1 * s + i1) * 6}; float w[4] = {(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b}, r[6] = {0, 0, 0, 0, 0, 0};
+    for (int t = 0; t < 4; t++) { const u8 *p = c[l][lv] + k[t]; for (int e = 0; e < 6; e++) r[e] += p[e] * w[t]; }
     for (int e = 0; e < 3; e++) o[e] = r[e] * r[e] * (1.f / 65025); o[3] = r[3] * (2.f / 255) - 1; o[4] = r[4] * (2.f / 255) - 1; o[5] = r[5] * (1.f / 255);
   }
 };
