@@ -454,8 +454,11 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
     target = mix(target, c * mix(1.0, clamp(sl / cl, 0.6, 1.5), 0.45), max(max(aRock, bare), 0.65 * (1.0 - aVeg) * smoothstep(1500.0, 1800.0, h)) * (1.0 - fst * 0.5));
     // snow is blown out in the imagery: keep ours
     target = mix(target, c, white2);
-    // its early-summer snowbanks have melted out by September: our ground instead
+    // Its early-summer snowbanks have melted out by September: nothing bare may outshine our own ground.
+    // (Swapping in our ground above some brightness instead leaves every old snowbank a white rim.)
+    float tl = max(luma(target), 1e-3), top = max(cl * 1.15, 0.05);
     float melted = smoothstep(0.42, 0.65, sl) * (1.0 - white2) * autumn;
+    target *= mix(1.0, min(1.0, top / tl), (1.0 - white2) * autumn);
     target = mix(target, c, melted);
     c = mix(c, target, w * uSatMix);
   }

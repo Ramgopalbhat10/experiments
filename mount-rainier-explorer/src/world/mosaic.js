@@ -85,7 +85,8 @@ Mosaic mosaicAt(vec2 p, float h, float season, float fw) {
   vec4 c = texture2D(uMosaic, vec2(p.x * 0.6 + p.y * 0.8, p.y * 0.6 - p.x * 0.8) / 12.7 + 0.63);
   float high = smoothstep(1800.0, 2020.0, h + (a.b - 0.5) * 160.0);
   float low = 1.0 - smoothstep(1230.0, 1400.0, h);
-  float e = 0.025 + min(fw * 0.02, 0.22);
+  // from afar a shrub border is a mix of single bushes, not a line
+  float e = 0.025 + min(fw * 0.02 + max(fw - 0.3, 0.0) * 0.07, 0.2);
   Mosaic m;
   float t = 0.585 + (0.5 - L.r) * 0.16 + high * 0.12 + low * 0.1;
   m.huck = smoothstep(t - e, t + e, a.r * 0.42 + b.r * 0.36 + c.r * 0.22);
