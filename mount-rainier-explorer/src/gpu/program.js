@@ -200,7 +200,7 @@ class StageNode extends GPU.Node {
       before.push(`g_gl_FragCoord = ${c};`);
       if (!flip) before.push(`g_gl_FragCoord.y = ${P.nodes.canvasHeight.build(builder)} - ${c}.y;`);
     }
-    if (io.special.has('gl_FrontFacing')) before.push(`g_gl_FrontFacing = ${builder.getFrontFacing()} != ${flip};`);
+    if (io.special.has('gl_FrontFacing')) before.push(`g_gl_FrontFacing = ${builder.getFrontFacing()};`);   // (adopt() has already swapped the pipeline's front face)
 
     const out = stage === 'vertex' ? 'gl_Position' : io.outputs[0]?.name || 'gl_FragColor';
     if (!io.outputs.length && !io.special.has(out)) extra.push(`var<private> g_${out}: vec4<f32>;`);
@@ -394,6 +394,7 @@ export function adopt(renderer) {
       g.boundingSphere = geometry.boundingSphere; g.boundingBox = geometry.boundingBox;
       geometry = object.geometry = g;
     }
+    if (geometry.drawRange.count === 0 || geometry.index?.count === 0) return;
     if (object.isInstancedMesh) refresh(object);
     drawObject(object, scene, camera, geometry, ...rest);
   };
@@ -404,6 +405,12 @@ export function adopt(renderer) {
   // how this renderer knows to draw into a volume's slices
   const aim_ = renderer.setRenderTarget.bind(renderer);
   renderer.setRenderTarget = (t, ...rest) => { if (t?.isWebGL3DRenderTarget) t.isRenderTarget3D = true; aim_(t, ...rest); };
+
+  // frames handed over and not finished yet
+  let waiting = 0;
+  const { queue } = renderer.backend.device, back = () => { waiting--; };
+  renderer.sent = () => { waiting++; queue.onSubmittedWorkDone().then(back, back); };
+  renderer.behind = () => waiting > 2;
 
   shadowMaps(renderer);
   return renderer;

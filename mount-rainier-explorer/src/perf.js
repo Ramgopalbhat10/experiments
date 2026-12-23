@@ -137,7 +137,7 @@ export async function runBench({ places, travel, atmo, controller, hf, renderer,
   el.style.cssText = 'position:fixed;left:16px;top:16px;z-index:99;max-width:min(920px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:14px 18px;border-radius:10px;background:rgba(14,18,20,.88);color:#f2efe6;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre';
   document.body.append(el);
   const rows = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const name = (() => { const e = renderer.getContext().getExtension('WEBGL_debug_renderer_info'); return e ? renderer.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown GPU'; })();
+  const name = (() => { if (renderer.isWebGPURenderer) { const i = renderer.backend.device.adapterInfo; return `WebGPU, ${i?.description || [i?.vendor, i?.architecture].join(' ')}`; } const e = renderer.getContext().getExtension('WEBGL_debug_renderer_info'); return e ? renderer.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown GPU'; })();
   for (const [id, hour, label] of TOUR) {
     const p = places.find((q) => q.id === id);
     if (!p) continue;

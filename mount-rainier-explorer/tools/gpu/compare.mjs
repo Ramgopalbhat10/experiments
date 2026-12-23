@@ -1,10 +1,11 @@
 /*
- * Draws the same views on WebGL and on WebGPU and compares every pixel. Needs no graphics card:
+ * Runs the game on WebGL and on WebGPU, takes the same pictures and compares every pixel. Needs no graphics card:
  * both run on Chromium's software renderer, so times say nothing about real speed.
  *
  *   npm install && node compare.mjs [--q medium] [--size 640x360] [--out out] [name=place,hour,yaw,pitch,height,season ...]
  *
- * Set CHROMIUM to use a Chromium other than Playwright's own. yaw is in degrees away from the summit. Writes <out>/<name>-webgl.png, -webgpu.png and -diff.png
+ * --against webgl compares WebGL with itself: what differs then is chance, not the renderer.
+ * Set CHROMIUM to use a Chromium other than Playwright's own. yaw is in degrees from the view on arrival, height in metres above eye level. Writes <out>/<name>-webgl.png, -webgpu.png and -diff.png
  * (differences times 8). The two round differently, which moves single pixels of anything random, so a view
  * fails when any 16-pixel square differs on average by more than 1.5 of 255, or more than 2% of all pixels do.
  */
@@ -19,7 +20,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(h
 const opt = { q: 'medium', size: '640x360', out: 'out' };
 let views = [];
 for (let a = process.argv.slice(2); a.length;) { const x = a.shift(); if (x.startsWith('--')) opt[x.slice(2)] = a.shift(); else views.push(x); }
-if (!views.length) views = ['noon=paradise,13', 'sunset=tipsoo,18.6', 'night=paradise,23,0,6', 'winter=paradise,10,20,4,1.7,winter', 'air=paradise,8,0,-12,1800,autumn'];
+if (!views.length) views = ['falls=myrtle,14', 'lake=reflection,9', 'night=reflection,23.5', 'forest=longmire,10', 'winter=paradise,15,0,2,0,winter', 'air=paradise,8,0,-12,900,autumn'];
 const [width, height] = opt.size.split('x').map(Number);
 fs.mkdirSync(opt.out, { recursive: true });
 
@@ -41,20 +42,25 @@ async function draw(mode) {
   page.on('console', (m) => /error|warn/.test(m.type()) && complain(m.text()));
   const three = fs.existsSync(path.join(here, 'node_modules/three')) && path.join(here, 'node_modules/three');
   if (three) await page.route('**/npm/three@0.186.0/**', (r) => r.fulfill({ path: path.join(three, new URL(r.request().url()).pathname.replace(/.*three@0\.186\.0\//, '')), contentType: 'text/javascript' }));
-  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?webgpu=${mode}&still&q=${opt.q}`);
-  await page.waitForFunction(() => window.__stage || /wrong/.test(document.getElementById('load-label')?.textContent || ''));
+  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?cine&scale=1&at=paradise&t=13&webgpu=${mode}&q=${opt.q}`);
+  await page.waitForFunction(() => window.__cine || /wrong/.test(document.getElementById('load-label')?.textContent || ''));
   const pictures = {};
   for (const v of views) {
     const [name, spec] = v.split('='), t0 = Date.now();
-    const url = await page.evaluate(async ([at, hour, yaw = 0, pitch = 3, up = 1.7, season]) => {
-      const S = window.__stage, rad = Math.PI / 180;
-      if (!S) throw new Error(document.getElementById('load-label').textContent);
-      if (season && S.atmo.season !== season) S.atmo.setSeason(season);
-      S.atmo.hours = +hour;
-      S.place(at);
-      S.eye.yaw += yaw * rad; S.eye.pitch = pitch * rad; S.eye.up = +up;
-      for (let i = 0; i < 2; i++) { Object.assign(S.light.adapt, { t: 0, x: 1e9 }); S.step(1 / 30); }   // no easing in
-      return S.canvas.toDataURL('image/png');   // in the same task as the draw, or the canvas is already cleared
+    const url = await page.evaluate(async ([at, hour, yaw = 0, pitch = 2, up = 0, season]) => {
+      const R = window.__rainier, C = window.__cine, rad = Math.PI / 180, V = new C.THREE.Vector3();
+      if (!C) throw new Error(document.getElementById('load-label').textContent);
+      if (season && R.atmo.season !== season) for (const o of [R.atmo, R.vegetation, R.meadow]) o.setSeason(season);
+      R.atmo.hours = +hour;
+      C.cam = null;
+      await R.travel(R.PLACES.find((p) => p.id === at), true);
+      C.step(1 / 60);
+      R.camera.getWorldDirection(V);
+      const a = Math.atan2(V.x, V.z) - yaw * rad, p = pitch * rad, { x, z } = R.controller.pos, y = Math.max(R.hf.heightAt(x, z), R.lakes.levelAt(x, z) ?? -1e9) + 1.7 + +up;
+      C.cam = { pos: [x, y, z], look: [x + Math.sin(a) * Math.cos(p) * 100, y + Math.sin(p) * 100, z + Math.cos(a) * Math.cos(p) * 100], fov: 60 };
+      for (let i = 0; i < 4; i++) R.paths.update(R.controller.pos, 2);
+      for (let i = 0; i < 7; i++) { R.shadows?.touch(); C.step(1 / 60); }   // some work is spread over frames
+      return document.getElementById('scene').toDataURL('image/png');   // in the same task as the draw, or the canvas is already cleared
     }, spec.split(','));
     const png = Buffer.from(url.split(',')[1], 'base64');
     fs.writeFileSync(path.join(opt.out, `${name}-${mode ? 'webgpu' : 'webgl'}.png`), png);
@@ -64,7 +70,7 @@ async function draw(mode) {
   await page.close();
   return pictures;
 }
-const gl = await draw(0), gpu = await draw(1);
+const gl = await draw(0), gpu = await draw(opt.against === 'webgl' ? 0 : 1);
 for (const [name, A] of Object.entries(gl)) {
   const B = gpu[name], D = new PNG({ width: A.width, height: A.height });
   let sum = 0, max = 0, off = 0;

@@ -86,8 +86,9 @@ async function boot() {
   const canvas = $('scene');
   const probe = document.createElement('canvas').getContext('webgl2');
   const clipControl = !!probe?.getExtension('EXT_clip_control');
-  const onGPU = params.get('webgpu') === 'game';
-  const renderer = onGPU ? await (await import('./gpu/renderer.js')).webgpu(canvas) : new THREE.WebGLRenderer({
+  // ?webgpu: the same game on WebGPU, if the browser has it (see gpu/program.js)
+  const gpu = params.has('webgpu') && params.get('webgpu') !== '0' ? await (await import('./gpu/renderer.js')).webgpu(canvas) : null, onGPU = !!gpu;
+  const renderer = gpu || new THREE.WebGLRenderer({
     canvas,
     antialias: false,
     powerPreference: 'high-performance',
@@ -608,7 +609,7 @@ async function boot() {
   resize();
   thrift(0);
   addEventListener('resize', resize);
-  const timer = new GpuTimer(onGPU ? null : renderer.getContext());
+  const timer = onGPU ? new (await import('./gpu/timer.js')).PassTimer(renderer) : new GpuTimer(renderer.getContext());
   const benchMode = params.has('bench');
   if (benchMode) { post.mark = (n) => timer.mark(n); shadows.mark = post.mark; }
 
@@ -695,6 +696,7 @@ async function boot() {
   let last = 0, watch = null, cpuMs = 0;
   function tick(now) {
     requestAnimationFrame(tick);
+    if (renderer.behind?.()) return;       // the GPU still has frames to do: more would only add lag
     // the display's own clock: steadier than asking the time when the callback happens to run
     const dt = last ? (now - last) / 1000 : 1 / 60;
     last = now;
@@ -704,6 +706,7 @@ async function boot() {
     frameStep(Math.min(Math.max(dt, 0.001), 0.05));
     cpuMs = performance.now() - t0;
     timer.mark(null);
+    renderer.sent?.();
     timer.poll((n, ms, f) => { if (benchMode) { byFrame(f, ms); watch?.gpu(n, ms, f); } else governor?.gpuFrame(ms); });
     governor?.frame(dt, cpuMs);
     watch?.frame({ dt, cpu: cpuMs });
@@ -888,8 +891,7 @@ async function boot() {
   window.__rainier = { skylight, shadows, work, timer, flowers, sky, stars, get governor() { return governor; }, interact, LOOK, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
 }
 
-// ?webgpu: the terrain and sky on the WebGPU renderer (see gpu/stage.js)
-(params.has('webgpu') && params.get('webgpu') !== 'game' ? import('./gpu/stage.js').then((m) => m.start(params)) : boot()).catch((e) => {
+boot().catch((e) => {
   console.error(e);
   $('load-label').textContent = `Something went wrong: ${e.message}`;
 });

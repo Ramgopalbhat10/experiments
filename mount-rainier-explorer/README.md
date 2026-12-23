@@ -153,7 +153,7 @@ python3 compose.py frames rainier_trailer.mp4      # titles, edit, H.264 + AAC a
 ```
 index.html            HUD, panels, import map
 src/main.js           boot, renderer, frame loop
-src/world/            heightfield, terrain (clipmap), atmosphere (palette + physatmo), sky, stars,
+src/world/            heightfield, terrain (clipmap), atmosphere (palette + physatmo), sky, skylight, stars,
                       volclouds, foliage + vegetation, paths, water, waterfalls, structures
 src/player/           character, controller (3rd/1st person, stargazing)
 src/gameplay/         game (gear, energy, radio, camp menu), camp, viewmodel (hands),
@@ -163,8 +163,9 @@ src/data/             places, radio lines, ranger line library
 src/audio.js          ambience + radio music
 src/perf.js           GPU timer, resolution governor, benchmark
 src/shadows.js        cached sun shadow maps; src/core/work.js: per-frame building budget
-src/post.js           HDR grade (AgX), SSAO, cloud composite, bloom, god rays, volumetric light
-                      shafts (shadow-map ray march), binocular mask
+src/gpu/              the WebGPU renderer (see below)
+src/post.js           occlusion and contact shadows, temporal anti-aliasing, motion blur, bloom, light shafts,
+                      HDR grade (AgX), binocular mask
 src/trailer/          ?trailer: shot list, live player and title overlay
 tools/build_data.py   bakes assets/ from the source datasets
 tools/trailer/        offline trailer render, score synthesis, edit/encode
@@ -197,13 +198,37 @@ python3 ../build_detail.py        # assets/detail.webp: 10 m relief from zoom-14
 
 `terrain.png` stores elevation in decimetres across the R/G channels, with flags (lake, river, road, glacier) in B. `landcover.png` holds forest, meadow and snow in R/G/B. `features.json` holds vectors in local metres (x east, z south), with the origin at 46.845°N, 121.715°W.
 
-## Toward WebGPU
+## Rendering
 
-The game runs on WebGL2. Add `?webgpu` to the address for a preview of the WebGPU version: the real terrain, sky, air, light and colour grade, to walk around in (WASD, drag to look, Shift to hurry, E / Q for height, `[` `]` for the hour). `&q=high`, `&at=tipsoo`, `&t=18.5` and `&season=winter` pick the quality, place, hour and season. Trees, water, clouds, stars, cast shadows from objects, ambient occlusion and sun shafts are not in it yet.
+Every object goes through one pipeline. World materials share `lambert()` / `stylize()` in `src/world/materials.js`, and the hand-held gear uses three.js's physical material lit by the same sky.
 
-There is one set of shaders. three.js's WebGPU renderer cannot run GLSL, so `src/gpu/program.js` puts together the same GLSL program WebGL would have compiled for a material, `src/gpu/glsl2wgsl.js` translates it to WGSL, and three.js nodes feed it. The classes in `src/world` do not know which renderer they are on.
+1. **Sky as the HDR image.** A photographed HDRI is right for one hour of one day, and this sun moves. So the game renders its own sky, cirrus and lit ground into an HDR panorama and filters it into six roughness bands (GGX, split sum) and one for diffuse light (`skylight.js`). They refresh as the sun moves.
+2. **Materials.** Scanned albedo and normal maps, with roughness in the normal map's alpha. GGX highlights from the sun or moon, and energy taken by the reflection is taken from the diffuse.
+3. **Shadows.** Two cached sun cascades, a baked shadow of the mountain, half-resolution ambient occlusion for skylight only, and screen-space contact shadows for sunlight only.
+4. **Reflections.** The nearest lake is a true mirror view. Streams, puddles, wet rock and the lakes on low quality march the last finished frame (`shaders/mirror.glsl.js`) and fall back to the sky.
+5. **Air.** Physically based scattering, valley mist, light shafts, volumetric clouds.
+6. **Temporal anti-aliasing** that also upscales: the scene is drawn at 60–100% size, as the governor sees fit, and resolved at full size.
+7. **Motion blur** along each pixel's velocity (camera and the hiker's limbs), a six-level bloom, exposure adaptation, AgX tone mapping, a light sharpen and grain.
 
-`tools/gpu/compare.mjs` draws the same views on both and compares every pixel. It uses software rendering, so it checks the picture, not the speed.
+Swaying plants and falling water have no motion vectors of their own, and screen-space reflections only know what was on screen.
+
+A shader stage may only count on 16 textures. The ground uses 15, so think before adding one: Chromium's software renderer allows 32 and will not complain.
+
+For comparing, add to the address: `?ao=0`, `?contact=0`, `?taa=0`, `?mblur=0`, `?ssr=0`, `?shafts=0`, `?governor=0`, `?scale=1`.
+
+## WebGPU
+
+Add `?webgpu` to the address to play the same game on WebGPU. It is the whole game, and the pictures match WebGL's. Browsers without WebGPU run it on WebGL.
+
+There is one set of shaders. three.js's WebGPU renderer cannot run GLSL, so:
+
+- `src/gpu/program.js` puts together the GLSL program WebGL would have compiled for a material and ties its uniforms and textures to three.js nodes.
+- `src/gpu/glsl2wgsl.js` translates it to WGSL.
+- `src/gpu/buffers.js` lays out vertex and instance data, `shadows.js` draws the shadow maps, `timer.js` times the passes.
+
+The classes in `src/world` do not know which renderer they are on.
+
+`tools/gpu/compare.mjs` runs the game on both, takes the same pictures and compares every pixel. It uses software rendering, so it checks the picture, not the speed.
 
 ## Attribution
 
