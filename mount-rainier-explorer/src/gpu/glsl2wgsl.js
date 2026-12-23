@@ -336,6 +336,10 @@ const HELPERS = {
   let s = vec2<f32>(textureDimensions(t)); let p = select(uv, fract(uv), wrap) * s;
   return textureLoad(t, vec2<i32>(clamp(floor(p), vec2<f32>(0.0), s - 1.0)), 0);
 }`,
+  nearestDepth: () => `fn h_nearestDepth(t: texture_depth_2d, uv: vec2<f32>, wrap: bool) -> f32 {
+  let s = vec2<f32>(textureDimensions(t)); let p = select(uv, fract(uv), wrap) * s;
+  return textureLoad(t, vec2<i32>(clamp(floor(p), vec2<f32>(0.0), s - 1.0)), 0);
+}`,
   bilinear: () => `fn h_bilinear(t: texture_2d<f32>, uv: vec2<f32>, wrap: bool) -> vec4<f32> {
   let s = vec2<f32>(textureDimensions(t)); let p = select(uv, fract(uv), wrap) * s - 0.5; let i = floor(p); let f = p - i;
   let a = select(clamp(i, vec2<f32>(0.0), s - 1.0), fract((i + 0.5) / s) * s, wrap); let b = select(clamp(i + 1.0, vec2<f32>(0.0), s - 1.0), fract((i + 1.5) / s) * s, wrap);
@@ -456,8 +460,8 @@ export function emit(ast, io, { stage, uniforms = {}, textures = {}, flipY = fal
     }
     let c = a[0].s;
     if (!T.s) {
-      if (T.type !== 'sampler2D' || T.depth) err(`${args[0].name} cannot be read without a sampler`);
-      return out(`${helper(T.linear ? 'bilinear' : 'nearest')}(${T.t}, ${c}, ${!!T.repeat})`);
+      if (T.type !== 'sampler2D') err(`${args[0].name} cannot be read without a sampler`);
+      return out(`${helper(T.depth ? 'nearestDepth' : T.linear ? 'bilinear' : 'nearest')}(${T.t}, ${c}, ${!!T.repeat})`);
     }
     if (T.type === 'sampler2DArray') { const v = temp(); sink.pre.push(`let ${v} = ${c};`); c = `${v}.xy, i32(${v}.z + 0.5)`; }
     if (T.type === 'sampler2DShadow') {

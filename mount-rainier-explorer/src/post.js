@@ -108,6 +108,7 @@ export class Post {
         vec2 ndc = uv * 2.0 - 1.0;
         return vec3(ndc.x * z / uProj.x, ndc.y * z / uProj.y, -z);
       }`;
+    for (const [k, v] of Object.entries(this)) for (const rt of [v].flat()) if (rt?.isRenderTarget) rt.texture.name = k;   // for the browser's GPU tools
     const depthUniforms = () => ({ tDepth: tex(this.rt.depthTexture), uNear: num(0.3), uFar: num(1000), uLog: num(0), uProj: v2(1, 1) });
     this.zMat = pass(depthUniforms(), `${DEPTH} varying vec2 vUv; void main() { gl_FragColor = vec4(viewZ(texture2D(tDepth, vUv).r), 0.0, 0.0, 1.0); }`);
     const LINEAR = /* glsl */ `

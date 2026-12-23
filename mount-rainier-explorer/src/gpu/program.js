@@ -191,7 +191,9 @@ class Program {
       if (!own.value) value.needsUpdate = true;
       const node = volume ? texture3D(value, vec3(0)) : texture(value, vec2(0));
       node.setUpdateMatrix(false);
-      node.onObjectUpdate(() => { if (own.value && node.value !== own.value) node.value = own.value; });
+      node.update = () => { if (own.value && node.value !== own.value) node.value = own.value; };
+      // (three turns a texture node's updates off again while building it, thinking them only good for flipping)
+      Object.defineProperty(node, 'updateType', { get: () => GPU.NodeUpdateType.OBJECT, set() {} });
       return node;
     }
     if (own && /\]$/.test(type)) return uniformArray(own.value, own.value[0]?.isColor ? 'color' : type.replace(/\[.*/, ''));
