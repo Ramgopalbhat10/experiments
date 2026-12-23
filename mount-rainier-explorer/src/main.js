@@ -706,6 +706,7 @@ async function boot() {
   };
   const begin = () => {
     $('intro').classList.add('gone');
+    setTimeout(() => document.querySelector('#intro .hero')?.remove(), 1200);   // faded out: 8 MB unpacked
     startAudio();
     if (!mobile) try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the first click does it */ }
     hud.title(start.name, `${start.regionLabel} · ${start.ft.toLocaleString()} ft`);

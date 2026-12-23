@@ -52,11 +52,12 @@ Measured in Chromium on a 4-core machine without a graphics card:
 | First visit | 16 MB of files (about 13 MB compressed) | 36 MB of files |
 | Later visits | nothing: `sw.js` answers from its own store | nothing |
 | Graphics memory | none | about 240 MB, of which textures are about 125 MB |
-| Memory, whole browser | about 0.81 GB while hiking at 960 × 540, 0.73 GB once standing still (an empty tab: 0.15 GB); 0.66 GB with `?lite=small` | not measured on a real card |
+| Memory, whole browser | about 0.76 GB while hiking at 960 × 540, 0.68 GB after standing still (an empty tab: 0.15 GB); with `?lite=small` 0.74 and 0.65 GB | not measured on a real card |
 
 - **Textures** ship as WebP and are packed into the graphics card's own BC formats while the game loads, in workers. They stay packed in memory.
-- **[Blood](https://blood-lang.org/)** does the heavy lifting outside the renderers: one 97 KB module (37 KB compressed), `src/blood/park.wasm`, holds
+- **[Blood](https://blood-lang.org/)** does the heavy lifting outside the renderers: one 101 KB module (38 KB compressed), `src/blood/park.wasm`, holds
   - `heights.blood` and `cover.blood`: unpacking the ground, 16 bits a height, and what grows on it;
+  - `cells.blood`: the cover kept packed in memory, a third of its size with nothing lost;
   - `squeeze.blood`: the texture packer (as fast as the C++ it replaced on most formats, within 0.4% of its bytes);
   - `gorge.blood`: the ground of a waterfall's gorge, shaped in a worker as you walk. Building the eight largest took 3.6 s of the page's own time in JavaScript and takes 1.4 s now;
   - `lens.blood`: the lens blur of the renderer that needs no graphics card, four pixels at a time;

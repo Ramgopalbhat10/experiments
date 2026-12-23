@@ -497,26 +497,29 @@ export class Vegetation {
 
   /** Sample every lake shoreline so cells can line it with rocks and sedges. */
   setShores(lakes) {
-    this.shore = new Map();
-    this.gshore = new Map();
-    const put = (map, size, x, z) => {
-      const k = `${Math.floor(x / size)},${Math.floor(z / size)}`;
-      let a = map.get(k);
-      if (!a) map.set(k, (a = []));
-      a.push(x, z);
-    };
+    const at = [];
     for (const L of lakes.lakes) {
       const ring = L.contour;
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], b = ring[(i + 1) % ring.length];
         const len = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(len / 2.5);
-        for (let j = 0; j < n; j++) {
-          const x = a.x + (b.x - a.x) * j / n, z = a.y + (b.y - a.y) * j / n;
-          put(this.shore, CELL, x, z);
-          put(this.gshore, GCELL, x, z);
-        }
+        for (let j = 0; j < n; j++) at.push(a.x + (b.x - a.x) * j / n, a.y + (b.y - a.y) * j / n);
       }
     }
+    // the points once, and for each size of cell their order: cell by cell, along the shore within one
+    const pts = Float64Array.from(at), num = pts.length / 2;
+    const sorted = (size) => {
+      const cell = new Float64Array(num); for (let i = 0; i < num; i++) cell[i] = (Math.floor(pts[i * 2] / size) + 32768) * 65536 + Math.floor(pts[i * 2 + 1] / size) + 32768;
+      const order = Uint32Array.from(cell, (_, i) => i).sort((a, b) => cell[a] - cell[b] || a - b), keys = Float64Array.from(order, (i) => cell[i]);
+      return (cx, cz) => {
+        const k = (cx + 32768) * 65536 + cz + 32768; let lo = 0, hi = num;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] < k) lo = m + 1; else hi = m; }
+        const out = []; for (; lo < num && keys[lo] === k; lo++) out.push(pts[order[lo] * 2], pts[order[lo] * 2 + 1]);
+        return out;
+      };
+    };
+    this.shore = sorted(CELL);
+    this.gshore = sorted(GCELL);
     this.cache.clear();
     this.gcache.clear();
   }
@@ -629,7 +632,7 @@ export class Vegetation {
     this._riverbed(cx, cz, out);
     yield;
     // shoreline boulders
-    const sh = this.shore?.get(k);
+    const sh = this.shore?.(cx, cz);
     if (sh) {
       for (let i = 0; i < sh.length; i += 2) {
         if (rnd() > 0.35) continue;
@@ -749,7 +752,7 @@ export class Vegetation {
       out.push(x, hf.heightAt(x, z) - 0.05, z, (0.45 + r2 * 0.6) * (0.7 + m * 0.5), r3 * 6.283, r3, flower);
     }
     // sedges and rushes crowding the waterline
-    const sh = this.gshore?.get(k);
+    const sh = this.gshore?.(cx, cz);
     if (sh) {
       for (let i = 0; i < sh.length; i += 2) {
         for (let j = 0; j < 3; j++) {
