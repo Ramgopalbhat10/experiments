@@ -1132,6 +1132,7 @@ export class Cascades {
    * calls for. Done again once the camera has moved or turned a little.
    */
   _slabLod(it, camera) {
+    camera.updateMatrixWorld();   // it may have just been put somewhere else
     const eye = camera.position;
     (it.lodAt ||= new THREE.Vector3()).copy(eye);
     (it.lodDir ||= new THREE.Quaternion()).copy(camera.quaternion);

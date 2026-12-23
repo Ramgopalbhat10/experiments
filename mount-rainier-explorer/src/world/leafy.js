@@ -57,7 +57,7 @@ export function leafyGeometry({ twigs = 48, leaves = 13, len = 0.05, wide = 0.5,
 
 export function leafyMaterial(atmo, key, sway) {
   return lambert(atmo, { side: THREE.DoubleSide }, {
-    key: `leafy-${key}`, rough: 0.45, sheen: 0.8,
+    key: `leafy-${key}`, rough: 0.5, sheen: 0.55,
     vertexPars: 'attribute vec4 aLeaf;\nvarying vec4 vLeaf;\nvarying vec3 vTint;',
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -89,7 +89,7 @@ export function leafyMaterial(atmo, key, sway) {
           t = mix(t, l * vec3(0.75, 1.15, 0.28), 0.7 * step(own, 0.12));
         } else t *= mix(vec3(1.0), vec3(1.25, 1.12, 0.7), h3 * h3);` : 't *= mix(vec3(0.9, 1.0, 0.95), vec3(1.2, 1.1, 0.8), h3);'}
         t = mix(t, vec3(0.085, 0.06, 0.045), vLeaf.w);
-        gRough = mix(0.3 + 0.35 * fract(own * 13.7), 0.85, vLeaf.w);     // some leaves waxier than others; twigs dull
+        gRough = mix(0.42 + 0.33 * fract(own * 13.7), 0.85, vLeaf.w);     // some leaves waxier than others; twigs dull
         gHide = 1.0 - vLeaf.x;
         diffuseColor.rgb = t * vLeaf.x * (vTint.r > vTint.g * 1.25 ? 1.32 : 1.02);
       }`,

@@ -436,6 +436,7 @@ async function boot() {
     work.all = true;             // under cover of the fade: build everything there is to see
     controller.teleport(x, z, fx, fz);
     controller.update(0.016, 0);
+    camera.updateMatrixWorld();
     terrain.update(camera.position);
     vegetation.update(controller.pos);
     meadow.update(controller.pos);
@@ -731,6 +732,7 @@ async function boot() {
     controller.enabled = !panelOpen && $('intro').classList.contains('gone');
     controller.wade = paths.nearest(controller.pos.x, controller.pos.z, 0.2, ['stream'])?.dist === 0 ? 0.62 : 1;
     controller.update(dt, t);
+    camera.updateMatrixWorld();   // reflections, haze and culling below read it before the frame is drawn
     interact.update(dt);
     if (cineMode || trailerMode) cineCam();
     post.mark('sky');

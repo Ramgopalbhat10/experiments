@@ -666,6 +666,8 @@ export class Terrain {
             }
             #ifndef USE_PATCH
               if (gSnowSpec < 0.3) wetGround(vWorldPos, 0.35 * gFst, tn2.y * (1.0 - 0.06 * max(gVeg, gFst)), length(vWorldPos - cameraPosition), diffuseColor.rgb);
+              // moss, turf and litter soak it up: they darken but do not shine
+              gRough = mix(gRough, max(gRough, 0.78), max(gFst, gVeg) * (1.0 - gPuddle));
             #endif
             #ifdef USE_PATCH
             {

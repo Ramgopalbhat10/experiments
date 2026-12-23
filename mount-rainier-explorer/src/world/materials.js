@@ -94,14 +94,16 @@ const SURFACE_LIGHT = /* glsl */ `
     vec3 V_ = normalize(vViewPosition), L_ = directionalLights[0].direction;
     float r_ = clamp(gRough, 0.045, 1.0), al_ = r_ * r_;
     float a2_ = clamp(al_ * al_ + min(0.5 * (dot(ndx_, ndx_) + dot(ndy_, ndy_)), 0.18), 0.000004, 1.0);
+    // one normal stands for a whole plant here, and its leaves lie every way: a few glint, never all at once
+    float sunA_ = LEAFY_ > 0.5 ? max(a2_, 0.2) : a2_;
     al_ = sqrt(a2_); r_ = sqrt(al_);
     float nv_ = clamp(abs(dot(normal, V_)), 0.02, 1.0), nl_ = dot(normal, L_);
     if (nl_ > 0.0 && sunSeen > 0.002) {
       vec3 H_ = normalize(V_ + L_);
-      float nh_ = max(dot(normal, H_), 0.0), lh_ = max(dot(L_, H_), 0.0), q_ = nh_ * nh_ * (a2_ - 1.0) + 1.0;
-      float D_ = a2_ / (PI * q_ * q_);
+      float nh_ = max(dot(normal, H_), 0.0), lh_ = max(dot(L_, H_), 0.0), q_ = nh_ * nh_ * (sunA_ - 1.0) + 1.0;
+      float D_ = sunA_ / (PI * q_ * q_);
       float G_ = 0.5 / (nl_ * sqrt(nv_ * nv_ * (1.0 - a2_) + a2_) + nv_ * sqrt(nl_ * nl_ * (1.0 - a2_) + a2_));
-      reflectedLight.directSpecular += directionalLights[0].color * (min(sunSeen, 1.0) * sunThru_ * nl_ * min(D_ * G_, 60.0) * (0.04 + 0.96 * pow(1.0 - lh_, 5.0)) * gSheen);
+      reflectedLight.directSpecular += directionalLights[0].color * (min(sunSeen, 1.0) * sunThru_ * nl_ * min(D_ * G_, LEAFY_ > 0.5 ? 0.7 : 60.0) * (0.04 + 0.96 * pow(1.0 - lh_, 5.0)) * gSheen);
     }
     // the glancing gleam of a flat face is not what grass, needles or gravel show: seen low, they show their sides
     float ne_ = max(nv_, LEAFY_ > 0.5 ? 0.6 : 0.45 * smoothstep(0.55, 0.85, gRough));
