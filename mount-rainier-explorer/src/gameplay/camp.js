@@ -138,13 +138,18 @@ export class Camp {
       o.quaternion.setFromUnitVectors(up, n).multiply(yaw.setFromAxisAngle(up, o.userData.yaw));
     }
     this.fire.position.copy(this.ring.position);
+    this._clear(cx, cz, 2.3, cx + this.tent.position.x * c + this.tent.position.z * s, cz - this.tent.position.x * s + this.tent.position.z * c, 1.75);
     this.group.visible = true;
     this.active = true;
     this.setFire(false);
     return null;
   }
 
+  /** No grass through the fire or the tent floor. */
+  _clear(x0, z0, r0, x1, z1, r1) { const b = this.atmo.uniforms.uBare.value; b[0].set(x0, z0, r0); b[1].set(x1, z1, r1); }
+
   packUp() {
+    this._clear(0, 0, 0, 0, 0, 0);
     this.active = false;
     this.group.visible = false;
     this.setFire(false);

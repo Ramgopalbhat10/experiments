@@ -110,7 +110,7 @@ Gamepads and touch screens (virtual joystick) also work.
 - First-person hands holding each item, modelled part by part in physically based surfaces (`gear.js`): a scuffed orange handheld radio with an LCD, a brass compass with a live needle under glass, the folded topo map showing where you are, a card-sleeved single-use camera, armoured binoculars with coated lenses, a knurled flashlight and cork-gripped trekking poles. They reflect the current sky, sun and treeline as you turn.
 - Walkable footbridges where trails cross rivers: log spans over the smaller ones, suspension bridges over the wide glacial beds (`footbridges.js`).
 - Energy drains as you hike and comes back from cooking (coffee, huckleberry oatmeal, chili, s'mores and more) and sleep.
-- Camp anywhere flat: dome tent, stone fire ring with flames, embers, smoke and flickering light, plus a stove with a steaming pot.
+- Camp anywhere flat: a two-pole tent, a fire ring of scanned stones with volumetric flames, coals, sparks and smoke, logs to sit on, and a stove with a steaming pot. Each piece settles on the slope, and nothing grows through it.
 - The radio plays procedural fingerpicked guitar in five tracks (Karplus–Strong strings, no audio files). There's also procedural wind, water, birdsong, marmots and footsteps.
 
 ## Talk to the ranger (Jev)
@@ -156,7 +156,7 @@ src/main.js           boot, renderer, frame loop
 src/world/            heightfield, terrain (clipmap), atmosphere (palette + physatmo), sky, skylight, stars,
                       volclouds, foliage + vegetation, paths, water, waterfalls, structures
 src/player/           character, controller (3rd/1st person, stargazing)
-src/gameplay/         game (gear, energy, radio, camp menu), camp, viewmodel (hands),
+src/gameplay/         game (gear, energy, radio, camp menu), camp, campsite (tent, fire, stove), viewmodel (hands),
                       ranger + jev (the Jev-powered radio)
 src/ui/               HUD, paper map
 src/data/             places, radio lines, ranger line library

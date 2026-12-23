@@ -160,8 +160,10 @@ vec3 surfTri(vec3 wp, float scale, float bump, float sides) {
 const PUSH_GLSL = /* glsl */ `
 #ifdef USE_INSTANCING
 uniform vec4 uPush[4];
+uniform vec3 uBare[2];   // where camp stands: x, z and how far round nothing grows
 vec3 plantPush(vec3 p, float reach) {
   vec3 w = (instanceMatrix * vec4(p, 1.0)).xyz, root = instanceMatrix[3].xyz;
+  if (distance(root.xz, uBare[0].xy) < uBare[0].z || distance(root.xz, uBare[1].xy) < uBare[1].z) return -p;
   vec3 d = vec3(0.0);
   float h = clamp((w.y - root.y) / reach, 0.0, 1.0);
   if (h > 0.0) for (int i = 0; i < 4; i++) {

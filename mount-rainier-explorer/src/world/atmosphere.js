@@ -55,6 +55,7 @@ export class Atmosphere {
       uShore: { value: new THREE.Vector4(0, 0, 0, -1e5) },   // nearest lake: centre x, z, reach, level (its wet margin)
       uLamp: { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },   // lit windows at night: position, strength
       uFocus: { value: new THREE.Vector3() },   // where the hiker stands: ground cover grows in around them
+      uBare: { value: [new THREE.Vector3(), new THREE.Vector3()] },
       uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
       uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
       uTerrainShadow: { value: null },
