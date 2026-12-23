@@ -156,17 +156,9 @@ export async function loadProps(assets, atmo, { anisotropy = 8 } = {}) {
             vec3 moss = mix(vec3(0.125, 0.105, 0.024), vec3(0.062, 0.072, 0.02), vnoise(vWorldPos.xz * 1.7)) * (0.7 + 0.6 * vnoise(vWorldPos.xz * 11.0 + vWorldPos.y * 9.0));
             diffuseColor.rgb = mix(diffuseColor.rgb, moss, up * mossUp);
             gWet *= 1.0 - up * mossUp;
+            gRough = mix(mix(gRough, 0.92, up * mossUp), 0.18, gWet);
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.2, 0.2, 0.205), gWet);
             if (uSeason > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), smoothstep(0.15, 0.5, wn.y + (vnoise(vWorldPos.xz * 2.7 + vWorldPos.y) - 0.5) * 0.5));
-          }`,
-        lightsEnd: /* glsl */ `
-          if (gWet > 0.01) {
-            vec3 Vw = normalize(cameraPosition - vWorldPos);
-            vec3 Nw = normalize((vec4(mix(normal, normalize(vNormal), smoothstep(4.0, 40.0, length(cameraPosition - vWorldPos)) * 0.8), 0.0) * viewMatrix).xyz), R = reflect(-Vw, Nw);
-            float fr = 0.035 + 0.965 * pow(1.0 - max(dot(Nw, Vw), 0.0), 5.0);
-            vec3 sky = skyColor(normalize(vec3(R.x, abs(R.y) + 0.05, R.z))) * smoothstep(-0.1, 0.7, R.y);
-            sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.55, 0.15))), 0.65);
-            reflectedLight.indirectDiffuse += (sky * fr * 0.7 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 24.0) * 0.06) * gWet;
           }`,
       };
     } else if (kind === 'rock') {

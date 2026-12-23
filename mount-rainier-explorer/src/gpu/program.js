@@ -221,7 +221,7 @@ class GLSLMaterial extends GPU.NodeMaterial {
   constructor(material) {
     super();
     this.from = material;
-    for (const k of ['name', 'side', 'transparent', 'blending', 'depthTest', 'depthWrite']) this[k] = material[k];
+    for (const k of ['name', 'side', 'transparent', 'blending', 'blendSrc', 'blendDst', 'blendEquation', 'blendSrcAlpha', 'blendDstAlpha', 'blendEquationAlpha', 'depthTest', 'depthWrite']) this[k] = material[k];
     this.fog = this.lights = false;
   }
 

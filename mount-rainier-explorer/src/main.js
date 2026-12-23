@@ -24,6 +24,7 @@ import { Footbridges } from './world/footbridges.js';
 import { Character } from './player/character.js';
 import { Controller } from './player/controller.js';
 import { Post } from './post.js';
+import { SkyLight } from './world/skylight.js';
 import { SunShadows } from './shadows.js';
 import { GpuTimer, Governor, runBench } from './perf.js';
 import { work } from './core/work.js';
@@ -43,11 +44,12 @@ const ASSETS = new URL('../assets', import.meta.url).href.replace(/\/$/, '');
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
-// dpr: the canvas; px: the most pixels the scene itself is drawn with (the governor goes below when it must)
+// dpr: the canvas; px: the most pixels the scene itself is drawn with (the governor goes below when it must;
+// the temporal pass rebuilds the picture at up to twice that)
 const QUALITY = {
-  low: { dpr: 1, px: 1.1e6, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: false, shaftSteps: 12 },
-  medium: { dpr: 1.5, px: 2.1e6, terrainN: 128, shadow: 1024, farShadow: 1024, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 18 },
-  high: { dpr: 2, px: 3.8e6, terrainN: 160, shadow: 2048, farShadow: 2048, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 28 },
+  low: { dpr: 1, px: 0.9e6, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: false, shaftSteps: 12 },
+  medium: { dpr: 1.5, px: 1.6e6, terrainN: 128, shadow: 1024, farShadow: 1024, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 18 },
+  high: { dpr: 2, px: 3.0e6, terrainN: 160, shadow: 2048, farShadow: 2048, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 28 },
 };
 
 function setProgress(p, label) {
@@ -554,7 +556,13 @@ async function boot() {
     if (e.code === 'Escape') { map.toggle(false); hud.togglePanel(null); game.closeCampMenu(); game.stopStargazing(); }
   });
 
-  const post = new Post(renderer, { ao: QUALITY[quality].ao && params.get('ao') !== '0', shaftSteps: QUALITY[quality].shaftSteps });
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const post = new Post(renderer, {
+    ao: QUALITY[quality].ao && params.get('ao') !== '0', contact: params.get('contact') !== '0', taa: params.get('taa') !== '0',
+    blur: params.has('mblur') ? params.get('mblur') !== '0' : !still, shaftSteps: QUALITY[quality].shaftSteps,
+  });
+  post.attach(atmo.uniforms);
+  post.addDynamic(hiker.root);
   post.clouds = vclouds;
   lakes.clouds = vclouds;
   /** Fit the canvas to the window, and the scene's own resolution to the quality and the governor. */
@@ -579,7 +587,7 @@ async function boot() {
     vclouds?.setSize(buf.x * Math.min(1, Math.sqrt(Q.px / all)), buf.y * Math.min(1, Math.sqrt(Q.px / all)));
   }
   function sceneScale(k) {
-    post.setSize(buf.x, buf.y, k);
+    post.setSize(buf.x, buf.y, k, Math.min(1, Math.sqrt(QUALITY[quality].px * 2 / (buf.x * buf.y))));
     lakes.size = { x: post.rt.width, y: post.rt.height };
   }
   // what goes when a smaller picture alone doesn't make the frame rate
@@ -588,6 +596,8 @@ async function boot() {
     const Q = QUALITY[quality];
     post.ao = Q.ao && params.get('ao') !== '0' && l < 2;
     post.noShafts = l >= 2;
+    post.contact = params.get('contact') !== '0' && l < 3;
+    post.mirror = params.get('ssr') !== '0' && quality !== 'low' && l < 2;
     reflEvery = live ? (l ? 3 : 2) : 1;
     vclouds?.setEffort(l ? 0.65 : 1, live ? (l ? 8 : 4) : 1);
     meadow.setReach(l >= 3 ? 0.6 : 1);
@@ -628,9 +638,12 @@ async function boot() {
   let t = 0, hudTimer = 0, fpsAcc = 0, fpsN = 0;
   const camDir = new THREE.Vector3(), sunUV = new THREE.Vector3(), sunScreen = new THREE.Vector2();
   const light = new Daylight({ atmo, phys, hf, sun, hemi });
+  const skylight = new SkyLight(renderer, atmo, sky);
+  viewmodel.sky.pano = skylight.pano.texture;
   function applyLights() {
     phys.update(camera, live);
     light.update(camera);
+    skylight.update(hemi, !live);
     if (vclouds) {
       // clouds are lit by the sun as it is at their height (or by the moon), the sky above and the ground below
       const Tc = phys.transAt(6363.5, atmo.sunDir.y, cloudT);
@@ -756,6 +769,7 @@ async function boot() {
       overlay: view.overlay, scope: view.scope,
       sun: { uv: sunScreen.set(sunUV.x * 0.5 + 0.5, sunUV.y * 0.5 + 0.5), strength: rays * Math.sqrt(expRef), color: atmo.sunColor },
       grade: light.grade(),
+      sunDir: L,
       // sunlight scattering through the trees: strongest in the misty morning and low sun
       shafts: params.get('shafts') === '0' || atmo.moon ? null : {
         light: sun, far: farSun, hills: u,
@@ -870,7 +884,7 @@ async function boot() {
       });
     }
   }
-  window.__rainier = { shadows, work, timer, flowers, sky, stars, get governor() { return governor; }, interact, LOOK, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
+  window.__rainier = { skylight, shadows, work, timer, flowers, sky, stars, get governor() { return governor; }, interact, LOOK, bridges, get terrain() { return terrain; }, game, camp, stars, scene, camera, controller, atmo, hf, travel, PLACES, renderer, vegetation, lakes, falls, paths, meadow, post, structures, hiker, clouds, ranger, props, summit, phys, vclouds, cloudPuffs: params.get('puffs') === '1' };
 }
 
 // ?webgpu: the terrain and sky on the WebGPU renderer (see gpu/stage.js)

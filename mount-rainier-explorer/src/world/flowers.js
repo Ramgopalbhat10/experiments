@@ -148,7 +148,7 @@ export class Wildflowers {
     this.reachN = { value: new THREE.Vector3() };
     this.reachF = { value: new THREE.Vector3() };
     const material = (reach) => lambert(atmo, { vertexColors: true, side: THREE.DoubleSide }, {
-      key: 'wildflower',
+      key: 'wildflower', rough: 0.6, sheen: 0.7, leaf: true,
       uniforms: { uReach: reach },
       vertexPars: 'varying float vUp; uniform vec3 uReach, uFocus;',
       vertexBegin: /* glsl */ `

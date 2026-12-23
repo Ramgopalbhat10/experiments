@@ -2,6 +2,31 @@ import * as THREE from 'three';
 import { mosaicTexture } from './mosaic.js';
 import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
 
+/** Cirrus at 9 km, laid over the sky's colour in direction d: ice fibres combed out along the high wind, in loose streets. */
+export const CIRRUS_GLSL = /* glsl */ `
+uniform float uCirrus; uniform vec3 uShift;
+uniform sampler2D uNoise;
+uniform vec3 uLightColor, uAmbient;
+vec3 cirrus(vec3 col, vec3 d) {
+  if (uCirrus <= 0.0 || d.y <= 0.01) return col;
+  vec2 q = d.xz / (d.y + 0.05) * 9.0 + vec2(uTime * 0.012, uTime * 0.004);
+  float ca_ = cos(uShift.z), sa_ = sin(uShift.z);
+  q = mat2(ca_, sa_, -sa_, ca_) * q + uShift.xy;
+  // the fibres sweep and hook as the wind shears them, and break off in tufts
+  vec2 w = texture2D(uNoise, q / 95.0).rg - 0.5, w2 = texture2D(uNoise, q / 260.0 + 0.4).ba - 0.5;
+  q += w2 * 11.0 + w * 2.0;
+  float fib = texture2D(uNoise, vec2(q.x / 90.0, q.y / 24.0) + w * 0.12).b * 0.5
+            + texture2D(uNoise, vec2(q.x / 34.0, q.y / 8.5) + w * 0.2 + 0.3).a * 0.32
+            + texture2D(uNoise, vec2(q.x / 13.0, q.y / 3.1) + w * 0.3 + 0.7).r * 0.18;
+  float street = smoothstep(0.44, 0.88, texture2D(uNoise, q / 230.0 + vec2(0.13, 0.58)).g);
+  float a = smoothstep(0.42, 0.95, fib) * street * smoothstep(0.015, 0.16, d.y) * uCirrus;
+  a *= a * 0.4 + 0.6;
+  float fwd = pow(max(dot(d, uSunDir), 0.0), 12.0);
+  vec3 ice = (uLightColor * (0.42 + 1.6 * fwd) + uAmbient * 0.9) * 0.31830989;
+  return mix(col, max(col, ice), a * 0.44 * (1.0 - 0.75 * uNight));
+}
+`;
+
 /** Sky dome: the physically based sky, the sun's and moon's discs, the Milky Way. */
 export class Sky {
   constructor(atmo) {
@@ -23,33 +48,15 @@ export class Sky {
         #include <logdepthbuf_pars_fragment>
         ${NOISE_GLSL}
         ${ATMO_PARS}
-        uniform float uStars, uPaintClouds, uCirrus; uniform vec3 uShift;
-        uniform sampler2D uNoise;
-        uniform vec3 uLightColor, uAmbient;
+        ${CIRRUS_GLSL}
+        uniform float uStars, uPaintClouds;
         uniform vec3 uGalPole, uGalCenter, uSunDisk;
         varying vec3 vDir;
         void main() {
           #include <logdepthbuf_fragment>
           vec3 d = normalize(vDir);
           vec3 col = skyColor(d);
-          // cirrus at 9 km: ice fibres combed out along the high wind, in loose streets
-          if (uCirrus > 0.0 && d.y > 0.01) {
-            vec2 q = d.xz / (d.y + 0.05) * 9.0 + vec2(uTime * 0.012, uTime * 0.004);
-            float ca_ = cos(uShift.z), sa_ = sin(uShift.z);
-            q = mat2(ca_, sa_, -sa_, ca_) * q + uShift.xy;
-            // the fibres sweep and hook as the wind shears them, and break off in tufts
-            vec2 w = texture2D(uNoise, q / 95.0).rg - 0.5, w2 = texture2D(uNoise, q / 260.0 + 0.4).ba - 0.5;
-            q += w2 * 11.0 + w * 2.0;
-            float fib = texture2D(uNoise, vec2(q.x / 90.0, q.y / 24.0) + w * 0.12).b * 0.5
-                      + texture2D(uNoise, vec2(q.x / 34.0, q.y / 8.5) + w * 0.2 + 0.3).a * 0.32
-                      + texture2D(uNoise, vec2(q.x / 13.0, q.y / 3.1) + w * 0.3 + 0.7).r * 0.18;
-            float street = smoothstep(0.44, 0.88, texture2D(uNoise, q / 230.0 + vec2(0.13, 0.58)).g);
-            float a = smoothstep(0.42, 0.95, fib) * street * smoothstep(0.015, 0.16, d.y) * uCirrus;
-            a *= a * 0.4 + 0.6;
-            float fwd = pow(max(dot(d, uSunDir), 0.0), 12.0);
-            vec3 ice = (uLightColor * (0.42 + 1.6 * fwd) + uAmbient * 0.9) / PI;
-            col = mix(col, max(col, ice), a * 0.44 * (1.0 - 0.75 * uNight));
-          }
+          col = cirrus(col, d);
           // the sun's disc, limb-darkened; the moon's by night
           float sd = dot(d, uSunDir);
           const float SUN_R = 0.0068;

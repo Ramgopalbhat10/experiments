@@ -33,8 +33,8 @@ export class Character {
     const skeleton = new THREE.Skeleton(bones);
 
     // cloth, leather and skin: a fine weave or grain, soft wear, darker in the folds
-    const mat = (hex, { weave = 0, grain = 0.25, scale = 60, rough = '' } = {}) => lambert(atmo, { color: new THREE.Color(hex) }, {
-      key: `hiker-${weave}-${grain}-${scale}-${rough.length}`,
+    const mat = (hex, { weave = 0, grain = 0.25, scale = 60, rough = '', r = 0.8 } = {}) => lambert(atmo, { color: new THREE.Color(hex) }, {
+      key: `hiker-${weave}-${grain}-${scale}-${rough.length}`, rough: r,
       vertexPars: 'attribute vec3 aBind; varying vec3 vBind;', vertexBegin: 'vBind = aBind;',
       fragmentPars: 'varying vec3 vBind; float hkH(vec3 p) { return vnoise(p.xy * SC_ + p.z * SC_ * 0.7) * 0.6 + vnoise(p.zy * SC_ * 2.1 + p.x * SC_) * 0.4; }'.replaceAll('SC_', scale.toFixed(1)),
       colorFragment: `{
@@ -52,9 +52,9 @@ export class Character {
       lightsEnd: '{ float r_ = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 3.0); reflectedLight.indirectDiffuse += diffuseColor.rgb * (uLightColor * 0.03 + uSkyRim) * r_; }'.replace('uSkyRim', 'uHorizon * 0.25'),
     });
     const M = {
-      jacket: mat('#39434a', { weave: 900 }), trousers: mat('#3d3b34', { weave: 1100 }), boot: mat('#4e3423', { grain: 0.5, scale: 110 }), sole: mat('#1d1b1a'),
-      pack: mat('#63301f', { weave: 700, grain: 0.35 }), strap: mat('#1f2123', { weave: 1500 }), roll: mat('#42473a', { grain: 0.4, scale: 40 }),
-      skin: mat('#a87556', { grain: 0.08, scale: 140 }), hair: mat('#33241a', { grain: 0.9, scale: 160 }), hat: mat('#77674b', { weave: 800 }),
+      jacket: mat('#39434a', { weave: 900, r: 0.6 }), trousers: mat('#3d3b34', { weave: 1100 }), boot: mat('#4e3423', { grain: 0.5, scale: 110, r: 0.42 }), sole: mat('#1d1b1a', { r: 0.6 }),
+      pack: mat('#63301f', { weave: 700, grain: 0.35, r: 0.65 }), strap: mat('#1f2123', { weave: 1500 }), roll: mat('#42473a', { grain: 0.4, scale: 40 }),
+      skin: mat('#a87556', { grain: 0.08, scale: 140, r: 0.5 }), hair: mat('#33241a', { grain: 0.9, scale: 160, r: 0.5 }), hat: mat('#77674b', { weave: 800 }),
     };
 
     /** Skin weights: how close each vertex is to each bone it may follow. */

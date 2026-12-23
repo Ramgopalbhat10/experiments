@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
 import { mosaicTexture } from './mosaic.js';
 import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
+import { MIRROR_GLSL } from '../shaders/mirror.glsl.js';
 import { mulberry32, hash2, smoothstep, clamp, fbm, valueNoise } from '../core/noise.js';
 
 /*
@@ -80,7 +81,7 @@ export class Cascades {
     this.detail = 1;   // level-of-detail reach, by quality
     this.drops = 1;    // how many drops the falls are made of, by quality
     this.waterMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
-      key: 'cascade2',
+      key: 'cascade2', sheen: 0,
       pullToCamera: 0.9997,
       uniforms: { uMosaic: { value: mosaicTexture() } },
       vertexPars: 'attribute vec4 aFlow; varying vec4 vFlow;',
@@ -117,7 +118,7 @@ export class Cascades {
     });
     // the haze of broken water that hangs in front of the strands and joins them into one fall
     this.veilMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
-      key: 'veil',
+      key: 'veil', sheen: 0,
       uniforms: { uMosaic: { value: mosaicTexture() } },
       vertexPars: 'attribute vec4 aVeil; varying vec4 vVeil;',
       vertexBegin: 'vVeil = aVeil;',
@@ -145,7 +146,7 @@ export class Cascades {
     });
     // drops and clots of broken water, each following one simulated path down the rock (see _build)
     this.dropMat = (tex, rows) => lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }, {
-      key: 'drops',
+      key: 'drops', sheen: 0,
       uniforms: { uPath: { value: tex }, uRows: { value: rows } },
       vertexPars: `attribute vec4 aDrop; varying vec4 vDrop; varying float vLit; uniform sampler2D uPath; uniform float uRows, uSeason;
         vec4 dropAt(float s, float row) { float x = s * ${(PATH_N - 1).toFixed(1)}, i = floor(x); return mix(texelFetch(uPath, ivec2(int(i), int(row)), 0), texelFetch(uPath, ivec2(int(min(i + 1.0, ${(PATH_N - 1).toFixed(1)})), int(row)), 0), x - i); }`,
@@ -186,12 +187,12 @@ export class Cascades {
       }`,
     });
     this.poolMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
-      key: 'pool2',
+      key: 'pool2', sheen: 0,
       pullToCamera: 0.9997,
       uniforms: { uMosaic: { value: mosaicTexture() } },
       vertexPars: 'attribute vec2 aPool; varying vec2 vPool;',
       vertexBegin: 'vPool = aPool;',
-      fragmentPars: 'varying vec2 vPool; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; float gFoam = 0.0;',
+      fragmentPars: 'varying vec2 vPool; uniform sampler2D uMosaic; uniform vec3 uLightColor, uAmbient; float gFoam = 0.0;\n' + MIRROR_GLSL,
       // vPool: x = 0 centre .. 1 rim, y = metres from the foot of the fall
       colorFragment: /* glsl */ `
         vec2 q = vWorldPos.xz;
@@ -214,13 +215,14 @@ export class Cascades {
         vec3 wall = vec3(0.17, 0.165, 0.15) * (uAmbient * 0.35 + uLightColor * 0.06 * sh_) * (0.6 + 0.8 * vnoise(q2 * 0.9 + rp * 5.0));
         // and the white of the fall itself, drawn out toward the viewer
         wall += vec3(0.5) * exp(-vPool.y * 0.28) * (uAmbient * 0.3 + uLightColor * 0.08 * sh_);
-        reflectedLight.indirectDiffuse += mix(wall, skyColor(Rf), open) * fr * (1.0 - gFoam);
+        vec4 met_ = gFoam < 0.95 ? screenMirror(vWorldPos, Rf) : vec4(0.0);
+        reflectedLight.indirectDiffuse += mix(mix(wall, skyMirror(Rf, 0.1), open), met_.rgb, met_.a) * fr * (1.0 - gFoam);
       }`,
     });
     // where the fall lands: a heaving white boil along the whole line of impact, its foam carried
     // outward and torn into lace. vBoil = across -1..1, metres out from the line, metres from its nearer end
     this.boilMat = lambert(atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
-      key: 'boil',
+      key: 'boil', sheen: 0,
       pullToCamera: 0.9994,
       uniforms: { uMosaic: { value: mosaicTexture() } },
       vertexPars: 'attribute vec3 aBoil; attribute vec2 aOut; varying vec3 vBoil; varying vec2 vOut; varying float vHeave;',
@@ -302,7 +304,7 @@ export class Cascades {
         float ms_ = smoothstep(0.52, 0.75, vnoise(vBr * 0.7 + 9.0) * 0.7 + vnoise(vBr * 3.3) * 0.3 - vBr.y * 0.02);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.085, 0.03) * (0.7 + st_), ms_ * 0.75);`,
     });
-    this.asphaltMat = lambert(atmo, { color: new THREE.Color(0.075, 0.075, 0.078) }, { key: 'bridgeroad' });
+    this.asphaltMat = lambert(atmo, { color: new THREE.Color(0.075, 0.075, 0.078) }, { key: 'bridgeroad', rough: 0.8 });
     // each fall brings its own copy of this material; one that stays keeps the shader from being thrown away
     // when the last of them is left behind
     {

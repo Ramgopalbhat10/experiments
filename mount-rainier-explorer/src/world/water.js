@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { fbm, hash2 } from '../core/noise.js';
 import { ATMO_PARS, HEIGHT_GLSL, NOISE_GLSL } from '../shaders/common.glsl.js';
+import { MIRROR_GLSL } from '../shaders/mirror.glsl.js';
+import { SKYLIGHT_GLSL } from './skylight.js';
 
 /**
  * Alpine lakes from OpenStreetMap at their surveyed shoreline level. The
@@ -102,6 +104,9 @@ export class Lakes {
         ${NOISE_GLSL}
         ${ATMO_PARS}
         ${HEIGHT_GLSL}
+        ${SKYLIGHT_GLSL}
+        uniform float uSeed;
+        ${MIRROR_GLSL}
         uniform sampler2D uRefl;
         uniform mat4 uTexMat;
         uniform vec4 uRip[8];
@@ -139,7 +144,7 @@ export class Lakes {
           float depth = wp.y - heightBilinear(wp.xz);
           float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
           vec3 R = reflect(-V, N);
-          vec3 refl = skyColor(normalize(vec3(R.x, max(R.y, 0.02), R.z)));
+          vec3 refl = skyMirror(normalize(vec3(R.x, max(R.y, 0.02), R.z)), 0.1);
           float useRefl = uReflOn * (1.0 - smoothstep(0.3, 1.5, abs(wp.y - uReflLevel)));
           if (useRefl > 0.0) {
             vec4 c = uTexMat * vec4(wp + vec3(N.x, 0.0, N.z) * 2.0, 1.0);
@@ -148,6 +153,7 @@ export class Lakes {
           // without a planar reflection, fake the dark forested shore mirrored just below the horizon
           float treeline = (1.0 - smoothstep(0.015, 0.11 + 0.04 * vnoise(vec2(atan(R.x, R.z) * 30.0, 0.0)), R.y)) * (1.0 - useRefl);
           refl = mix(refl, vec3(0.025, 0.045, 0.04) * (uAmbient + uLightColor * 0.3), treeline * 0.85);
+          if (useRefl < 0.99 && dist < 900.0) { vec4 met = screenMirror(wp, R); refl = mix(refl, met.rgb, met.a * (1.0 - useRefl)); }
           float sh = terrainShadowAt(wp);
           // mountain lakes are dark and clear: the shallows show green-brown only right at the shore
           vec3 deep = vec3(0.0035, 0.0105, 0.012);
@@ -155,7 +161,14 @@ export class Lakes {
           vec3 body = mix(shallow, deep, smoothstep(0.1, 2.2, depth));
           body *= uAmbient + uLightColor * sh * 0.4;
           vec3 col = mix(body, refl, clamp(fres * 1.05 + 0.05, 0.0, 1.0));
-          col += pow(max(dot(reflect(-uSunDir, N), V), 0.0), 350.0) * uLightColor * 2.5 * sh;
+          {
+            // the sun on the water: GGX, its roughness the waves too small or too far away to draw
+            float r2 = 0.0016 + 0.012 * breeze + 0.03 * smoothstep(60.0, 1500.0, dist), nl = max(dot(N, uSunDir), 0.0), nv = max(dot(N, V), 0.02);
+            vec3 Hs = normalize(V + uSunDir);
+            float nh = max(dot(N, Hs), 0.0), q = nh * nh * (r2 - 1.0) + 1.0;
+            float g = 0.5 / (nl * sqrt(nv * nv * (1.0 - r2) + r2) + nv * sqrt(nl * nl * (1.0 - r2) + r2) + 1e-4);
+            col += uLightColor * sh * nl * min(r2 / (3.14159 * q * q) * g, 400.0) * (0.02 + 0.98 * pow(1.0 - max(dot(V, Hs), 0.0), 5.0));
+          }
           if (uSeason > 1.5) {
             vec3 iceCol = mix(vec3(0.8, 0.85, 0.92), vec3(0.55, 0.65, 0.75), vnoise(wp.xz * 0.05));
             col = iceCol * (uAmbient + uLightColor * sh * 0.8);

@@ -73,19 +73,19 @@ float gVeg = 0.0;      // low plants here
 float gRock = 0.0;     // bare rock here
 float gSnowSpec = 0.0; // how much of this ground is snow or ice (for the sun's sheen and glints)
 float gAO = 1.0;       // crevice shading that also dims the sky light
-// c = colour as a ratio to the layer's own mean, p = normal nudge, l = height-ish luminance ratio
-struct Det { vec3 c; vec3 p; float l; };
-const Det DET0 = Det(vec3(1.0), vec3(0.0), 1.0);
+// c = colour as a ratio to the layer's own mean, p = normal nudge, l = height-ish luminance ratio, r = roughness
+struct Det { vec3 c; vec3 p; float l; float r; };
+const Det DET0 = Det(vec3(1.0), vec3(0.0), 1.0, 0.8);
 #ifdef USE_DETAIL
 uniform highp sampler2DArray uDetC;
 uniform highp sampler2DArray uDetN;
 // layers are sampled inside branches, so the footprint is passed in explicitly
 vec3 gDx, gDy;
 vec3 detMean(float layer) { return max(textureLod(uDetC, vec3(0.5, 0.5, layer), 12.0).rgb, vec3(0.015)); }
-Det detOut(vec3 a, vec3 p, float layer, float keep) {
+Det detOut(vec3 a, vec3 p, float r, float layer, float keep) {
   vec3 k = a / detMean(layer);
   float l = dot(k, vec3(0.3, 0.59, 0.11));
-  return Det(mix(vec3(l), k, keep), p, l);   // the scans' own tints stay out of Rainier's palette
+  return Det(mix(vec3(l), k, keep), p, l, r);   // the scans' own tints stay out of Rainier's palette
 }
 Det detPlanar(vec3 wp, float layer, float scale, float bump, float keep) {
   vec2 uv = wp.xz / scale, dx = gDx.xz / scale, dy = gDy.xz / scale;
@@ -93,26 +93,27 @@ Det detPlanar(vec3 wp, float layer, float scale, float bump, float keep) {
   // noise, so the tiling never lines up
   mat2 r = mat2(0.8, -0.6, 0.6, 0.8) * 0.63;
   float m = smoothstep(0.35, 0.65, vnoise(wp.xz * 1.3 / scale + layer * 7.0));
-  vec3 a = vec3(0.0), n = vec3(0.0);
-  if (m < 0.99) { a += textureGrad(uDetC, vec3(uv, layer), dx, dy).rgb * (1.0 - m); n += textureGrad(uDetN, vec3(uv, layer), dx, dy).xyz * (1.0 - m); }
+  vec3 a = vec3(0.0); vec4 n = vec4(0.0);
+  if (m < 0.99) { a += textureGrad(uDetC, vec3(uv, layer), dx, dy).rgb * (1.0 - m); n += textureGrad(uDetN, vec3(uv, layer), dx, dy) * (1.0 - m); }
   if (m > 0.01) {
     a += textureGrad(uDetC, vec3(r * uv + 0.37, layer), r * dx, r * dy).rgb * m;
-    vec3 q = textureGrad(uDetN, vec3(r * uv + 0.37, layer), r * dx, r * dy).xyz * 2.0 - 1.0;
+    vec4 q = textureGrad(uDetN, vec3(r * uv + 0.37, layer), r * dx, r * dy) * 2.0 - 1.0;
     q.xy = q.xy * mat2(0.8, -0.6, 0.6, 0.8);
     n += (q * 0.5 + 0.5) * m;
   }
   vec2 t = n.xy * 2.0 - 1.0;
-  return detOut(a, vec3(t.x, 0.0, -t.y) * bump, layer, keep);
+  return detOut(a, vec3(t.x, 0.0, -t.y) * bump, n.a / ((m < 0.99 ? 1.0 - m : 0.0) + (m > 0.01 ? m : 0.0)), layer, keep);
 }
 Det detTri(vec3 wp, vec3 n, float layer, float scale, float bump, float keep) {
   vec3 bw = pow(abs(n), vec3(5.0));
   bw /= (bw.x + bw.y + bw.z);
-  vec3 a = vec3(0.0), p = vec3(0.0);
+  vec3 a = vec3(0.0), p = vec3(0.0); float r = 0.0;
   vec3 q = wp / scale, dx = gDx / scale, dy = gDy / scale;
-  if (bw.x > 0.03) { a += textureGrad(uDetC, vec3(q.zy, layer), dx.zy, dy.zy).rgb * bw.x; vec2 t = textureGrad(uDetN, vec3(q.zy, layer), dx.zy, dy.zy).xy * 2.0 - 1.0; p += vec3(0.0, t.y, t.x) * bw.x; }
-  if (bw.y > 0.03) { a += textureGrad(uDetC, vec3(q.xz, layer), dx.xz, dy.xz).rgb * bw.y; vec2 t = textureGrad(uDetN, vec3(q.xz, layer), dx.xz, dy.xz).xy * 2.0 - 1.0; p += vec3(t.x, 0.0, -t.y) * bw.y; }
-  if (bw.z > 0.03) { a += textureGrad(uDetC, vec3(q.xy, layer), dx.xy, dy.xy).rgb * bw.z; vec2 t = textureGrad(uDetN, vec3(q.xy, layer), dx.xy, dy.xy).xy * 2.0 - 1.0; p += vec3(t.x, t.y, 0.0) * bw.z; }
-  return detOut(a / max(step(0.03, bw.x) * bw.x + step(0.03, bw.y) * bw.y + step(0.03, bw.z) * bw.z, 0.01), p * bump, layer, keep);
+  if (bw.x > 0.03) { a += textureGrad(uDetC, vec3(q.zy, layer), dx.zy, dy.zy).rgb * bw.x; vec3 g = textureGrad(uDetN, vec3(q.zy, layer), dx.zy, dy.zy).xyw; vec2 t = g.xy * 2.0 - 1.0; p += vec3(0.0, t.y, t.x) * bw.x; r += g.z * bw.x; }
+  if (bw.y > 0.03) { a += textureGrad(uDetC, vec3(q.xz, layer), dx.xz, dy.xz).rgb * bw.y; vec3 g = textureGrad(uDetN, vec3(q.xz, layer), dx.xz, dy.xz).xyw; vec2 t = g.xy * 2.0 - 1.0; p += vec3(t.x, 0.0, -t.y) * bw.y; r += g.z * bw.y; }
+  if (bw.z > 0.03) { a += textureGrad(uDetC, vec3(q.xy, layer), dx.xy, dy.xy).rgb * bw.z; vec3 g = textureGrad(uDetN, vec3(q.xy, layer), dx.xy, dy.xy).xyw; vec2 t = g.xy * 2.0 - 1.0; p += vec3(t.x, t.y, 0.0) * bw.z; r += g.z * bw.z; }
+  float all = max(step(0.03, bw.x) * bw.x + step(0.03, bw.y) * bw.y + step(0.03, bw.z) * bw.z, 0.01);
+  return detOut(a / all, p * bump, r / all, layer, keep);
 }
 #endif
 
@@ -292,6 +293,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
 
   // --- scanned detail, only for what is actually here ---------------------------
   vec3 P = vec3(0.0);
+  float rgh = 0.86;
   float near = 1.0 - smoothstep(110.0, 240.0, camDist);
 #ifdef USE_DETAIL
   gDx = ddx; gDy = ddy;
@@ -303,12 +305,12 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
     float kn = 1.0 - smoothstep(90.0, 260.0, camDist), kf = 1.0 - smoothstep(1300.0, 2600.0, camDist);
     Det big = detTri(wp, n, 2.0, 27.0, 1.1, 0.12);
     dRock = big;
-    dRock.c = mix(vec3(1.0), big.c, 0.8 * kf); dRock.p *= kf;
+    dRock.c = mix(vec3(1.0), big.c, 0.8 * kf); dRock.p *= kf; dRock.r = mix(0.8, big.r, kf);
     if (kn > 0.0) {
       Det sm = detTri(wp, n, 2.0, 5.3, 1.0, 0.12);
       dRock.c *= mix(vec3(1.0), sm.c, kn * 0.85);
       dRock.p = dRock.p * 0.7 + sm.p * kn;
-      dRock.l = mix(big.l, sm.l, kn * 0.6);
+      dRock.l = mix(big.l, sm.l, kn * 0.6); dRock.r = mix(dRock.r, sm.r, kn * 0.7);
     }
     rock *= dRock.c;
   }
@@ -319,41 +321,41 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
       talus *= mix(vec3(1.0), t.c, near); soil *= mix(vec3(1.0), so.c, near);
       // stones stand proud of the soil that fills between them
       aSoil = mix(aSoil, smoothstep(0.35, 0.65, aSoil + (1.0 - t.l) * 0.45), near);
-      P = mix(t.p, so.p, aSoil) * near;
+      P = mix(t.p, so.p, aSoil) * near; rgh = mix(rgh, mix(t.r, so.r, aSoil), near);
     }
     if (aVeg > 0.02) {
       Det m = detPlanar(wp, 0.0, 2.1, 0.8, 0.25);
       meadow *= mix(vec3(1.0), m.c * (0.55 + 0.45 * m.l), near);
-      P = mix(P, m.p * near, aVeg);
+      P = mix(P, m.p * near, aVeg); rgh = mix(rgh, mix(0.8, m.r, near), aVeg);
     }
     if (fst > 0.02) {
       // moss where it is damp, needles in the hollows between its cushions; one hides the other, so
       // only what shows is read
       float mw = 0.0;
-      vec3 mc = vec3(0.0), mp = vec3(0.0);
+      vec3 mc = vec3(0.0), mp = vec3(0.0); float mr = 0.8;
       if (damp > 0.02 && camDist < 60.0) {
         mw = smoothstep(0.75, 0.9, n.y) * damp * smoothstep(0.38, 0.6, vnoise(wp.xz * 0.55) * 0.5 + vnoise(wp.xz * 1.9) * 0.3 + 0.2) * (1.0 - smoothstep(18.0, 60.0, camDist));
         if (mw > 0.01) {
           Det ms = detPlanar(wp, 7.0, 0.85, 1.1, 1.0);
           mw = clamp(mw + (ms.l - 1.0) * 0.5 * mw * (1.0 - mw), 0.0, 1.0);
           mc = mix(vec3(0.022, 0.034, 0.009), vec3(0.044, 0.05, 0.012), vnoise(wp.xz * 0.8 + 5.0)) * ms.c;
-          mp = ms.p;
+          mp = ms.p; mr = ms.r;
         }
       }
       if (mw < 0.97) {
         Det f = detPlanar(wp, 1.0, 2.6, 0.9, 0.22);
         forest *= mix(vec3(1.0), f.c, near);
-        P = mix(P, f.p * near, fst);
+        P = mix(P, f.p * near, fst); rgh = mix(rgh, f.r, fst * near);
       }
       forest = mix(forest, mc, mw);
-      P = mix(P, mp * near, mw * fst);
+      P = mix(P, mp * near, mw * fst); rgh = mix(rgh, mr, mw * fst * near);
     }
     if (riv > 0.02) {
       Det g = detPlanar(wp, 6.0, 2.2, 0.9, 0.4);
       gravel *= mix(vec3(1.0), g.c, near);
       // bars sorted by the floods: sand, grit and cobble, damp near the channel
       gravel *= 0.62 + 0.5 * smoothstep(0.3, 0.7, vnoise(wp.xz * 0.11) * 0.6 + vnoise(wp.xz * 0.45) * 0.4) + 0.14 * (vnoise(wp.xz * 3.1) - 0.5);
-      P = mix(P, g.p * near, riv);
+      P = mix(P, g.p * near, riv); rgh = mix(rgh, g.r, riv * near);
     }
   }
 #endif
@@ -365,7 +367,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   c = mix(c, forest, fst);
   c = mix(c, rock, aRock);
 #ifdef USE_DETAIL
-  P = mix(P, dRock.p, aRock);
+  P = mix(P, dRock.p, aRock); rgh = mix(rgh, dRock.r, aRock);
 #endif
 
   // River gravel bars (braided glacial rivers are wide and grey; in a canyon the river runs over rock)
@@ -432,6 +434,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
     P = mix(P, s.p * near, max(snow, glacier));
   }
 #endif
+  rgh = mix(rgh, 0.72, max(snow, glacier));
   c = mix(c, snowCol, snow);
   c = mix(c, ice, glacier * 0.95);
   gSnowSpec = clamp(max(snow, glacier * (1.0 - debris)), 0.0, 1.0);
@@ -475,6 +478,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float shelf = max(aRock, bare) * (1.0 - max(snow, glacier));
   c *= mix(1.0, 0.72 + 0.5 * st.y, shelf * 0.7);
   gRock = max(aRock, bare);
+  gRough = rgh;
   gP = P + vec3(gl.x, 0.0, gl.y) * mix(1.0, 0.45, max(snow, glacier)) * (1.0 - aVeg * 0.6);
   return c;
 }
@@ -597,16 +601,16 @@ export class Terrain {
             float fr = 0.04 + 0.96 * pow(1.0 - max(dot(Nw, Vw), 0.0), 5.0);
             vec3 sky = skyColor(normalize(vec3(R.x, abs(R.y) + 0.05, R.z))) * smoothstep(-0.15, 0.5, R.y);
             sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.55, 0.15))), 0.65);
-            reflectedLight.indirectDiffuse += (sky * fr * 0.5 + uLightColor * terrainShadowAt(vWorldPos) * pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.1) * vWet;
+            vec4 met_ = screenMirror(vWorldPos, R);
+            reflectedLight.indirectDiffuse += mix(sky, met_.rgb, met_.a) * fr * 0.5 * vWet;
           }
           #endif
           { vec3 nW_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float canopy_ = gFst; ${WET_LIGHT} }
           if (gSnowSpec > 0.01) {
-            // snow and ice: a soft sheen toward the sun and, close up, glints off single crystals
+            // snow and ice: close up, glints off single crystals
             vec3 Vw = normalize(cameraPosition - vWorldPos);
             vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
             float nh = max(dot(Nw, normalize(Vw + uSunDir)), 0.0);
-            float sheen = pow(nh, 40.0) * 0.45 + pow(nh, 6.0) * 0.06;
             float nearG = 1.0 - smoothstep(30.0, 300.0, length(vWorldPos - cameraPosition));
             // one crystal per cell, a point about a pixel across; cells double with distance so they never swarm
             float gd = length(vWorldPos - cameraPosition), gl = max(floor(log2(max(gd, 0.5) * 0.9)), -1.0);
@@ -615,7 +619,7 @@ export class Terrain {
             float gr = length(gq - gc - 0.25 - 0.5 * vec2(fract(gh * 91.7), fract(gh * 37.3)));
             float glint = step(0.985, gh) * smoothstep(0.24, 0.05, gr) * pow(nh, 8.0) * 22.0 * nearG
               * smoothstep(0.2, 0.9, sin(gh * 4000.0 + dot(cameraPosition, vec3(3.1, 2.3, 2.7))) );
-            reflectedLight.directDiffuse *= 1.0 + gSnowSpec * (sheen + glint) * 3.2;
+            reflectedLight.directDiffuse *= 1.0 + gSnowSpec * glint * 3.2;
           }`,
         colorFragment: /* glsl */ `
           #ifndef USE_PATCH

@@ -119,10 +119,9 @@ export class Vegetation {
       }`;
     const foliageMat = (map, key, amp = 0.012, freq = 1.1) => {
       const m = lambert(atmo, { map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }, {
-        key, vertexPars: 'attribute float aFoliage;', fragmentPars: 'uniform vec3 uAmbient;', colorVertex: tinted, colorFragment: keepAlpha,
+        key, rough: 0.62, sheen: 0.6, leaf: true, vertexPars: 'attribute float aFoliage;', fragmentPars: 'uniform vec3 uAmbient;', colorVertex: tinted, colorFragment: keepAlpha,
         vertexBegin: sway(amp, freq), normalFragment: keepNormal, lightsEnd: translucency,
       });
-      m.alphaToCoverage = true;
       return m;
     };
     // bark keeps its own colour: only the brightness of an instance's (leaf) tint carries over
@@ -149,7 +148,7 @@ export class Vegetation {
       fragmentPars: ROCK_GLSL, colorFragment: 'diffuseColor.rgb = rockSurface(diffuseColor.rgb, vWorldPos, 0.55, 0.0);',
     });
     const grassMat = lambert(atmo, { map: tex.grass, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide }, {
-      key: 'grass', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal, colorFragment: keepAlpha,
+      key: 'grass', rough: 0.65, sheen: 0.6, leaf: true, vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal, colorFragment: keepAlpha,
       vertexBegin: `
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
@@ -157,9 +156,8 @@ export class Vegetation {
           transformed.x += sw; transformed.z += sw * 0.5;
         #endif`,
     });
-    grassMat.alphaToCoverage = true;
     const flowerMat = lambert(atmo, { map: tex.flower, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide }, {
-      key: 'flower', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal,
+      key: 'flower', rough: 0.7, sheen: 0.6, leaf: true, vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal,
       vertexBegin: `
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
@@ -194,9 +192,8 @@ export class Vegetation {
     const imp = (geo, capMats, width, cap) => {
       const I = makeImpostor(renderer, geo, capMats, { width });
       const mat = lambert(atmo, { map: I.texture, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide }, {
-        key: 'impostor', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal, colorFragment: keepAlpha,
+        key: 'impostor', rough: 0.7, sheen: 0.5, leaf: true, vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal, colorFragment: keepAlpha,
       });
-      mat.alphaToCoverage = true;
       // distant trees cast into the far shadow cascade (medium and high quality)
       return mk(I.geometry, cap, mat, this.farShadows);
     };
@@ -274,10 +271,9 @@ export class Vegetation {
       map: fir.map, normalMap: fir.normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
       vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide,
     }, {
-      key: 'needles-bough', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: alpha,
+      key: 'needles-bough', rough: 0.6, sheen: 0.6, leaf: true, vertexPars: 'attribute float aFoliage;', colorVertex: tinted, colorFragment: alpha,
       vertexBegin: sway(0.008, 1.0), uniforms: { uFrond: { value: cards.frond } }, fragmentPars: 'uniform float uSeason; uniform vec3 uAmbient; uniform sampler2D uFrond;', normalFragment: keepNormal + SNOW_LOAD, lightsEnd: translucency,
     });
-    needles.alphaToCoverage = true;
     const mats = [bark, needles];
     // the crown outlines: subalpine fir is a narrow candle clothed to the ground, mountain hemlock
     // broader and drooping, Douglas fir an open crown high on a long bare trunk
@@ -359,7 +355,7 @@ export class Vegetation {
     if (cards.grass) {
       const gr = cards.grass;
       const grass = lambert(atmo, { map: gr.map, vertexColors: true, alphaTest: 0.36, side: THREE.DoubleSide }, {
-        key: 'grass-photo', vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal,
+        key: 'grass-photo', rough: 0.6, sheen: 0.6, leaf: true, vertexPars: 'attribute float aFoliage;', colorVertex: tinted, normalFragment: keepNormal,
         colorFragment: `
           {
             vec2 ddx = dFdx(vMapUv * ${gr.size.toFixed(1)}), ddy = dFdy(vMapUv * ${gr.size.toFixed(1)});
@@ -376,7 +372,6 @@ export class Vegetation {
             transformed.x += sw; transformed.z += sw * 0.5;
           #endif`,
       });
-      grass.alphaToCoverage = true;
       const old = P.grass;
       const tuft = tuftGeometry(gr.rects);
       P.grass = new THREE.InstancedMesh(tuft, grass, old.instanceMatrix.count);

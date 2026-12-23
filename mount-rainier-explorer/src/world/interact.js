@@ -203,7 +203,7 @@ export class Interactions {
     const tex = (q) => { const t = new THREE.CanvasTexture(q); t.anisotropy = 4; return t; };
     const g = new THREE.PlaneGeometry(0.15, 0.32).rotateX(-Math.PI / 2);
     const mat = lambert(this.atmo, { map: tex(cv), bumpMap: tex(bc), bumpScale: 5, transparent: true, depthWrite: false }, {
-      key: 'print', pullToCamera: 0.999,
+      key: 'print', decal: true, rough: 0.9, pullToCamera: 0.999,
       colorFragment: 'diffuseColor.rgb = vColor.rgb * (0.25 + 1.5 * texture2D(bumpMap, vMapUv).r); diffuseColor.a = texture2D(map, vMapUv).a * 0.85;',
     });
     const m = (this.printMesh = new THREE.InstancedMesh(g, mat, N_PRINT));

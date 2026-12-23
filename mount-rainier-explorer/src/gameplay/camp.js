@@ -37,8 +37,8 @@ export class Camp {
 
   _build() {
     const A = this.atmo;
-    const mat = (hex, o = {}) => lambert(A, { color: new THREE.Color(hex), ...o }, { key: 'camp' });
-    const flat = (hex) => lambert(A, { color: new THREE.Color(hex), flatShading: true }, { key: 'campflat' });
+    const mat = (hex, o = {}) => lambert(A, { color: new THREE.Color(hex), ...o }, { key: 'camp', rough: 0.55 });
+    const flat = (hex) => lambert(A, { color: new THREE.Color(hex), flatShading: true }, { key: 'campflat', rough: 0.5 });
     const g = this.group;
 
     // dome tent: a squashed, faceted hemisphere with a rain fly and door

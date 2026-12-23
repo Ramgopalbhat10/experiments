@@ -167,6 +167,7 @@ export function barkMaterial(atmo, [map, normalMap], key, tint, ref, { moss = 1,
       }
     }`,
     normalFragment: /* glsl */ `
+      gRough = mix(gRough, 0.9, gMossT);
       normal = normalize(mix(normal, normalize(vNormal), gMossT * 0.7));
       if (gMossT > 0.02) {   // the pile of the moss
         vec3 sx_ = dFdx(-vViewPosition), sy_ = dFdy(-vViewPosition), r1_ = cross(sy_, normal), r2_ = cross(normal, sx_);
@@ -283,7 +284,7 @@ function cobbleMaterial(atmo, reach, key) {
     vertexPars: 'uniform vec3 uReach, uFocus; varying vec3 vStone; varying vec3 vIn;',
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: `vStone = instanceColor; vIn = position; ${reachGLSL}`,
-    fragmentPars: `varying vec3 vStone; varying vec3 vIn; uniform vec3 uAmbient; float gWetS = 0.0; ${MOSS_GLSL}`,
+    fragmentPars: `varying vec3 vStone; varying vec3 vIn; float gWetS = 0.0; ${MOSS_GLSL}`,
     colorFragment: /* glsl */ `{
       // tone and dampness come with the stone; grain, a vein, silt in the lee, a dark waterline
       float id = fract(vStone.r * 91.7);
@@ -299,11 +300,7 @@ function cobbleMaterial(atmo, reach, key) {
       float mo_ = smoothstep(0.55, 0.8, wn_.y * 0.6 + f * 0.35 + g * 0.25) * vStone.g * dampAt(vWorldPos);
       if (mo_ > 0.01) c = mix(c, mossCol(vWorldPos, wn_), mo_);
       diffuseColor.rgb = c;
-    }`,
-    lightsEnd: /* glsl */ `{
-      vec3 V_ = normalize(cameraPosition - vWorldPos), N_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-      float sun_ = min(sunSeen, 1.0) * terrainShadowAt(vWorldPos);
-      reflectedLight.indirectDiffuse += gWetS * vStone.b * (uAmbient * 0.006 + uLightColor * sun_ * pow(max(dot(N_, normalize(V_ + uSunDir)), 0.0), 90.0) * 0.12);
+      gRough = mix(mix(0.78, 0.2, gWetS), 0.9, mo_);
     }`,
   });
 }
@@ -311,7 +308,7 @@ function cobbleMaterial(atmo, reach, key) {
 function herbMaterial(atmo, F, key, { gain, sway, reach, turn = 0 }) {
   const S = F.herbs.image.width, H = F.herbs.image.height;
   const m = lambert(atmo, { map: F.herbs, alphaTest: 0.4, side: THREE.DoubleSide }, {
-    key: `herb-${key}`, uniforms: { uReach: reach },
+    key: `herb-${key}`, uniforms: { uReach: reach }, rough: 0.48, sheen: 0.6, leaf: true,
     vertexPars: 'attribute vec3 aHerb; varying vec3 vHerb; varying vec3 vTint; uniform vec3 uReach, uFocus;',
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -323,28 +320,26 @@ function herbMaterial(atmo, F, key, { gain, sway, reach, turn = 0 }) {
         transformed += vec3(0.6 * gust + 0.4 * own, 0.7 * own, 0.4 * gust) * aHerb.y * aHerb.y * ${sway.toFixed(3)};
         transformed += plantPush(transformed, 0.5);
       }${reachGLSL}`,
-    fragmentPars: 'varying vec3 vHerb; varying vec3 vTint; uniform vec3 uLightColor, uAmbient;',
+    fragmentPars: 'varying vec3 vHerb; varying vec3 vTint; uniform vec3 uLightColor;',
     colorFragment: /* glsl */ `{
       vec2 dx = dFdx(vMapUv * vec2(${S}.0, ${H}.0)), dy = dFdy(vMapUv * vec2(${S}.0, ${H}.0));
       float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
       diffuseColor.a *= 1.0 + mip * 0.3;
+      gHide = 1.0 - smoothstep(0.3, 1.0, vHerb.x);
       diffuseColor.rgb *= vTint * vHerb.x * ${gain.toFixed(2)} * mix(vec3(0.82, 0.92, 0.95), vec3(1.2, 1.1, 0.85), fract(vHerb.z * 7.3));
       ${turn ? `// here and there a leaf has gone to straw or rust
       diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(2.1, 1.15, 0.4), step(${(1 - turn).toFixed(2)}, fract(vHerb.z * 13.7)) * 0.75);` : ''}
     }`,
     normalFragment: 'normal = normalize(vNormal);',
     lightsEnd: /* glsl */ `{
-      vec3 V_ = normalize(cameraPosition - vWorldPos), N_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+      vec3 V_ = normalize(cameraPosition - vWorldPos);
       // full sun would bleach it: waxy leaves turn a good part of it away
       reflectedLight.directDiffuse *= vec3(0.5, 0.6, 0.5);
-      // sun through the blade when it stands behind it, the sky's sheen on it when seen low
+      // sun through the blade when it stands behind it
       float back = pow(max(dot(-V_, uSunDir), 0.0), 2.0), sun_ = min(sunSeen, 1.0) * terrainShadowAt(vWorldPos);
       reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.1, 1.05, 0.5) * uLightColor * sun_ * (0.02 + 0.2 * back);
-      float fr = pow(1.0 - abs(dot(N_, V_)), 3.0) * smoothstep(0.3, 1.0, vHerb.x);
-      reflectedLight.indirectDiffuse += (uAmbient * 0.016 * fr + uLightColor * sun_ * pow(max(dot(N_, normalize(V_ + uSunDir)), 0.0), 40.0) * 0.03);
     }`,
   });
-  m.alphaToCoverage = true;
   return m;
 }
 

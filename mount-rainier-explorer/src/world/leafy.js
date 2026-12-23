@@ -57,7 +57,7 @@ export function leafyGeometry({ twigs = 48, leaves = 13, len = 0.05, wide = 0.5,
 
 export function leafyMaterial(atmo, key, sway) {
   return lambert(atmo, { side: THREE.DoubleSide }, {
-    key: `leafy-${key}`,
+    key: `leafy-${key}`, rough: 0.45, sheen: 0.8,
     vertexPars: 'attribute vec4 aLeaf;\nvarying vec4 vLeaf;\nvarying vec3 vTint;',
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -89,19 +89,19 @@ export function leafyMaterial(atmo, key, sway) {
           t = mix(t, l * vec3(0.75, 1.15, 0.28), 0.7 * step(own, 0.12));
         } else t *= mix(vec3(1.0), vec3(1.25, 1.12, 0.7), h3 * h3);` : 't *= mix(vec3(0.9, 1.0, 0.95), vec3(1.2, 1.1, 0.8), h3);'}
         t = mix(t, vec3(0.085, 0.06, 0.045), vLeaf.w);
+        gRough = mix(0.3 + 0.35 * fract(own * 13.7), 0.85, vLeaf.w);     // some leaves waxier than others; twigs dull
+        gHide = 1.0 - vLeaf.x;
         diffuseColor.rgb = t * vLeaf.x * (vTint.r > vTint.g * 1.25 ? 1.32 : 1.02);
       }`,
     normalFragment: 'normal = normalize(vNormal);',
     lightsEnd: /* glsl */ `{
-      vec3 V_ = normalize(cameraPosition - vWorldPos), N_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+      vec3 V_ = normalize(cameraPosition - vWorldPos);
       // how much sun actually lands here, read back from the shadowed direct light
       float got_ = dot(reflectedLight.directDiffuse, vec3(1.0)), full_ = dot(diffuseColor.rgb * uLightColor, vec3(1.0));
       float sun_ = clamp(got_ / max(full_ * 0.12, 1e-5), 0.0, 1.0) * vLeaf.x * (1.0 - vLeaf.w);
-      // light through the blade, and the waxy glint off it
+      // light through the blade
       float back_ = pow(max(dot(-V_, uSunDir), 0.0), 2.0);
       reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * sun_ * (0.05 + 0.6 * back_);
-      float sp_ = pow(max(dot(N_, normalize(V_ + uSunDir)), 0.0), 26.0) * step(0.35, fract(vLeaf.y * 13.7));
-      reflectedLight.indirectDiffuse += uLightColor * sun_ * sp_ * 0.035;
     }`,
   });
 }

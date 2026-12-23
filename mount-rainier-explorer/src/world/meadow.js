@@ -76,7 +76,7 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
 export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach = null) {
   const m = lambert(atmo, { map, alphaTest: 0.38, side: THREE.DoubleSide }, {
     key: `meadow-${key}${map.image.width}${inner ? '-inner' : ''}${reach ? '-reach' : ''}`,
-    uniforms: reach ? { uReach: reach } : {},
+    uniforms: reach ? { uReach: reach } : {}, rough: 0.55, sheen: 0.7, leaf: true,
     vertexPars: `attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;${reach ? '\nuniform vec3 uReach, uFocus;' : ''}`,
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -154,7 +154,6 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
       reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(1.0), vec3(1.12, 1.0, 0.7), back) * uLightColor * sun_ * (0.34 * back + 0.03) * vInfo.y;
     }`,
   });
-  m.alphaToCoverage = true;
   if (key === 'grass') m.defines = { LEAN: '' };
   return m;
 }

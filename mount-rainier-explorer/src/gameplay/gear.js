@@ -119,7 +119,7 @@ export function mesh(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   return m;
 }
 
-/** What the gear reflects: sky, sun, a dark treeline and the ground, prefiltered. Rebuilt as the light changes. */
+/** What the gear reflects: the captured sky (world/skylight.js), the sun, a dark treeline and the ground, prefiltered. Rebuilt as the light changes. */
 export class GearSky {
   constructor(renderer) {
     this.pmrem = renderer && new THREE.PMREMGenerator(renderer);
@@ -127,15 +127,12 @@ export class GearSky {
     this.scene = new THREE.Scene();
     this.mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false,
-      uniforms: { uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Color() }, uDir: { value: new THREE.Vector3(0, 1, 0) } },
+      uniforms: { uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Color() }, uDir: { value: new THREE.Vector3(0, 1, 0) }, tPano: { value: null } },
       vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: /* glsl */ `varying vec3 vD; uniform vec3 uSky, uSun, uDir;
+      fragmentShader: /* glsl */ `varying vec3 vD; uniform vec3 uSky, uSun, uDir; uniform sampler2D tPano;
         void main() {
           vec3 d = normalize(vD); float a = atan(d.x, d.z), s = max(0.0, dot(d, uDir));
-          vec3 lum = vec3(dot(uSky, vec3(0.33)));
-          vec3 sky = mix(mix(lum, uSky, 0.5) * 1.5, uSky * 0.8, smoothstep(0.0, 0.6, d.y));
-          float cl = sin(a * 3.0 + d.y * 4.0) * sin(a * 7.0 - d.y * 9.0) * 0.5 + 0.5;
-          sky += (lum * 1.1 + uSun * 0.16) * smoothstep(0.62, 0.95, cl) * smoothstep(0.08, 0.2, d.y) * smoothstep(0.75, 0.35, d.y);
+          vec3 sky = textureLod(tPano, vec2(a * 0.15915494 + 0.5, 1.0 - acos(clamp(d.y, -1.0, 1.0)) * 0.31830989), 1.0).rgb * 3.14159;
           sky += uSun * (0.35 * pow(s, 24.0) + 26.0 * smoothstep(0.9965, 0.9985, s));
           float tree = 0.06 + 0.02 * abs(sin(a * 17.0)) + 0.04 * abs(sin(a * 7.0)) + 0.04 * sin(a * 2.0);
           vec3 gnd = (uSky * 0.35 + uSun * 0.3 * max(uDir.y, 0.0)) * vec3(0.32, 0.27, 0.17);
@@ -152,6 +149,7 @@ export class GearSky {
     if (key === this.key) return;
     this.key = key;
     const u = this.mat.uniforms;
+    u.tPano.value = this.pano;
     u.uSky.value.copy(sky); u.uSun.value.copy(sun); u.uDir.value.copy(dir).normalize();
     const rt = this.pmrem.fromScene(this.scene, 0, 0.1, 20);
     this.rt?.dispose();

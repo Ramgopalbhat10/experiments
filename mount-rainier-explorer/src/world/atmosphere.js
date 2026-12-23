@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/noise.js';
+import { SkyLight } from './skylight.js';
 
 // Palettes keyed by sun elevation (degrees). Colours are authored in sRGB and
 // lean on Firewatch's graded skies: teal days, tangerine golden hours, violet dusks.
@@ -67,6 +68,7 @@ export class Atmosphere {
       uCloudShadow: { value: new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1) },
       uCloudShadowP: { value: new THREE.Vector4(0, 0, 0, 0) },
     };
+    SkyLight.declare(this.uniforms);
     this.uniforms.uCloudShadow.value.needsUpdate = true;
     this.sunColor = new THREE.Color();
     this.sunIntensity = 1;

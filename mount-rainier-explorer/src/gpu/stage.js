@@ -15,6 +15,7 @@ import { Daylight } from '../world/daylight.js';
 import { Terrain, TerrainShadow } from '../world/terrain.js';
 import { loadDetailTextures } from '../world/textures.js';
 import { Sky } from '../world/sky.js';
+import { SkyLight } from '../world/skylight.js';
 import { Post } from '../post.js';
 import { PLACES } from '../data/places.js';
 
@@ -79,7 +80,9 @@ export async function start(params) {
   const sky = new Sky(atmo);
   sky.mesh.renderOrder = 60;
   scene.add(terrain.group, sky.mesh);
-  const post = new Post(renderer, { ao: false });
+  const skylight = new SkyLight(renderer, atmo, sky);
+  const post = new Post(renderer, { ao: params.get('q') !== 'low', taa: params.get('taa') !== '0', blur: params.get('mblur') !== '0' });
+  post.attach(u);
 
   const [sx, sz] = geo.toWorld(46.8529, -121.7604);
   const eye = { yaw: 0, pitch: 0, up: 1.7 };
@@ -113,6 +116,7 @@ export async function start(params) {
     camera.updateMatrixWorld();
     phys.update(camera);
     light.update(camera);
+    skylight.update(hemi, params.has('hold'));
     sun.position.copy(p).addScaledVector(atmo.lightDir, 400);
     sun.target.position.copy(p);
     u.uFocus.value.copy(p);
@@ -125,6 +129,7 @@ export async function start(params) {
     post.render(scene, camera, time, {
       sun: { uv: sunUV.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5), strength: rays * Math.sqrt(1.85 / light.exposure), color: atmo.sunColor },
       grade: light.grade(),
+      sunDir: atmo.lightDir,
     });
   }
   if (!params.has("hold")) step(0);

@@ -333,14 +333,18 @@ export class Structures {
         }
         else if (surf == 4) diffuseColor.rgb = vB.x > 1.5 ? base * 0.55 * (0.8 + 0.4 * vnoise(vec2(vB.y * 9.0, vB.z * 1.3))) : vW.y < 0.0 ? vec3(0.055, 0.17, 0.12) : vec3(0.36, 0.33, 0.27);
         else {
-          // glass: dark rooms behind, the sky reflected more at grazing angles
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          vec3 n = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
-          float fres = pow(1.0 - abs(dot(V, n)), 3.0);
+          // glass: dark rooms behind, and what is in front mirrored off both its faces. No pane hangs quite true
           vec3 room = mix(vec3(0.02, 0.022, 0.025), vec3(0.06, 0.05, 0.04), hash12(winCell + 1.3));
-          vec3 sky = mix(uHorizon, uZenith, 0.3);
-          sky = mix(vec3(dot(sky, vec3(0.333))), sky, 0.45) * 0.6;
-          diffuseColor.rgb = mix(room, sky, 0.12 + 0.5 * fres);
+          diffuseColor.rgb = room;
+          gRough = 0.05; gSheen = 1.9;
+          {
+            // an upright pane looks out level: at the trees and hills across from it, and over them at a strip of sky
+            vec3 V = normalize(cameraPosition - vWorldPos), n = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+            n += (vec3(hash12(winCell), hash12(winCell + 5.1), hash12(winCell + 9.7)) - 0.5) * 0.07;
+            vec3 R = reflect(-V, normalize(n));
+            float az = atan(R.x, R.z), top = 0.1 + 0.16 * vnoise(vec2(az * 3.0, 4.0)) + 0.09 * vnoise(vec2(az * 26.0, R.y * 14.0));
+            gHide = 0.93 * (1.0 - smoothstep(top - 0.03, top + 0.03, R.y));
+          }
           vWin = step(0.35, hash12(winCell + 3.7));
         }
         if (surf == 2 && uSeason > 1.5) {
@@ -355,8 +359,11 @@ export class Structures {
           diffuseColor.rgb *= wallAO * mix(0.55, 1.0, smoothstep(-0.2, 0.9, vB.z));
         }`,
       normalFragment: `
+        if (surf == 3) normal = normalize(normal + (vec3(hash12(winCell), hash12(winCell + 5.1), hash12(winCell + 9.7)) - 0.5) * 0.035);
         if (surf <= 2) {
-          vec3 mapN = (surf == 0 ? texture2D(uStoneN, suv) : surf == 1 ? texture2D(uWallN, suv) : texture2D(uRoofN, suv)).xyz * 2.0 - 1.0;
+          vec4 packN = surf == 0 ? texture2D(uStoneN, suv) : surf == 1 ? texture2D(uWallN, suv) : texture2D(uRoofN, suv);
+          gRough = mix(packN.a, 0.8, snowRoof);
+          vec3 mapN = packN.xyz * 2.0 - 1.0;
           vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
           vec2 st0 = dFdx(suv), st1 = dFdy(suv);
           vec3 N0 = normalize(normal);

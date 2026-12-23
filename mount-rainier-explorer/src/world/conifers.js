@@ -296,7 +296,7 @@ export function leafyTree({ seed = 5, stems = 3, reach = 1, thick = 1, twigs = 5
 /** Broad leaves from the maple atlas: the scan's own autumn colours, leaned toward the tree's. */
 export function leafMaterial(atmo, map, key, sway) {
   const m = lambert(atmo, { map, alphaTest: 0.42, side: THREE.DoubleSide }, {
-    key: `mapleleaf-${key}`,
+    key: `mapleleaf-${key}`, rough: 0.5, sheen: 0.8, leaf: true,
     vertexPars: 'attribute vec3 aInfo;\nvarying vec3 vInfo;\nvarying vec3 vTint;',
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -344,7 +344,6 @@ export function leafMaterial(atmo, map, key, sway) {
       reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmbient * vec3(0.075, 0.065, 0.035) * (0.4 + 0.6 * under);
     }`,
   });
-  m.alphaToCoverage = true;
   return m;
 }
 
@@ -486,7 +485,7 @@ export class FarTrees {
       // hold the crown's coverage as the mips average it away
       float alpha_ = tC.a * (1.0 + lod_ * 0.42);`;
     const mat = lambert(atmo, { alphaTest: 0.5, side: THREE.DoubleSide }, {
-      key: 'far-tree', uniforms: own,
+      key: 'far-tree', rough: 0.7, sheen: 0.5, leaf: true, uniforms: own,
       vertexPars: `attribute vec3 aBase, aTint; varying vec3 vTint; ${VIEW_GLSL}`,
       vertexBegin: 'transformed = treeQuad(position.xy, aBase, cameraPosition - (aBase + vec3(0.0, 0.5 * aTree.w, 0.0))); vTint = aTint;',
       fragmentPars: `varying vec3 vTint; varying vec2 vUa, vUb, vYaw; varying float vMixV;
@@ -508,7 +507,6 @@ export class FarTrees {
           reflectedLight.indirectDiffuse += diffuseColor.rgb * uLightColor * terrainShadowAt(vWorldPos) * mix(0.3, 1.0, min(sunSeen, 1.0)) * (0.16 * back + 0.02);
         }`,
     });
-    mat.alphaToCoverage = true;
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = !far;

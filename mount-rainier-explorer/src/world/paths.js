@@ -1,5 +1,6 @@
 import { work } from '../core/work.js';
 import { WET_PARS, WET_LIGHT } from '../shaders/wet.glsl.js';
+import { MIRROR_GLSL } from '../shaders/mirror.glsl.js';
 import * as THREE from 'three';
 import { lambert } from './materials.js';
 import { ROCK_GLSL } from '../shaders/common.glsl.js';
@@ -164,7 +165,7 @@ export class PathNetwork {
     };
     this.trailMat = lambert(this.atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
       ...common,
-      key: 'trail',
+      key: 'trail', decal: true, rough: 0.82,
       pullToCamera: 0.9992,
       vertexPars: 'attribute vec2 aRib; attribute float aKind, aEnd; varying vec2 vRib; varying float vKind, vEnd;',
       vertexBegin: 'vRib = aRib; vKind = aKind; vEnd = aEnd;',
@@ -197,7 +198,7 @@ export class PathNetwork {
           vec3 sc = texture2D(uTrC, vWorldPos.xz / 2.2).rgb / vec3(0.3, 0.224, 0.151);
           if (vKind > 2.5) sc = vec3(0.6 + 0.4 * dot(sc, vec3(0.333)));
           diffuseColor.rgb *= mix(vec3(1.0), sc, near * 0.85);
-          vec2 tn = texture2D(uTrN, vWorldPos.xz / 2.2).xy * 2.0 - 1.0;
+          vec4 tm = texture2D(uTrN, vWorldPos.xz / 2.2); vec2 tn = tm.xy * 2.0 - 1.0; gRough = mix(gRough, tm.a, near);
           gTrP = vec3(tn.x, 0.0, -tn.y) * near * (vKind > 2.5 ? 0.25 : 0.8);
         }
         #endif
@@ -228,7 +229,7 @@ export class PathNetwork {
     this.ropeMat = new THREE.LineBasicMaterial({ color: this.ropeBase.clone() });
     this.roadMat = lambert(this.atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
       ...common,
-      key: 'road',
+      key: 'road', decal: true, rough: 0.8,
       pullToCamera: 0.9993,
       vertexPars: 'attribute vec2 aRib; attribute float aKind, aEnd; varying vec2 vRib; varying float vKind, vEnd;',
       vertexBegin: 'vRib = aRib; vKind = aKind; vEnd = aEnd;',
@@ -256,7 +257,7 @@ export class PathNetwork {
           float g = dot(sc, vec3(0.3, 0.45, 0.25));
           vec3 grit = vKind > 1.5 ? vec3(0.55 + 0.45 * g) : mix(vec3(g), sc, 0.45);
           c *= mix(vec3(1.0), grit, near);
-          vec2 tn = texture2D(uTrN, vWorldPos.xz / 3.1).xy * 2.0 - 1.0;
+          vec4 tm = texture2D(uTrN, vWorldPos.xz / 3.1); vec2 tn = tm.xy * 2.0 - 1.0; gRough = mix(gRough, tm.a, near);
           gTrP = vec3(tn.x, 0.0, -tn.y) * near * (vKind > 1.5 ? 0.2 : 0.6);
         }
         #endif
@@ -277,12 +278,12 @@ export class PathNetwork {
     if (this.detail) this.roadMat.defines = { USE_DETAIL: '' };
     this.streamMat = lambert(this.atmo, { color: 0xffffff, transparent: true, depthWrite: false }, {
       ...common,
-      key: 'stream',
+      key: 'stream', decal: true, rough: 0.3,
       pullToCamera: 0.9991,
       vertexPars: `${common.vertexPars} attribute float aKind; varying vec3 vRibN; varying float vRibW;`,
       vertexBegin: `${common.vertexBegin} vRibN = normal; vRibW = aKind;`,
       uniforms: { uRvC: { value: this.detail?.riverColor || null } },
-      fragmentPars: `${common.fragmentPars} varying vec3 vRibN; varying float vRibW; uniform vec3 uAmbient; uniform sampler2D uRvC; vec3 gSky = vec3(0.0);`,
+      fragmentPars: `${common.fragmentPars} varying vec3 vRibN; varying float vRibW; uniform vec3 uAmbient; uniform sampler2D uRvC; vec3 gSky = vec3(0.0), gTo = vec3(0.0); float gCut = 0.0, gGlit = 0.0;\n${MIRROR_GLSL}`,
       colorFragment: /* glsl */ `
         vec2 q = vec2((vRib.x - 0.5) * vRibW, vRib.y);     // metres: across, along the current
         float t = uTime, camD = length(vWorldPos - cameraPosition), near = 1.0 - smoothstep(40.0, 200.0, camD);
@@ -323,16 +324,17 @@ export class PathNetwork {
         vec3 Rf = reflect(-V, N);
         // in the forest a stream mirrors its dark banks; only what looks steeply up finds the sky
         float hi_ = smoothstep(1450.0, 1650.0, vWorldPos.y), wood = 1.0 - smoothstep(mix(0.26, 0.05, hi_), mix(0.85, 0.36, hi_), Rf.y + 0.12 * (n1 - 0.5));
-        gSky = mix(mix(uHorizon, uZenith, clamp(Rf.y * 1.6, 0.0, 1.0)), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.9) * fr * 0.62;
+        gSky = mix(skyMirror(vec3(Rf.x, abs(Rf.y), Rf.z), 0.1), uAmbient * mix(vec3(0.035, 0.05, 0.032), vec3(0.06, 0.058, 0.05), hi_), wood * 0.9);
         gSky = mix(gSky, vec3(dot(gSky, vec3(0.3, 0.55, 0.15))), mix(0.65, 0.35, hi_));
-        gSky += pow(max(dot(Rf, uSunDir), 0.0), 220.0) * uSunColor * 2.2 * terrainShadowAt(vWorldPos) * near;
+        gTo = Rf; gCut = fr * 0.8;
+        gGlit = pow(max(dot(Rf, uSunDir), 0.0), 700.0) * (0.02 + fr) * 90.0 * near;     // the sun on the ripples
         // down a rock step it is no longer a stream but a few white threads
         float step_ = smoothstep(0.86, 0.7, normalize(vRibN).y);
         float thr_ = smoothstep(0.42, 0.72, vnoise(vec2(q.x * 4.0 + 3.0 * vnoise(vec2(q.y * 0.35, 4.0)), q.y * 0.45 - t * 2.4)) * 0.6 + vnoise(vec2(q.x * 11.0, q.y * 1.2 - t * 4.5)) * 0.4);
         foam = mix(foam, thr_, step_);
         c = mix(c, vec3(0.62, 0.65, 0.65), foam * 0.86);
         float water = smoothstep(-0.015, 0.03, ed);
-        gSky *= water * (1.0 - foam) * (1.0 - 0.85 * step_);
+        gCut *= water * (1.0 - foam) * (1.0 - 0.85 * step_); gGlit *= water * (1.0 - foam); gSheen = 1.0 - water;
         c = mix(wet, c, water);
         // the margin: washed gravel thinning out into the turf
         float bank = smoothstep(-0.62, -0.12, ed + (vnoise(vWorldPos.xz * 3.1) - 0.5) * 0.5) * smoothstep(0.0, 0.07, min(vRib.x, 1.0 - vRib.x));
@@ -341,7 +343,11 @@ export class PathNetwork {
         if (uSeason > 1.5) diffuseColor.a *= mix(1.0, smoothstep(0.02, 0.12, ed), smoothstep(480.0, 860.0, vWorldPos.y));   // snow to the water's edge
         ${THIN}
       `,
-      lightsEnd: 'reflectedLight.indirectDiffuse += gSky;',
+      lightsEnd: `{
+        vec4 met_ = gCut > 0.004 ? screenMirror(vWorldPos, gTo) : vec4(0.0);
+        reflectedLight.indirectSpecular += mix(gSky, met_.rgb, met_.a) * gCut;
+        reflectedLight.directSpecular += directionalLights[0].color * (gGlit * min(sunSeen, 1.0) * sunThru_);
+      }`,
     });
   }
 
