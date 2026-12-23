@@ -217,6 +217,7 @@ async function boot() {
   setProgress(0.7, 'Tracing trails and creeks…');
   await frame();
   const props = await propsLoad, rocks = soft ? rockProps() : props;
+  { const g = new Uint8Array(129024); (await bloodLoad).call('park_grain', [(await bloodLoad).out(g)]); const t = new THREE.DataTexture(g.slice(0, 32768), 128, 128, THREE.RGFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; atmo.uniforms.uGrain = { value: t }; }   // small leaves, for bushes seen from close by
   const paths = new PathNetwork(features, hf, atmo, await bloodLoad, { detail, props: rocks });
   scene.add(paths.group);
   const vegetation = new Vegetation(hf, paths, atmo, quality, renderer, props);

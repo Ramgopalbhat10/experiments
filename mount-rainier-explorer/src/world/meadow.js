@@ -79,7 +79,7 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
 export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach = null) {
   const m = lambert(atmo, { map, alphaTest: 0.38, side: THREE.DoubleSide }, {
     key: `meadow-${key}${map.image.width}${inner ? '-inner' : ''}${reach ? '-reach' : ''}`,
-    uniforms: reach ? { uReach: reach } : {}, rough: 0.55, sheen: 0.7, leaf: true,
+    uniforms: { ...(reach ? { uReach: reach } : {}), ...(key === 'grass' ? {} : { uGrain: atmo.uniforms.uGrain }) }, rough: 0.55, sheen: 0.7, leaf: true,
     vertexPars: `attribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vTint;${key === 'grass' ? '\nattribute vec2 aCard;\nvarying vec2 vCard;' : ''}${reach ? '\nuniform vec3 uReach, uFocus;' : ''}`,
     colorVertex: 'vColor.rgb = vec3(1.0);',
     vertexBegin: /* glsl */ `
@@ -97,7 +97,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         ${inner ? `// near the eye modelled leaves take over (leafy.js) and the cards draw in behind them
         float in_ = 1.0 - smoothstep(${(LEAFY_REACH - 5).toFixed(1)}, ${(LEAFY_REACH - 1).toFixed(1)}, distance(cameraPosition, instanceMatrix[3].xyz));
         transformed *= 1.0 - ${inner.toFixed(2)} * in_;
-        vTint *= 1.0 - 0.55 * in_;` : ''}
+        vTint *= 1.0 - 0.3 * in_;` : ''}
         #ifdef LEAN
         {
           // seen from above, upright cards go edge-on: let the blades fall away from the eye
@@ -107,7 +107,7 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         }
         #endif
       }${reach ? reachGLSL : ''}`,
-    fragmentPars: `${key === 'grass' ? 'varying vec2 vCard;' : ''}varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;\nuniform float uSeason;`,
+    fragmentPars: `${key === 'grass' ? 'varying vec2 vCard;' : ''}varying vec2 vInfo;\nvarying vec3 vTint;\nuniform vec3 uLightColor;\nuniform float uSeason;${key === 'grass' ? '' : '\nuniform sampler2D uGrain;'}`,
     colorFragment: /* glsl */ `
       {
         ${key === 'grass' ? `// a tuft: its blades come up close together and fan out
@@ -136,6 +136,13 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         ${key === 'heath' ? 'tint = stem = tint * vec3(0.8, 0.84, 0.72);' : ''}
         tint *= mix(1.0, ${key === 'heath' ? '0.35 + 1.25' : '0.6 + 0.55'} * smoothstep(0.2, 0.8, sp_), 1.0 - smoothstep(12.0, 40.0, length(vWorldPos - cameraPosition)));
         ${key === 'heath' ? 'stem = tint;' : ''}`}
+        ${key === 'grass' ? '' : `// from close by the scan is a blur between the modelled leaves: smaller ones, drawn in Blood (grain.blood), give it back its edges
+        float cl_ = 1.0 - smoothstep(4.0, 11.0, length(vWorldPos - cameraPosition));
+        if (cl_ > 0.0) {
+          vec2 gr_ = texture2D(uGrain, vMapUv * ${key === 'heath' ? '9.0' : '4.0'}).rg;
+          tint *= mix(1.0, 0.1 + 3.0 * gr_.g * gr_.g, cl_); stem *= mix(1.0, 0.5 + gr_.g, cl_);
+          diffuseColor.a = mix(diffuseColor.a, clamp((diffuseColor.a * 1.2 + gr_.r - 1.0) * 3.0 + 0.5, 0.0, 1.0) * min(1.0, diffuseColor.a * 6.0), cl_);
+        }`}
         diffuseColor.rgb = mix(stem, tint, leaf) * foot;
         // hold the cut-out's coverage as it shrinks into the mip chain
         diffuseColor.a *= 1.0 + mip * ${key === 'grass' ? '0.3' : '0.16'};
@@ -208,7 +215,7 @@ export class MeadowCarpet {
     const G = (side, top, o) => plantGeometry(M, side, top, o);
     // [width, height] of each kind, close by and further out
     this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], [
-      { geo: G('shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), mat: material('shrub', twig, 0.05, 0.5, 0.2, N) },
+      { geo: G('shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), mat: material('shrub', twig, 0.05, 0.75, 0.2, N) },
       { geo: G('heath_side', 'heath_top', { ...heathCards, seed: 8 }), mat: material('heath', 'vTint', 0.015, 0.55, 0.14, N) },
       { geo: G('grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), mat: material('grass', straw, 0.13, 0.5, 0, N) },
     ]);

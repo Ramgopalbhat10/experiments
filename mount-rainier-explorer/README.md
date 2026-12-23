@@ -52,16 +52,23 @@ Measured in Chromium on a 4-core machine without a graphics card:
 | First visit | 16 MB of files (about 13 MB compressed) | 36 MB of files |
 | Later visits | nothing: `sw.js` answers from its own store | nothing |
 | Graphics memory | none | about 240 MB, of which textures are about 125 MB |
-| Memory, whole browser | about 1.1 GB; 0.85 GB with `?lite=small` | not measured on a real card |
+| Memory, whole browser | about 0.86 GB at 960 × 540; 0.76 GB with `?lite=small` | not measured on a real card |
 
-- **Textures** ship as WebP and are packed into the graphics card's own BC formats while the game loads, by a small C++ encoder compiled to WebAssembly (`src/tex/squeeze.cpp`, `sh src/tex/build.sh`). They stay packed in memory.
-- **Waterfall gorges** are shaped by a small [Blood](https://blood-lang.org/) module (`src/land/gorge/gorge.blood`, 28 KB of WebAssembly) in a worker as you walk. Building the eight largest took 3.6 s of the page's own time in JavaScript and takes 1.4 s now. Blood is young and promises no compatibility yet, so the built file is kept here and the game never needs the compiler; `build.sh` beside it says what a rebuild needs.
+- **Textures** ship as WebP and are packed into the graphics card's own BC formats while the game loads, in workers. They stay packed in memory.
+- **[Blood](https://blood-lang.org/)** does the heavy lifting outside the renderers: one 97 KB module (30 KB compressed), `src/blood/park.wasm`, holds
+  - `heights.blood` and `cover.blood`: unpacking the ground, 16 bits a height, and what grows on it;
+  - `squeeze.blood`: the texture packer (as fast as the C++ it replaced on most formats, within 0.4% of its bytes);
+  - `gorge.blood`: the ground of a waterfall's gorge, shaped in a worker as you walk. Building the eight largest took 3.6 s of the page's own time in JavaScript and takes 1.4 s now;
+  - `lens.blood`: the lens blur of the renderer that needs no graphics card, four pixels at a time;
+  - `grain.blood`: small patterns of leaves, grass and grit, made in 5 ms at the start instead of downloaded, that keep near plants and ground crisp.
+
+  Blood is young and promises no compatibility yet, so the built file is kept here and the game never needs the compiler; `src/blood/build.sh` checks, tests and rebuilds it.
 - **The land** is a lossless height file with its own coder (`src/land`), written by `tools/pack_land.py`.
 - **`sw.js`** keeps the game's files after the first visit and fetches a new release quietly in the background. On localhost it always serves the latest; add `?store` to try it there.
 
 ## Without a graphics card
 
-Browsers without a GPU fall back to emulating one, which took about two seconds a frame here. So the game brings its own renderer for that case: about 160 KB of C++ in `src/lite/engine`, compiled to WebAssembly with SIMD and threads, that knows this one landscape and nothing else.
+Browsers without a GPU fall back to emulating one, which took about two seconds a frame here. So the game brings its own renderer for that case: about 190 KB of C++ in `src/lite/engine`, compiled to WebAssembly with SIMD and threads, that knows this one landscape and nothing else.
 
 - `soft.js` stands in for three.js's renderer: the game, its world and its physics are the same, and each frame it hands over a list of what is where. `dress.js` tells the C++ side how each material looks.
 - The ground is ray-marched a column at a time over a clipmap that is lit in the background. Plants are pictures of the real models from many sides, each with normals, so the sun still lights them. The far view and sky are a panorama, repainted as you walk and as the light changes.
@@ -70,7 +77,7 @@ Browsers without a GPU fall back to emulating one, which took about two seconds 
 
 Rebuild with `sh src/lite/engine/build.sh` (clang 18 with wasm-ld). The plant pictures come from `tools/lite`.
 
-It is simpler than the full picture: close ground is softer, there are no puddles, and shadows have harder edges.
+It is simpler than the full picture: there are no puddles, and shadows have harder edges.
 
 ## Controls
 
@@ -197,8 +204,8 @@ src/perf.js           GPU timer, resolution governor, benchmark
 src/shadows.js        cached sun shadow maps; src/core/work.js: per-frame building budget
 src/gpu/              the WebGPU renderer (see below)
 src/lite/             the renderer for machines without a graphics card: C++ in engine/, compiled to WebAssembly
-src/land/gorge/       the ground of a waterfall's gorge, written in Blood and compiled to WebAssembly
-src/tex/              texture packing in WebAssembly
+src/blood/            what is written in Blood: heights, land cover, texture packing, gorges, lens, close-up patterns
+src/tex/              textures: loading, and the worker that packs them
 src/land/             the height file's coder
 sw.js                 keeps the game after the first visit; adds the headers threads need
 src/post.js           occlusion and contact shadows, temporal anti-aliasing, motion blur, bloom, light shafts,
@@ -248,7 +255,7 @@ Every object goes through one pipeline. World materials share `lambert()` / `sty
 5. **Air.** Physically based scattering, valley mist, light shafts, volumetric clouds.
 6. **Temporal anti-aliasing** that also upscales: the scene is drawn at 60–100% size, as the governor sees fit, and resolved at full size.
 7. **Motion blur** along each pixel's velocity (camera and the hiker's limbs), a six-level bloom, exposure adaptation, AgX tone mapping, a light sharpen and grain.
-8. **A camera's lens**: with the camera raised (`5`) the picture focuses by itself on what is in the middle and blurs by real optics (f/1.8, 40° view); the binoculars and first-person close-ups do so more gently. Not in the renderer for machines without a graphics card.
+8. **A camera's lens**: with the camera raised (`5`) the picture focuses by itself on what is in the middle and blurs by real optics (f/1.8, 40° view); the binoculars and first-person close-ups do so more gently. Without a graphics card the lens works when framing a photo or standing still.
 
 Swaying plants and falling water have no motion vectors of their own, and screen-space reflections only know what was on screen.
 

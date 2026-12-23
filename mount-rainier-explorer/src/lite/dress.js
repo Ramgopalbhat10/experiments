@@ -38,7 +38,7 @@ export function dress({ assets, atmo, hf, paths, lakes, falls, structures, camp,
   L(lakes.material, { water: true, color: (g, v, o) => { o[0] = o[1] = o[2] = 0; } });
   soft.post({ do: 'lakes', list: lakes.lakes.map((l) => [l.cx, l.cz, Math.hypot(l.maxX - l.minX, l.maxZ - l.minZ) / 2 + 40, l.level]) });
   const C = falls.cascades;
-  L(C.waterMat, { map: 'strand', blend: true, foam: true, scroll: [0, -0.42], uv: (g, v, o) => { const a = g.attributes.aFlow; o[0] = a.getX(v) * 0.5 + 0.5; o[1] = a.getY(v) * 0.42 + Math.floor(a.getZ(v) / 2 + 0.1) * 0.37; },
+  L(C.waterMat, { map: 'strand', blend: true, foam: true, scroll: [0, -0.42], uv: (g, v, o) => { const a = g.attributes.aFlow; o[0] = a.getX(v) * 0.5 + 0.5; o[1] = a.getY(v) * 0.42 + Math.floor(a.getZ(v) / 2 + 0.1) * 17.37; },
     color: (g, v, o) => { const a = g.attributes.aFlow, z = a.getZ(v), f = z - 2 * Math.floor(z / 2 + 0.1); o[0] = o[1] = 0.95; o[2] = Math.min(1, a.getY(v)) * (0.95 - 0.12 * f); } });
   L(C.veilMat, { map: 'web', blend: true, foam: true, scroll: [0, -1.25], uv: (g, v, o) => { const a = g.attributes.aVeil; o[0] = a.getX(v) / 3.1; o[1] = a.getY(v) / 4.4; },
     color: (g, v, o) => { const a = g.attributes.aVeil; o[0] = o[1] = 0.94; o[2] = sm(0.03, 0.5, a.getZ(v)) * 0.85; } });

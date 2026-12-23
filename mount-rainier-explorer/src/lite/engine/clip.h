@@ -4,7 +4,7 @@
 #pragma once
 #include "ground.h"
 #include "clouds.h"
-struct Light { f3 sun, sunC, up, down; float expo, dir2; f3 wood; };   // direction, irradiance, sky and ground light, exposure
+struct Light { f3 sun, sunC, up, down; float expo, dir2; f3 wood; float level() const { return expo * mx(luma(sunC) * mx(sun.y, 0.02f) + luma(up), 1e-9f); } };   // direction, irradiance, sky and ground light, exposure
 struct TerrainShade {                       // height of the shadow over every point: below it, no sun
   enum { N = 1024 }; float *S; const World *W; f3 sun; bool ready = false;
   void init(const World *w) { W = w; S = (float *)alloc(N * N * 4); }
@@ -86,8 +86,9 @@ struct Clip {
       float nl = mx(nx * Q.sun.x + ny * Q.sun.y + nz * Q.sun.z, 0) * s, cover = 1 - 0.35f * fst * (t < 3 ? 1 : 0); f3 li = Q.sunC * nl + mix(Q.down, Q.up, ny * 0.5f + 0.5f) * cover; if (snow > 0) li += Q.up * (0.12f * snow);
       v.lit[q] = pack11(c * li * kE);
     }
-    v.ex[k] = Q.expo; v.sc[k] = 1;
+    v.ex[k] = Q.level(); v.sc[k] = 1;
   }
+  // what was lit in another hour's light is shown at this hour's brightness until its turn comes
   void expose(float e) { for (int l = 0; l < LV; l++) for (int k = 0; k < NB * NB; k++) if (lv[l].ready[k]) lv[l].sc[k] = sqf(e / lv[l].ex[k]); }
   // relight: levels up to `top`, blocks around the eye first
   void spoil(int top) { for (int l = 0; l <= top; l++) for (int k = 0; k < NB * NB; k++) if (lv[l].ready[k] && !lv[l].stale[k]) { lv[l].stale[k] = 1; lv[l].ns++; } }

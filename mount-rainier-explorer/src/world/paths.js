@@ -384,7 +384,8 @@ export class PathNetwork {
       if (road && hf.baseHeightAt(cx, cz) - hf.heightAt(cx, cz) > 2) continue;   // (a bridge has its own deck)
       const [hl, hr] = road ? graded(hf, cx, cz, lx, lz, rx, rz) : [hf.heightAt(lx, lz), hf.heightAt(rx, rz)];
       const u = Math.max(0, Math.min(1, 0.5 + ((x - cx) * tz - (z - cz) * tx) / ln.w)), k = Math.min(1, edge / (road ? 0.45 : ln.w * 0.25));
-      top = Math.max(top, y + (hl + (hr - hl) * u + LIFT - y) * k);
+      const tip = road ? 1 : Math.min(1, (s ? 9 : t) / 2.5, (s + 4 < p.length ? 9 : l - t) / 2.5);   // (a trail's ends lie on the ground)
+      top = Math.max(top, y + (hl + (hr - hl) * u + LIFT * tip - y) * k);
     }
     return Math.min(top, y + 0.7);
   }
@@ -479,7 +480,7 @@ export class PathNetwork {
         }
         if (ln.type === 'stream') this._bedStones(pts, ln, edges);
         const last = ln.pts.length / 2 - 1, open = (i) => ln.type !== 'stream' && !this.nearest(ln.pts[i * 2], ln.pts[i * 2 + 1], 1.5, (l) => l !== ln && l.type !== 'stream');
-        buckets[ln.type].add(pts, ln.w, this.hf, ln.type === 'road' ? ln.kind : ln.type === 'stream' ? ln.w : ln.paved ? 3 : 0, ln.type, [s0 === 0 && open(0), s1 === last && open(last)]);
+        buckets[ln.type].add(pts, ln.w, this.hf, ln.type === 'road' ? ln.kind : ln.type === 'stream' ? ln.w : ln.paved ? 3 : 0, ln.type, [s0 === 0 && open(0), s1 === last && open(last)], [s0 === 0, s1 === last]);
         if (ln.type === 'trail') this._edges(pts, ln, edges);
       };
       flush();
@@ -680,8 +681,8 @@ class RibbonBuilder {
     this.idx = [];
   }
 
-  /** `loose`: does the line stop in the open at its start, at its end? */
-  add(pts, width, hf, kind, type, loose = [false, false]) {
+  /** `loose`: does the line stop in the open at its start, at its end? `tips`: does it start or end here at all (not just this chunk's piece of it)? */
+  add(pts, width, hf, kind, type, loose = [false, false], tips = [false, false]) {
     const step = type === 'road' ? (kind > 1.5 ? 4 : 1.3) : type === 'stream' ? 1.4 : 2.5;
     if (type === 'stream') { width *= BANKS; kind = width; }
     // resample the polyline
@@ -708,7 +709,7 @@ class RibbonBuilder {
     if (count < 2) return;
     const base = this.pos.length / 3;
     let along = 0;
-    const lift = type === 'stream' ? 0.15 : LIFT;
+    const lift = type === 'stream' ? 0.15 : LIFT, C = type === 'stream' ? 2 : 4;   // (points across)
     for (let i = 0; i < count; i++) {
       const ip = Math.max(i - 1, 0), inx = Math.min(i + 1, count - 1);
       let tx = rs[inx * 2] - rs[ip * 2], tz = rs[inx * 2 + 1] - rs[ip * 2 + 1];
@@ -721,12 +722,13 @@ class RibbonBuilder {
       let hl = hf.heightAt(lx, lz), hr = hf.heightAt(rx, rz);
       if (type === 'stream') { const hc = hf.heightAt(x, z); hl = Math.min(hl, hc + 0.3); hr = Math.min(hr, hc + 0.3); }
       if (type === 'road') [hl, hr] = graded(hf, x, z, lx, lz, rx, rz);
-      this.pos.push(lx, hl + lift, lz, rx, hr + lift, rz);
       hf.normalAt(x, z, _n);
-      this.nrm.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);
-      this.rib.push(0, along, 1, along);
-      this.kind.push(kind, kind);
-      this.end.push(along, along);
+      const put = (u, y) => { this.pos.push(lx + (rx - lx) * u, y, lz + (rz - lz) * u); this.nrm.push(_n.x, _n.y, _n.z); this.rib.push(u, along); this.kind.push(kind); this.end.push(along); };
+      if (C === 2) { put(0, hl + lift); put(1, hr + lift); }
+      else {   // its shoulders come down to the ground (see surfaceAt)
+        const q = type === 'road' ? 0.45 / width : 0.25, up = type === 'trail' && ((!i && tips[0]) || (i === count - 1 && tips[1])) ? 0 : lift;
+        put(0, hf.heightAt(lx, lz) - 0.04); put(q, hl + (hr - hl) * q + up); put(1 - q, hr + (hl - hr) * q + up); put(1, hf.heightAt(rx, rz) - 0.04);
+      }
       // no trail is painted down a cliff
       const nx_ = rs[inx * 2], nz_ = rs[inx * 2 + 1], cliff = type !== 'stream' && i < count - 1 && Math.abs(hf.heightAt(nx_, nz_) - hf.heightAt(x, z)) > 1.1 * Math.hypot(nx_ - x, nz_ - z);
       // nor one along a river bed under its bridge
@@ -735,12 +737,11 @@ class RibbonBuilder {
         // over a gorge the stone bridge has its own roadway
         : type === 'road' && hf.baseHeightAt(mx, mz) - hf.heightAt(mx, mz) > 2;
       if (i < count - 1 && !cliff && !under && !this.skip?.((x + nx_) / 2, (z + nz_) / 2, kind)) {
-        const a = base + i * 2;
-        this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        for (let j = 0; j < C - 1; j++) { const a = base + i * C + j; this.idx.push(a, a + C, a + 1, a + 1, a + C, a + C + 1); }
       }
     }
     // metres from an open end, up to four
-    for (let v = base; v < base + count * 2; v++) this.end[v] = Math.min(4, loose[0] ? this.end[v] : 4, loose[1] ? along - this.end[v] : 4);
+    for (let v = base; v < base + count * C; v++) this.end[v] = Math.min(4, loose[0] ? this.end[v] : 4, loose[1] ? along - this.end[v] : 4);
   }
 
   build() {

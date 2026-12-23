@@ -147,7 +147,8 @@ export class Post {
           float fall = 1.0 - smoothstep(0.4 * R * R, R * R, vv);
           ao += max(0.0, vn - 0.03 * R) / (vv + 0.02 * R * R) * R * fall;
         }
-        ao = clamp(1.0 - uIntensity * ao / float(S), 0.0, 1.0);
+        ao *= uIntensity / float(S);
+        ao = 1.0 / (1.0 + ao * (1.0 + 0.6 * ao));   // (never black: light comes through leaves and off the ground)
         return mix(ao, 1.0, smoothstep(140.0, 260.0, z));
       }
       // walk toward the sun across the picture: whatever comes in front of the ray, close enough to be the

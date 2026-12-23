@@ -67,7 +67,8 @@ OUTL static void doPick(const Pick &p) {
   switch (p.k) { case 0: TR.job(p.a); break; case 1: C.paint(p.a, p.b); break; case 2: S.viewRows(p.a * 4, imn(Sky::SH, p.a * 4 + 4)); break; case 3: S.airRows(p.a * 4, imn(Sky::AZ, p.a * 4 + 4)); break; case 4: P.cloudColumns(paB, p.a * 2, p.a * 2 + 2); break; case 5: for (int c = p.a * 8; c < p.a * 8 + 8; c++) P.column(paB, c); break; case 6: C.light(p.a, p.b); break; }
 }
 static int lastK = 0;
-static bool slow() { lock(); Pick p; bool ok = pick(p); if (ok) ADD(busy, 1); unlock(); if (!ok) return false; if (NT) lastK = p.k; doPick(p); lastK = p.k * 100 + (p.k == 1 ? p.a : 0); lock(); if (p.k == 0) sh.ended++; else if (p.k >= 2 && p.k <= 5) { Stage &s = pa[p.k - 2]; s.ended++; if (s.ended == s.n && paStep < 3) paStep++; } ADD(busy, -1); unlock(); return true; }
+static float lumAt[2] = {1, 1};   // how bright the hour was that each far view was painted in
+static bool slow() { lock(); Pick p; bool ok = pick(p); if (ok) ADD(busy, 1); unlock(); if (!ok) return false; if (NT) lastK = p.k; doPick(p); lastK = p.k * 100 + (p.k == 1 ? p.a : 0); lock(); if (p.k == 0) sh.ended++; else if (p.k >= 2 && p.k <= 5) { Stage &s = pa[p.k - 2]; s.ended++; if (s.ended == s.n && paStep < 3 && ++paStep == 3) lumAt[paB] = L.level() / L.expo; } ADD(busy, -1); unlock(); return true; }
 API void helper(int id) {
 #ifdef LITE_THREADS
   int seen = GET(job); for (;;) { if (GET(paused)) { int j = GET(job); if (j != seen) { seen = j; share(id); continue; } if (GET(nxt) < GET(count)) share(id); WAIT(job, seen, 2000000); } else if (!slow()) WAIT(job, GET(job), 4000000); }
@@ -124,8 +125,8 @@ API int frame(int no) {
   if (hurry && !stalePano && !wantPano && paStep < 0) hurry = false; else if (hurry && up && ++held % 3) { F.time = t - dt; return 0; }   // the far view was drawn from ground still in the old light
   { f3 e = K.e - shAt; e.y = 0; if ((wantShade || dot(e, e) > 30 * 30 || ang(L.sun, shSun) > 1.2f) && !sh.on) { wantShade = false; TR.start(K.e, L.sun); sh.start(TR.jobs()); shAt = K.e; shSun = L.sun; } if (sh.over()) { sh.on = false; TR.cur = TR.nxt; C.spoil(9); } }
   if (paStep == 3 && pa[3].over()) { int nw = 0; for (int l = 5; l < Clip::LV; l++) nw += C.lv[l].nw; if (nw == 0 || up) { bool first = !up; P.cur = paB; mixT = first ? 1 : 0; paStep = -1; up = true; } }
-  if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }
+  if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; lumAt[paB] = L.level() / L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }
   coarse = !up; if (!up) return 0;
-  if (P.cur < 0) return 0; mixT = mn(1, mixT + mx(dt, 0.001f) * 2.2f); F.farMix = mixT * mixT * (3 - 2 * mixT); for (int b = 0; b < 2; b++) P.show[b] = sqf(L.expo / P.expoAt[b]); C.expose(L.expo);
+  if (P.cur < 0) return 0; mixT = mn(1, mixT + mx(dt, 0.001f) * 2.2f); F.farMix = mixT * mixT * (3 - 2 * mixT); for (int b = 0; b < 2; b++) P.show[b] = sqf(L.level() / (P.expoAt[b] * lumAt[b])); C.expose(L.level());
   { TIME(11); F.begin(K); } { TIME(12); F.overcast(first1 || no == 0); first1 = false; } TH.begin(); F.gorge = false; for (int i = 0; i < W.npatch; i++) { const Patch &p = W.patch[i]; F.gorge |= K.e.x > p.x0 - 300 && K.e.x < p.x1 + 300 && K.e.z > p.z0 - 300 && K.e.z < p.z1 + 300; } run(8, 2); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); { TIME(9); F.sortDraws(NT); } run(3, (F.nord + 255) / 256); { TIME(10); F.bins(); } run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } F.sunGlare(dt); run(7, F.nb); return 1;
 }
