@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lite, sprite, plain } from '../lite/stand.js';
 import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
 import { mosaicAt } from './mosaic.js';
@@ -147,6 +148,13 @@ export class Wildflowers {
     // modelled flowers close by, flecks of their colour beyond
     this.reachN = { value: new THREE.Vector3() };
     this.reachF = { value: new THREE.Vector3() };
+    if (lite.on) {
+      this.near = this._tiles(2, KINDS.map((k, i) => ({ geo: sprite(`flower${i}`), mat: plain })));
+      this.far = this._tiles(7, KINDS.map((k, i) => ({ geo: sprite(`fleck${i}`), mat: plain })));
+      this.near.span = this.reachN; this.far.span = this.reachF;
+      this.setQuality(quality);
+      return;
+    }
     const material = (reach) => lambert(atmo, { vertexColors: true, side: THREE.DoubleSide }, {
       key: 'wildflower', rough: 0.6, sheen: 0.7, leaf: true,
       uniforms: { uReach: reach },
@@ -176,7 +184,7 @@ export class Wildflowers {
   }
 
   setQuality(q) {
-    const P = { low: [12, 45, 0.45], medium: [20, 80, 0.8], high: [27, 120, 1] }[q] || [20, 80, 0.8];
+    const P = { lite: [12, 42, 0.42], low: [12, 45, 0.45], medium: [20, 80, 0.8], high: [27, 120, 1] }[q] || [20, 80, 0.8];
     [this.rNear, this.rFar, this.density] = P;
     this.reachN.value.set(0, this.rNear, 0.94);
     this.reachF.value.set(this.rNear * 0.94, this.rFar, 0.75);

@@ -1,3 +1,4 @@
+import { lite } from '../lite/stand.js';
 import * as THREE from 'three';
 import { lambert } from './materials.js';
 import { ATMO_PARS, NOISE_GLSL } from '../shaders/common.glsl.js';
@@ -220,7 +221,7 @@ export class Interactions {
     _x.crossVectors(_n, _v).normalize();
     _z.crossVectors(_x, _n).normalize();
     _m.makeBasis(_x.negate(), _n, _z.negate());
-    _m.setPosition(x, hf.heightAt(x, z) + (kind === 'trail' ? 0.135 : 0.012), z);
+    _m.setPosition(x, hf.heightAt(x, z) + (kind === 'trail' && !lite.on ? 0.135 : 0.015), z);
     m.setMatrixAt(i, _m);
     m.setColorAt(i, kind === 'snow' ? _c.setRGB(0.6, 0.68, 0.82) : _c.setRGB(0.15, 0.115, 0.082));
     m.count = Math.min(N_PRINT, this.printN);

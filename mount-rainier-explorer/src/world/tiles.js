@@ -100,6 +100,7 @@ export class TileSet {
       m.receiveShadow = true;
       m.castShadow = this.shadow;
       m.matrixAutoUpdate = false;
+      m.userData.span = this.span;
       this.group.add(m);
       return m;
     }) };

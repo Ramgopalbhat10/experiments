@@ -476,6 +476,7 @@ export class FarTrees {
     g.setAttribute('aTint', this.tint);
     g.instanceCount = 0;
     this.cap = cap;
+    this.views = views;
     const own = { uTreeRH: { value: new THREE.Vector2(views.R, views.H) }, tTree: { value: views.color }, tTreeN: { value: views.normal }, uTreeTex: { value: new THREE.Vector2(...views.size) } };
     const SAMPLE = /* glsl */ `
       vec4 tA = texture2D(tTree, vUa), tB = texture2D(tTree, vUb);

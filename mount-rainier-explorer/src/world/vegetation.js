@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lite, sprite, size, names, plain, LiteTrees } from '../lite/stand.js';
 import { lambert } from './materials.js';
 import { ROCK_GLSL } from '../shaders/common.glsl.js';
 import { hash2, mulberry32, fbm, smoothstep, clamp } from '../core/noise.js';
@@ -57,6 +58,8 @@ const PAL = {
   },
 };
 
+// a near trunk without a GPU: radius and height as shares of the tree's, and its tone
+const TRUNK = { douglas: [0.0115, 0.42, 1, 0.93, 0.86], giant: [0.018, 0.4, 1, 0.92, 0.84], cedar: [0.02, 0.3, 1.1, 0.95, 0.82], hemlock: [0.0125, 0.25, 0.9, 0.86, 0.82] };
 const T_FIR = 0, T_SPIRE = 1, T_DECID = 2, T_SNAG = 3, T_SHRUB = 4, T_ROCK = 5, T_LOG = 6, T_SAPLING = 7;
 const STRIDE = 8; // type, x, y, z, scale, rot, role, rand
 // rock roles: which family of scanned rocks suits the spot
@@ -87,6 +90,7 @@ export class Vegetation {
     this.clearings = [];
     this.season = atmo.season;
     this.setQuality(quality);
+    if (lite.on) { this._litePools(); return; }
 
     const tex = { branch: branchTexture(), leaf: leafTexture(), grass: grassTexture(), flower: flowerTexture() };
     const sway = (amp, freq) => `
@@ -420,8 +424,49 @@ export class Vegetation {
     for (const v of [S.rock[0], S.rock[1], S.branch, S.stump, S.pebble].flat()) for (const m of v.lod) m.userData.small = true;
   }
 
+  /** Without a GPU: the same pools, each standing for a picture of its plant (see src/lite). */
+  _litePools() {
+    const q = this.q;
+    const mk = (geo, cap, material = plain, shadow = false) => {
+      const m = new THREE.InstancedMesh(geo, material, cap);
+      m.setColorAt(0, new THREE.Color(1, 1, 1));
+      m.count = 0;
+      m.castShadow = shadow;
+      m.frustumCulled = false;
+      this.group.add(m);
+      return m;
+    };
+    const one = (name, cap, o) => mk(sprite(name, o), cap);
+    const pool = (list, cap, o) => list.map((n) => ({ lod: [one(n, cap, o)], size: size(n) }));
+    const rock = [0, 1, 2, 3].map((f) => pool(names(`rock${f}_`), 500, { shadow: 1 }));
+    const S = {
+      rock: rock.map((l) => l.map((v) => ({ ...v, lod: [v.lod[0], v.lod[0], v.lod[0]] }))), log: [],
+      branch: pool(names('branch'), 200), stump: pool(names('stump'), 60, { shadow: 1 }),
+      pebble: names('rock0_').map((n) => ({ lod: [one(n, 700)], size: size(n) })),
+    };
+    const bark = lambert(this.atmo, { vertexColors: true }, { key: 'litebark' });
+    bark.userData.lite = { map: 'bark' };
+    S.log = [0, 1].map(() => ({ lod: [mk(logGeometry(), 60, bark)], size: [7.5, 0.9, 0.9] }));
+    this.pools = {
+      decid: one('maple', 1500, { shadow: 2 }), snag: one('snag', 1500, { shadow: 2 }), log: mk(logGeometry(), 1, bark),
+      shrub: [one('bush0', q.shrubCap / 2, { shadow: 1 }), one('bush1', q.shrubCap / 2, { shadow: 1 })],
+      rock: [], scanned: S, grass: one('tuft', q.grassCap, { r1: q.grassR }), flower: one('bloom', 100),
+      trunk: mk(new THREE.CylinderGeometry(0.62, 1, 1, 12, 3, true).translate(0, 0.5, 0), 300, bark),
+    };
+    this.pools.decidMid = this.pools.decidFar = this.pools.decid;
+    this.kinds = {};
+    for (const k of ['spire', 'spire2', 'hemlock', 'sapling', 'douglas', 'giant', 'cedar']) {
+      const none = { instanceMatrix: { count: 0 }, isLite: true }, far = new LiteTrees(k, 26000);
+      this.kinds[k] = { near: none, mid: none, far };
+      this.group.add(far.mesh);
+    }
+    this.photoTrees = true;
+    this._tmpColor = new THREE.Color();
+  }
+
   setQuality(q) {
     const presets = {
+      lite: { far: 800, near: 0, lod0: 0, logs: 60, nearCap: 0, farCap: 26000, shrubCap: 4000, rockCap: 2000, grassCap: 6000, grassR: 30, gDensity: 0.6, density: 0.65 },
       low: { far: 700, near: 70, lod0: 20, nearCap: 1800, farCap: 26000, shrubCap: 5000, rockCap: 2000, grassCap: 9000, grassR: 30, gDensity: 0.6, density: 0.65 },
       medium: { far: 1100, near: 100, lod0: 32, nearCap: 3500, farCap: 60000, shrubCap: 9000, rockCap: 3000, grassCap: 24000, grassR: 45, gDensity: 0.85, density: 0.85 },
       high: { far: 1500, near: 140, lod0: 48, nearCap: 6000, farCap: 100000, shrubCap: 14000, rockCap: 4000, grassCap: 45000, grassR: 65, gDensity: 1, density: 1 },
@@ -827,6 +872,7 @@ export class Vegetation {
 
   /** Send a layer's plants to the GPU: only as many as there are. */
   _commit(mesh, n) {
+    if (mesh.isLite) return;
     mesh.count = n;
     mesh.visible = n > 0;
     for (const a of [mesh.instanceMatrix, mesh.instanceColor]) {
@@ -918,12 +964,12 @@ export class Vegetation {
             continue;
           }
           if (t === T_LOG) {
-            if (dist > q.near) continue;
+            if (dist > (q.logs || q.near)) continue;
             if (SC) {
               const v = SC.log[rr > 0.35 ? 0 : 1];
               const kl = s / v.size[0], kt = Math.min(1.6, Math.max(0.45, s / 14)) / v.size[1];
               col.setRGB(0.9 + rr * 0.15, 0.9 + rr * 0.12, 0.9 + rr * 0.1);
-              putS(v.lod[dist < 45 ? 0 : 1], x, y, z, kl, kt, kt, rot, col);
+              putS(v.lod[dist < 45 ? 0 : v.lod.length - 1], x, y, z, kl, kt, kt, rot, col);
             } else {
               col.setRGB(1, 1, 1);
               put(P.log, x, y, z, s, s, rot, col);
@@ -947,6 +993,8 @@ export class Vegetation {
               if (full) put(K.near, x, y, z, w, s, rot, col);
               else if (near) put(K.mid, x, y, z, w, s, rot, col);
               else K.far.put(x, y, z, w, s, rot, col.r, col.g, col.b);
+              // up close a picture of a trunk is not enough: a real one stands in front of it
+              if (P.trunk && dist < 34 && !young && TRUNK[k]) { const T = TRUNK[k], l = k === 'giant' ? 1.1 : k === 'cedar' ? 1.25 : 0.9; col.setRGB(l * T[2], l * T[3], l * T[4]); putS(P.trunk, x, y - 0.3, z, w * T[0] * 1.25, s * T[1], w * T[0] * 1.25, rot, col); }
             } else {
               col.copy(this._pick(fir ? (y < 1000 ? PAL.douglas : PAL.hemlock) : PAL.subalpine, rr)).multiplyScalar(0.85 + rr * 0.3);
               if (winter) col.lerp(C('#dde4ec'), 0.35);
@@ -966,7 +1014,7 @@ export class Vegetation {
     }
     const scannedFar = SC ? [...SC.rock.flat(), ...SC.log].flatMap((v) => v.lod) : [];
     for (const k of kinds) k.far.end();
-    const all = [P.firNear, P.firNear2, P.spireNear, P.firMid, P.spireMid, P.firFar, P.spireFar, ...kinds.flatMap((k) => [k.near, k.mid]), P.decid, P.decidMid, P.decidFar, P.snag, P.log, ...P.shrub, ...P.rock, ...scannedFar].filter(Boolean);
+    const all = [P.firNear, P.firNear2, P.spireNear, P.firMid, P.spireMid, P.firFar, P.spireFar, ...kinds.flatMap((k) => [k.near, k.mid]), P.decid, P.decidMid, P.decidFar, P.trunk, P.snag, P.log, ...P.shrub, ...P.rock, ...scannedFar].filter(Boolean);
     for (const mesh of all) this._commit(mesh, counts.get(mesh) || 0);
     this.colliders = colliders;
     this.version = (this.version || 0) + 1;   // tells the far shadow map to look again

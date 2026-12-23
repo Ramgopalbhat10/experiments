@@ -197,6 +197,7 @@ if (uNight > 0.02) {
 
 export function stylize(material, atmo, opts = {}) {
   let extra = opts.uniforms || {};
+  material.userData.key = opts.key;
   const surf = opts.surface && surfaceDetail ? opts.surface : null, rough = opts.rough ?? 0.85, sheen = opts.sheen ?? 1;
   if (opts.decal) {
     // over the ground's colour as usual, but alpha is the ground's own (see post.js)

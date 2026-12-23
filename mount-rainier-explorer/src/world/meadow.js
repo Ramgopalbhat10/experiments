@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lite, sprite, plain } from '../lite/stand.js';
 import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
 import { mosaicAt } from './mosaic.js';
@@ -167,12 +168,21 @@ export class MeadowCarpet {
     this.atmo = atmo;
     this.group = new THREE.Group();
     this.group.name = 'meadow';
-    const M = cards.meadow;
+    const M = cards?.meadow;
     // where each layer stands: from, to, and where it starts to shrink away (as a share of `to`)
     this.reachN = { value: new THREE.Vector3() };
     this.reachM = { value: new THREE.Vector3() };
     this.setQuality(quality);
 
+    if (lite.on) {
+      const K = (names, o) => names.map((n) => ({ geo: sprite(n, o), mat: plain }));
+      this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], K(['near_shrub', 'near_heath', 'near_grass'], { shadow: 1 }));
+      this.mid = this._tiles(MID_CELL, 2, [[2.3, 0.82], [2.1, 0.5], [2.0, 0.5]], K(['mid_shrub', 'mid_heath', 'mid_grass']));
+      this.near.span = this.reachN; this.mid.span = this.reachM;
+      this.sets = [this.near, this.mid];
+      this._reach();
+      return;
+    }
     const material = (...a) => plantMaterial(atmo, M.map, ...a);
     const twig = TWIG, straw = 'vec3(0.2, 0.145, 0.078)', N = this.reachN, F = this.reachM;
     const heathCards = { sides: 4, tops: 6, topAt: 0.8, topW: 0.25, spread: 0.3 };
@@ -206,6 +216,7 @@ export class MeadowCarpet {
 
   setQuality(q) {
     const P = {
+      lite: { nearR: 20, midR: 80, step: 0.72, midStep: 2.1 },
       low: { nearR: 20, midR: 90, step: 0.68, midStep: 2.0 },
       medium: { nearR: 28, midR: 140, step: 0.58, midStep: 1.8 },
       high: { nearR: 36, midR: 200, step: 0.5, midStep: 1.65 },
@@ -225,7 +236,7 @@ export class MeadowCarpet {
     this.reachM.value.y = mid;
     this.near.reach = this.q.nearR + 2;
     this.mid.reach = mid + 4;
-    this.leafy.reach = LEAFY_REACH + 1;
+    if (this.leafy) this.leafy.reach = LEAFY_REACH + 1;
   }
 
   /** The plants carry the season's colours: lay them out afresh. */

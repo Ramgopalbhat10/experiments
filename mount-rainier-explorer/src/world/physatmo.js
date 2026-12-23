@@ -441,8 +441,9 @@ export class PhysicalAtmosphere {
     const fresh = !lazy || Math.abs(S.alt - alt) > 0.004 || S.sun.distanceToSquared(sun0) > 1e-10;
     S.n++;
     const prevRT = r.getRenderTarget(), cam = camera.position;
+    if (fresh) { S.alt = alt; S.sun.copy(sun0); }
+    if (r.soft) { if (!fresh) return; } else {   // (without a GPU the sky is drawn elsewhere: only its light is wanted)
     if (fresh) {
-      S.alt = alt; S.sun.copy(sun0);
       this.quad.material = this.skyMat;
       this.skyRT.viewport.set(0, 0, SHEET.w, SHEET.sky);
       const clear = r.autoClear;
@@ -474,6 +475,7 @@ export class PhysicalAtmosphere {
       }
     }
     r.setRenderTarget(prevRT);
+    }
     if (!fresh) return;
 
     // sun colour at the camera and the sky's light on level ground

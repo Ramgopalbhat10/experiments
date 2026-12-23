@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { lite } from '../lite/stand.js';
+import { fallDrops, fallSpray } from '../lite/dress.js';
 import { work } from '../core/work.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
@@ -476,6 +478,7 @@ export class Cascades {
   /** Build an item's meshes a few milliseconds at a time. */
   * _build(it) {
     const { patch, shape, W, H, sc, project, creek, seed } = it, hf = this.hf;
+    patch.grid = null;
     const rnd = mulberry32(seed ^ 0x51ab);
     const wx = patch.x1 - patch.x0, wz = patch.z1 - patch.z0, step = Math.max(0.46, Math.max(wx, wz) / 235);
     const nx = Math.ceil(wx / step), nz = Math.ceil(wz / step), row = nx + 1, count = row * (nz + 1);
@@ -496,7 +499,7 @@ export class Cascades {
       }
       return y;
     };
-    const hAt = (x, z) => { const b = hf.baseHeightAt(x, z), y = patch.height(x, z, b); return near.length ? deepest(x, z, b, y) : y; };
+    const hAt = (x, z) => { if (patch.grid && x > patch.x0 && x < patch.x1 && z > patch.z0 && z < patch.z1) return sampleY(x, z); const b = hf.baseHeightAt(x, z), y = patch.height(x, z, b); return near.length ? deepest(x, z, b, y) : y; };
     const own = near.length ? new Uint8Array(count) : null;
     // a coarse height image steers the grid: rows and columns crowd onto the walls,
     // where a plain grid would leave metres between vertices
@@ -509,6 +512,11 @@ export class Cascades {
       const fx = clamp((x - patch.x0) / wx * nx, 0, nx - 1e-3), fz = clamp((z - patch.z0) / wz * nz, 0, nz - 1e-3), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * row + i;
       return mix(mix(Y[o], Y[o + 1], a), mix(Y[o + row], Y[o + row + 1], a), b);
     };
+    let g = null;
+    if (lite.on) {
+      // drawn as ground: only its heights are wanted
+      patch.grid = { x0: patch.x0, z0: patch.z0, x1: patch.x1, z1: patch.z1, nx: row, nz: nz + 1, sx: wx / nx, sz: wz / nz, h: Y }; patch.made = (patch.made || 0) + 1;
+    } else {
     const cur = Y.slice(), hx = wx / nx, hz = wz / nz;
     for (let pass = 0; pass < 36; pass++) {
       for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) {
@@ -547,7 +555,7 @@ export class Cascades {
     // a small lip below the border hides hairline cracks against the terrain grid
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) if (i === 0 || j === 0 || i === nx || j === nz) Q[(j * row + i) * 3 + 1] -= 1.2;
     yield;
-    const g = new THREE.BufferGeometry();
+    g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(Q, 3));
     g.setAttribute('aWet', new THREE.BufferAttribute(wet, 1));
     g.setIndex(new THREE.BufferAttribute(own ? idx.slice(0, t) : idx, 1));
@@ -563,9 +571,10 @@ export class Cascades {
     for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
     g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     g.computeBoundingSphere();
+    }
     yield;
     const root = new THREE.Group();
-    const wall = new THREE.Mesh(g, this.terrain.patchMaterial());
+    const wall = lite.on ? new THREE.Object3D() : new THREE.Mesh(g, this.terrain.patchMaterial());
     wall.castShadow = wall.receiveShadow = true;
     root.add(wall);
     const surf = (x, z, o) => {
@@ -863,6 +872,8 @@ export class Cascades {
       pt.needsUpdate = true;
       const count = Math.round(clamp(W * H * 42, 5000, 30000) * this.drops), ad = new Float32Array(count * 4);
       for (let i = 0; i < count; i++) { ad[i * 4] = Math.floor(rn() * rows); ad[i * 4 + 1] = rn(); ad[i * 4 + 2] = (0.03 + 0.15 * Math.pow(rn(), 3.2)) * Math.sqrt(sc); ad[i * 4 + 3] = rn(); }
+      if (lite.on) root.add(fallDrops(tex, rows, PATH_N, ad, count, it, this.atmo, hf));
+      else {
       const dg = new THREE.InstancedBufferGeometry();
       dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
       dg.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap(() => [dx * 0.75, 0.66, dz * 0.75]), 3));
@@ -875,6 +886,7 @@ export class Cascades {
       drops.receiveShadow = true;
       drops.userData.tex = pt;
       root.add(drops);
+      }
     }
     yield;
 
@@ -934,6 +946,8 @@ export class Cascades {
         const w = (rnd() - 0.5) * 2.4; pd.push(dx * v * 1.6 + ux * w, 0, dz * v * 1.6 + uz * w);
         pq.push(rnd(), s, 1 / (1.5 + rnd() * 1.6 + s * 0.5), (0.7 + rnd() * rnd() * 2.6) * big);
       }
+      if (lite.on) root.add(fallSpray(pf, pd, pq, np, it, this.atmo, hf));
+      else {
       const sg = new THREE.InstancedBufferGeometry();
       sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); sg.setIndex([0, 1, 2, 0, 2, 3]);
       for (const [k, v, n] of [['aFrom', pf, 3], ['aDrift', pd, 3], ['aPuff', pq, 4]]) sg.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(v), n));
@@ -942,6 +956,7 @@ export class Cascades {
       const puffs = new THREE.Mesh(sg, this.puffMat);
       puffs.renderOrder = 10;
       root.add(puffs);
+      }
     }
     yield;
 

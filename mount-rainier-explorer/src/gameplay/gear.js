@@ -123,7 +123,7 @@ export function mesh(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
 export class GearSky {
   constructor(renderer) {
     this.gpu = renderer?.isWebGPURenderer;
-    this.pmrem = renderer && new THREE.PMREMGenerator(renderer);
+    this.pmrem = renderer && !renderer.soft && new THREE.PMREMGenerator(renderer);
     this.key = '';
     this.scene = new THREE.Scene();
     this.mat = new THREE.ShaderMaterial({

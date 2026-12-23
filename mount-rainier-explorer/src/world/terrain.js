@@ -226,7 +226,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
     satW = 1.0;
     sl = luma(sat);
     // dark, or warm-toned short of snow-white: rock. Blue-grey shadowed snow stays snow.
-    satRock = max(1.0 - smoothstep(0.32, 0.56, sl), (1.0 - smoothstep(0.7, 0.93, sl)) * smoothstep(0.02, 0.09, sat.r - sat.b));
+    satRock = max(1.0 - smoothstep(0.26, 0.5, sl), 0.8 * (1.0 - smoothstep(0.55, 0.8, sl)) * smoothstep(0.08, 0.2, sat.r - sat.b));
   }
 #endif
 
@@ -238,7 +238,7 @@ vec3 terrainAlbedo(vec3 wp, vec3 n, float camDist) {
   float patchy = !stony && (aVeg > 0.995 || fst > 0.995) ? 0.5 : smoothstep(0.3, 0.75, fbm3(vec2(wp.x * 0.003 + h * 0.004, wp.z * 0.003)));
   // grey and tan andesite low down; purple-brown, rust and charcoal on the volcano
   vec3 rock = mix(srgb(vec3(0.34, 0.32, 0.30)), srgb(vec3(0.60, 0.55, 0.48)), st.x * 0.75 + patchy * 0.25);
-  vec3 coneRock = mix(srgb(vec3(0.21, 0.175, 0.185)), srgb(vec3(0.45, 0.35, 0.33)), st.x);
+  vec3 coneRock = mix(srgb(vec3(0.205, 0.178, 0.178)), srgb(vec3(0.44, 0.365, 0.335)), st.x);
   coneRock = mix(coneRock, coneRock * vec3(1.18, 0.92, 0.82), patchy * 0.7);
   rock = mix(rock, coneRock, cone);
   // rubble and scree: the same stone broken up, paler, sorted into fall-line streaks

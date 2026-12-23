@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lite, sprite, plain } from '../lite/stand.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
 import { hash2, mulberry32, smoothstep, fbm } from '../core/noise.js';
@@ -344,11 +345,12 @@ function herbMaterial(atmo, F, key, { gain, sway, reach, turn = 0 }) {
 }
 
 const Q = {
+  lite: { fern: 36, herb: 8, dens: 0.55, near: 4, mid: 11, far: 22 },
   low: { fern: 40, herb: 8, dens: 0.55, near: 4, mid: 11, far: 22 },
   medium: { fern: 66, herb: 12, dens: 0.8, near: 6, mid: 16, far: 32 },
   high: { fern: 96, herb: 17, dens: 1, near: 8, mid: 22, far: 44 },
 };
-const STONES = { low: [9, 30, 0.5], medium: [15, 50, 0.8], high: [21, 75, 1] };   // reach of small and large stones, density
+const STONES = { lite: [9, 30, 0.5], low: [9, 30, 0.5], medium: [15, 50, 0.8], high: [21, 75, 1] };   // reach of small and large stones, density
 const REC = 9;
 
 export class Understory {
@@ -358,6 +360,7 @@ export class Understory {
     this.group.name = 'understory';
     this.reachF = { value: new THREE.Vector3(0, 50, 0.8) };
     this.reachH = { value: new THREE.Vector3(0, 12, 0.7) };
+    if (lite.on) { this._liteSets(quality); return; }
     const q = Q[quality] || Q.medium;
     const fern = herbMaterial(atmo, F, 'fern', { gain: 1.2, sway: 0.03, reach: this.reachF, turn: 0.035 });
     const low = herbMaterial(atmo, F, 'low', { gain: 0.95, sway: 0.008, reach: this.reachH, turn: 0.02 });
@@ -391,6 +394,23 @@ export class Understory {
   }
 
   setSeason() { this.clear(); }
+
+  /** Without a GPU: the same planting, each kind a picture (see src/lite). */
+  _liteSets(quality) {
+    const K = (n, o) => ({ geo: sprite(n, o), mat: plain }), set = (span, ...a) => { const s = this._tiles(...a); s.span = span; return s; };
+    this.reachS = { value: new THREE.Vector3(0, 20, 0.7) }; this.reachB = { value: new THREE.Vector3(0, 60, 0.8) };
+    const bark = lambert(this.atmo, { vertexColors: true }, { key: 'litelog' });
+    bark.userData.lite = { map: 'bark' };
+    this.ferns = set(this.reachF, 12, [K('fern0', { shadow: 1 }), K('fern1', { shadow: 1 })], (...a) => this._ferns(...a), 1.4);
+    this.low = set(this.reachH, 5, [K('sorrel'), K('herb'), K('sprig')], (...a) => this._low(...a), 0.4);
+    this.logs = this._tiles(26, [...[5, 9].map((seed) => ({ geo: nurseLogGeometry({ seed, long: seed === 5 ? 25 : 17, seg: 9, rows: 8 }), mat: bark })), K('fern1'), K('sorrel')], (...a) => this._logs(...a), 2.5, true);
+    const stones = () => [0, 1, 2].map((i) => K(`cobble${i}`, { tint: 'stone' }));
+    this.cobbles = set(this.reachS, 5, stones(), (...a) => this._stones(0.2, 0.045, 0.13, ...a), 0.4, false, true);
+    this.boulders = set(this.reachB, 14, stones(), (...a) => this._stones(1.15, 0.16, 0.5, ...a), 0.8, true, true);
+    this.colliders = [];
+    this.sets = [this.logs, this.ferns, this.low, this.cobbles, this.boulders];
+    this.setQuality(quality);
+  }
 
   setReach(k) {
     this.ferns.reach = (this.reachF.value.y = this.q.fern * k) + 2;

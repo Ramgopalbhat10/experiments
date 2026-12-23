@@ -20,7 +20,9 @@ const folds = (x, y, z, c, r, amp) => {
 };
 
 export class Character {
-  constructor(atmo) {
+  /** shapes: the garments already sculpted and thinned out (assets/lite/hiker.bin), for machines without a GPU */
+  constructor(atmo, shapes = null) {
+    let part = 0;
     this.root = new THREE.Group();
     this.root.name = 'hiker';
     const bone = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent.add(b); return b; };
@@ -58,7 +60,8 @@ export class Character {
     };
 
     /** Skin weights: how close each vertex is to each bone it may follow. */
-    const put = (geo, material, rig) => {
+    const put = (make, material, rig) => {
+      const geo = shapes ? shapes(part++) : make();
       const P = geo.attributes.position, si = new Uint16Array(P.count * 4), sw = new Float32Array(P.count * 4);
       for (let i = 0; i < P.count; i++) rig(P.getX(i), P.getY(i), P.getZ(i)).forEach(([b, w], k) => { si[i * 4 + k] = b; sw[i * 4 + k] = w; });
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
@@ -92,7 +95,7 @@ export class Character {
       if (z > 0.05) d += 0.004 * Math.exp(-((x / 0.004) ** 2));   // the zip
       return d;
     };
-    put(sculpt(jacket, [-0.34, 0.84, -0.2], [0.34, 1.6, 0.2], 0.0115), M.jacket, upperRig);
+    put(() => sculpt(jacket, [-0.34, 0.84, -0.2], [0.34, 1.6, 0.2], 0.0115), M.jacket, upperRig);
     // --- trousers
     const trousers = (x, y, z) => {
       const ax = Math.abs(x);
@@ -104,7 +107,7 @@ export class Character {
       d += folds(ax, y, z, KNEE, 0.2, 0.0065) + folds(ax, y, z, [0.07, 0.86, 0.05], 0.14, 0.004) + folds(ax, y, z, [0.1, 0.13, 0], 0.15, 0.0075);
       return d + (Math.abs(fbm(x * 15 + 9, y * 5 + z * 9, 3) - 0.45) * 2.6 - 0.35) * 0.012;
     };
-    put(sculpt(trousers, [-0.21, 0.07, -0.17], [0.21, 1.02, 0.17], 0.0115), M.trousers, lowerRig);
+    put(() => sculpt(trousers, [-0.21, 0.07, -0.17], [0.21, 1.02, 0.17], 0.0115), M.trousers, lowerRig);
     // --- boots, a rubber sole under stitched leather
     for (const s of [-1, 1]) {
       const X = (x) => x * s - 0.1;
@@ -116,9 +119,9 @@ export class Character {
         if (z > 0.0 && z < 0.085 && Math.abs(x) < 0.024) d -= 0.004 * Math.max(0, Math.sin(z * 260 + y * 120));   // laces
         return d + (fbm(x0 * 30, z * 24 + y * 30, 2) - 0.4) * 0.004;
       };
-      put(sculpt(up, [s * 0.1 - 0.075, 0, -0.09], [s * 0.1 + 0.075, 0.2, 0.175], 0.007), M.boot, rigid(s < 0 ? 8 : 10));
+      put(() => sculpt(up, [s * 0.1 - 0.075, 0, -0.09], [s * 0.1 + 0.075, 0.2, 0.175], 0.007), M.boot, rigid(s < 0 ? 8 : 10));
       const sole = (x0, y, z) => smax(smax(last(X(x0), z, 0.026), y - 0.034, 0.004), -y - 0.002 + 0.007 * (Math.sin(z * 190) > 0.2 ? 1 : 0), 0.002);
-      put(sculpt(sole, [s * 0.1 - 0.085, -0.015, -0.11], [s * 0.1 + 0.085, 0.045, 0.18], 0.006), M.sole, rigid(s < 0 ? 8 : 10));
+      put(() => sculpt(sole, [s * 0.1 - 0.085, -0.015, -0.11], [s * 0.1 + 0.085, 0.045, 0.18], 0.006), M.sole, rigid(s < 0 ? 8 : 10));
       // --- hands, relaxed
       const h0 = [WRI[0], WRI[1] + 0.02, WRI[2]], palm = [WRI[0] + 0.002, 0.845, 0.03];
       const hand = (x0, y, z) => {
@@ -126,7 +129,7 @@ export class Character {
         for (let k = 0; k < 4; k++) { const zz = 0.052 - k * 0.0165, L = [0.05, 0.057, 0.054, 0.044][k]; d = smin(d, smin(limbSdf(x, y, z, [palm[0], 0.815, zz], [palm[0] - 0.006, 0.815 - L * 0.5, zz], 0.0088, 0.0082), limbSdf(x, y, z, [palm[0] - 0.006, 0.815 - L * 0.5, zz], [palm[0] - 0.026, 0.815 - L, zz + 0.002], 0.0082, 0.007), 0.004), 0.005); }
         return smin(d, limbSdf(x, y, z, [palm[0] - 0.006, 0.862, 0.058], [palm[0] - 0.02, 0.812, 0.078], 0.012, 0.0085), 0.012);
       };
-      put(sculpt(hand, [s > 0 ? 0.17 : -0.29, 0.73, -0.03], [s > 0 ? 0.29 : -0.17, 0.96, 0.12], 0.0058), M.skin, rigid(s < 0 ? 4 : 6));
+      put(() => sculpt(hand, [s > 0 ? 0.17 : -0.29, 0.73, -0.03], [s > 0 ? 0.29 : -0.17, 0.96, 0.12], 0.0058), M.skin, rigid(s < 0 ? 4 : 6));
     }
     // --- head and neck
     const face = (x, y, z) => {
@@ -138,17 +141,17 @@ export class Character {
       d = smin(d, ball(ax, y, z, [0.081, 1.69, -0.012], [0.011, 0.032, 0.02]), 0.008);
       return smin(d, ball(ax, y, z, [0.034, 1.718, 0.066], [0.022, 0.01, 0.016]), 0.012);
     };
-    put(sculpt(face, [-0.12, 1.44, -0.14], [0.12, 1.83, 0.14], 0.0085), M.skin, (x, y) => { const w = smoothstep(1.52, 1.6, y); return [[1, 1 - w], [2, w]]; });
+    put(() => sculpt(face, [-0.12, 1.44, -0.14], [0.12, 1.83, 0.14], 0.0085), M.skin, (x, y) => { const w = smoothstep(1.52, 1.6, y); return [[1, 1 - w], [2, w]]; });
     // sunglasses: two dark lenses and their arms
     const shades = (x, y, z) => { const ax = Math.abs(x); return Math.min(smax(ball(ax, y, z, [0.034, 1.7, 0.062], [0.029, 0.021, 0.03]), 0.066 - z, 0.003), limbSdf(ax, y, z, [0.06, 1.708, 0.06], [0.083, 1.704, -0.03], 0.0035, 0.003), limbSdf(x, y, z, [-0.012, 1.707, 0.09], [0.012, 1.707, 0.09], 0.003, 0.003)); };
-    put(sculpt(shades, [-0.1, 1.66, -0.05], [0.1, 1.74, 0.11], 0.005), M.strap, rigid(2));
+    put(() => sculpt(shades, [-0.1, 1.66, -0.05], [0.1, 1.74, 0.11], 0.005), M.strap, rigid(2));
     const hair = (x, y, z) => {
       let d = ball(x, y, z, [0, 1.712, -0.02], [0.086, 0.1, 0.1]);
       d = smax(d, -limbSdf(x, y, z, [-0.05, 1.66, 0.11], [0.05, 1.66, 0.11], 0.1, 0.1), 0.012);
       d = smax(d, 1.6 - y + z * 0.25, 0.012);
       return d + (Math.sin(x * 260 + 9 * valueNoise(y * 20, z * 20)) * 0.5 + fbm(x * 60, y * 20 + z * 50, 2) - 0.5) * 0.005;
     };
-    put(sculpt(hair, [-0.11, 1.56, -0.14], [0.11, 1.83, 0.1], 0.0085), M.hair, rigid(2));
+    put(() => sculpt(hair, [-0.11, 1.56, -0.14], [0.11, 1.83, 0.1], 0.0085), M.hair, rigid(2));
     // --- hat: a creased crown on a brim that dips front and back
     const hat = (x, y, z) => {
       const r = Math.hypot(x, z + 0.015), dip = 0.9 * x * x - 0.35 * z * z * Math.sign(1), by = 1.752 + dip;
@@ -157,8 +160,8 @@ export class Character {
       crown = smax(crown, 1.745 - y, 0.004); crown = smax(crown, -limbSdf(x, y, z, [0, 1.89, -0.08], [0, 1.888, 0.06], 0.03, 0.03), 0.02);
       return smin(brim, crown, 0.012);
     };
-    put(sculpt(hat, [-0.2, 1.7, -0.21], [0.2, 1.88, 0.19], 0.0085), M.hat, rigid(2));
-    put(sculpt((x, y, z) => { const r = Math.hypot(x * 1.12, z + 0.015); return Math.max(Math.abs(r - 0.1125) - 0.006, Math.abs(y - 1.772 - 0.9 * x * x * 0.4) - 0.011); }, [-0.13, 1.74, -0.15], [0.13, 1.81, 0.12], 0.0075), M.strap, rigid(2));
+    put(() => sculpt(hat, [-0.2, 1.7, -0.21], [0.2, 1.88, 0.19], 0.0085), M.hat, rigid(2));
+    put(() => sculpt((x, y, z) => { const r = Math.hypot(x * 1.12, z + 0.015); return Math.max(Math.abs(r - 0.1125) - 0.006, Math.abs(y - 1.772 - 0.9 * x * x * 0.4) - 0.011); }, [-0.13, 1.74, -0.15], [0.13, 1.81, 0.12], 0.0075), M.strap, rigid(2));
     // --- the pack: a tall bag with a lid, front pocket, side bottles' sleeves, and its harness
     const bag = (x, y, z) => {
       const bulge = 0.02 * (1 - ((y - 1.24) / 0.3) ** 2);
@@ -169,7 +172,7 @@ export class Character {
       d += (fbm(x * 12 + 2, y * 10 + z * 11, 3) - 0.45) * 0.014;
       return d + 0.0025 * Math.exp(-(((Math.abs(x) - 0.085) / 0.004) ** 2));
     };
-    put(sculpt(bag, [-0.21, 0.94, -0.4], [0.21, 1.6, -0.09], 0.0105), M.pack, rigid(1));
+    put(() => sculpt(bag, [-0.21, 0.94, -0.4], [0.21, 1.6, -0.09], 0.0105), M.pack, rigid(1));
     const harness = (x, y, z) => {
       const ax = Math.abs(x);
       // shoulder straps hug the jacket; the belt goes round the hips
@@ -181,10 +184,10 @@ export class Character {
       for (const q of [-1, 1]) d = Math.min(d, Math.max(slab(x, y, z, [q * 0.085, 1.27, -0.345], [0.009, 0.3, 0.05], 0.004), -slab(x, y, z, [0, 1.235, -0.232], [0.13, 0.255, 0.1], 0.05)));
       return d;
     };
-    put(sculpt(harness, [-0.22, 0.93, -0.4], [0.22, 1.6, 0.19], 0.0095), M.strap, (x, y) => { const w = smoothstep(1.13, 0.98, y); return [[0, w], [1, 1 - w]]; });
+    put(() => sculpt(harness, [-0.22, 0.93, -0.4], [0.22, 1.6, 0.19], 0.0095), M.strap, (x, y) => { const w = smoothstep(1.13, 0.98, y); return [[0, w], [1, 1 - w]]; });
     // a foam mat rolled under the bag
     const roll = (x, y, z) => { const r = Math.hypot(y - 0.905, z + 0.235); return Math.max(r - 0.062 + 0.0016 * Math.sin(r * 520 + Math.atan2(y - 0.905, z + 0.235)), Math.abs(x) - 0.245) + 0.006 * Math.exp(-(((Math.abs(x) - 0.13) / 0.008) ** 2)); };
-    put(sculpt(roll, [-0.26, 0.83, -0.31], [0.26, 0.98, -0.16], 0.0085), M.roll, rigid(1));
+    put(() => sculpt(roll, [-0.26, 0.83, -0.31], [0.26, 0.98, -0.16], 0.0085), M.roll, rigid(1));
 
     this.phase = 0;
     this.blend = 0;

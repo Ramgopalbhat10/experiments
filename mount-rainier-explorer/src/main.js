@@ -39,6 +39,9 @@ import { HUD } from './ui/hud.js';
 import { Interactions } from './world/interact.js';
 import { PaperMap } from './ui/map.js';
 import { PLACES, REGIONS } from './data/places.js';
+import { lite } from './lite/stand.js';
+import { needed, SoftRenderer, rockProps, hikerShapes, stubs } from './lite/soft.js';
+import { dress } from './lite/dress.js';
 
 const ASSETS = new URL('../assets', import.meta.url).href.replace(/\/$/, '');
 const $ = (id) => document.getElementById(id);
@@ -47,6 +50,7 @@ const params = new URLSearchParams(location.search);
 // dpr: the canvas; px: the most pixels the scene itself is drawn with (the governor goes below when it must;
 // the temporal pass rebuilds the picture at up to twice that)
 const QUALITY = {
+  lite: { dpr: 1, px: 0.9e6, terrainN: 8, shadow: 0, farShadow: 0, reflection: false, bake: 0, paths: 1, ao: false, shaftSteps: 1 },
   low: { dpr: 1, px: 0.9e6, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: true, shaftSteps: 12 },
   medium: { dpr: 1.5, px: 1.6e6, terrainN: 128, shadow: 1024, farShadow: 1024, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 18 },
   high: { dpr: 2, px: 3.0e6, terrainN: 160, shadow: 2048, farShadow: 2048, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 28 },
@@ -63,7 +67,15 @@ const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 async function boot() {
   const mobile = matchMedia('(pointer: coarse)').matches;
   let quality = params.get('q') || (params.has('trailer') ? 'high' : mobile ? 'low' : 'medium');
-  if (!QUALITY[quality]) quality = 'medium';
+  if (!QUALITY[quality] || quality === 'lite') quality = 'medium';
+  // no GPU (or ?lite): the picture is drawn by the processor instead (see src/lite)
+  const probe = document.createElement('canvas').getContext('webgl2'), chosen = quality;
+  lite.on = needed(params, probe);
+  if (lite.on) {
+    quality = 'lite';
+    [lite.kinds, lite.slab, lite.hiker] = await Promise.all(['kinds.json', 'slab.json', 'hiker.bin'].map((n) => fetch(`${ASSETS}/lite/${n}`).then((r) => (n.endsWith('.bin') ? r.arrayBuffer() : r.json()))));
+    lite.kinds = lite.kinds.kinds;
+  }
 
   setProgress(0.02, 'Reading the map…');
   const features = await (await fetch(`${ASSETS}/features.json`)).json();
@@ -72,7 +84,7 @@ async function boot() {
   const hf = new Heightfield(meta);
   const prog = [0, 0];
   // photo-scanned ground textures load alongside the heightfield (?detail=0 skips them)
-  const detailLoad = params.get('detail') === '0' ? Promise.resolve(null)
+  const detailLoad = params.get('detail') === '0' || lite.on ? Promise.resolve(null)
     : loadDetailTextures(ASSETS, quality === 'low' ? 512 : 1024, { low: 2, medium: 3, high: 4 }[quality]).catch((e) => { console.warn('ground textures', e); return null; });
   // ?relief=0 leaves out the 10 m lidar relief
   await hf.load(ASSETS, (i, p) => {
@@ -84,11 +96,11 @@ async function boot() {
 
   // --- renderer ---------------------------------------------------------
   const canvas = $('scene');
-  const probe = document.createElement('canvas').getContext('webgl2');
   const clipControl = !!probe?.getExtension('EXT_clip_control');
   // ?webgpu: the same game on WebGPU, if the browser has it (see gpu/program.js)
-  const gpu = params.has('webgpu') && params.get('webgpu') !== '0' ? await (await import('./gpu/renderer.js')).webgpu(canvas) : null, onGPU = !!gpu;
-  const renderer = gpu || new THREE.WebGLRenderer({
+  const soft = lite.on ? new SoftRenderer(canvas, { url: new URL('./lite/', import.meta.url).href, assets: `${ASSETS}/lite` }) : null;
+  const gpu = !soft && params.has('webgpu') && params.get('webgpu') !== '0' ? await (await import('./gpu/renderer.js')).webgpu(canvas) : null, onGPU = !!gpu;
+  const renderer = soft || gpu || new THREE.WebGLRenderer({
     canvas,
     antialias: false,
     powerPreference: 'high-performance',
@@ -110,7 +122,7 @@ async function boot() {
   const PHYS = { low: { apN: 16 }, medium: { apN: 24 }, high: { apN: 32 } };
   const phys = new PhysicalAtmosphere(renderer, atmo, PHYS[quality] || PHYS.medium);
   // photo-scanned rocks, ferns, logs and branches (?props=0 falls back to the procedural ones)
-  const propsLoad = params.get('props') === '0' ? Promise.resolve(null)
+  const propsLoad = params.get('props') === '0' || soft ? Promise.resolve(null)
     : loadProps(ASSETS, atmo).catch((e) => { console.warn('scanned props', e); return null; });
   atmo.uniforms.uWorld.value.set(hf.half, hf.size);
   atmo.uniforms.uSkyCover.value = hf.coverTex;
@@ -154,7 +166,7 @@ async function boot() {
   };
   setFarShadow(QUALITY[quality].farShadow);
   scene.add(farSun, farSun.target);
-  const shadows = new SunShadows(renderer, scene, sun, farSun, camera);
+  const shadows = renderer.soft ? stubs(renderer).idle : new SunShadows(renderer, scene, sun, farSun, camera);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
   scene.add(hemi);
   // created up front (intensity 0) so switching them on never recompiles shaders
@@ -166,14 +178,16 @@ async function boot() {
   setSurfaceDetail(detail);
   // Sentinel-2 colour for mid and far ground (?sat=0 turns it off)
   let satellite = null;
-  if (params.get('sat') !== '0') {
+  if (params.get('sat') !== '0' && !soft) {
     satellite = new THREE.TextureLoader().load(`${ASSETS}/satellite.webp`);
     satellite.colorSpace = THREE.SRGBColorSpace;
     satellite.anisotropy = 8;
+    satellite.flipY = false;   // rows run north to south, like the height and cover data
   }
-  let terrain = new Terrain(hf, atmo, { N: QUALITY[quality].terrainN, detail, satellite });
+  const S = soft && stubs(soft);
+  let terrain = soft ? S.terrain : new Terrain(hf, atmo, { N: QUALITY[quality].terrainN, detail, satellite });
   scene.add(terrain.group);
-  const bake = new TerrainShadow(renderer, hf, atmo, QUALITY[quality].bake);
+  const bake = soft ? S.idle : new TerrainShadow(renderer, hf, atmo, QUALITY[quality].bake);
   const sky = new Sky(atmo);
   sky.mesh.renderOrder = 60;   // last of the solid things: only where nothing else is
   scene.add(sky.mesh);
@@ -182,8 +196,8 @@ async function boot() {
 
   setProgress(0.7, 'Tracing trails and creeks…');
   await frame();
-  const props = await propsLoad;
-  const paths = new PathNetwork(features, hf, atmo, { detail, props });
+  const props = await propsLoad, rocks = soft ? rockProps() : props;
+  const paths = new PathNetwork(features, hf, atmo, { detail, props: rocks });
   scene.add(paths.group);
   const vegetation = new Vegetation(hf, paths, atmo, quality, renderer, props);
   terrain.treeFar.value = vegetation.farRadius;
@@ -191,7 +205,7 @@ async function boot() {
   scene.add(vegetation.group);
   const meadow = new MeadowCarpet(hf, paths, atmo, quality, props?.cards);
   scene.add(meadow.group);
-  const understory = props?.forest ? new Understory(hf, paths, atmo, quality, props.forest) : null;
+  const understory = props?.forest || soft ? new Understory(hf, paths, atmo, quality, props?.forest) : null;
   if (understory) { scene.add(understory.group); meadow.woods = true; vegetation.understory = understory; }
   const flowers = new Wildflowers(hf, paths, atmo, meadow, quality);
   scene.add(flowers.group);
@@ -202,7 +216,7 @@ async function boot() {
   meadow.lakes = lakes;
   if (understory) understory.lakes = lakes;
   scene.add(lakes.mesh);
-  const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, props));
+  const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, rocks));
   falls.cascades.terrain = terrain;
   const bridges = new Footbridges(hf, paths, atmo, lakes);
   hf.bridges = bridges;
@@ -216,20 +230,22 @@ async function boot() {
   const camp = new Camp(atmo, hf, fireLight, props, paths);
   scene.add(camp.group);
 
-  const hiker = new Character(atmo);
+  const hiker = new Character(atmo, soft && hikerShapes());
   scene.add(hiker.root);
   const controller = new Controller({ camera, dom: canvas, character: hiker, hf, lakes, vegetation, structures });
 
   // --- places -----------------------------------------------------------
+  soft?.init(hf, paths);   // (every pass over the heights is done by now)
   const [sx, sz] = geo.toWorld(46.8529, -121.7604);
   const summit = { x: sx, z: sz };
+  if (soft) soft.summit = summit;
   // volumetric cumulus (?clouds=0 turns them off, ?cover=0..1 sets how much of the sky they fill)
   const CLOUDQ = {
     low: { scale: 0.34, steps: 28, lightSteps: 3, detail: true, shadowSize: 128 },
     medium: { scale: 0.4, steps: 40, lightSteps: 4, detail: true, shadowSize: 256 },
     high: { scale: 0.34, steps: 56, lightSteps: 5, detail: true, shadowSize: 256 },
   };
-  const vclouds = params.get('clouds') === '0' ? null
+  const vclouds = params.get('clouds') === '0' ? null : soft ? S.clouds(params.has('cover') ? +params.get('cover') : 0.5)
     : new VolumetricClouds(renderer, atmo, summit, { ...(CLOUDQ[quality] || CLOUDQ.medium), coverage: params.has('cover') ? +params.get('cover') : 0.5 });
   const clouds = new Clouds(atmo, summit);
   scene.add(clouds.mesh);
@@ -451,7 +467,7 @@ async function boot() {
     shadows.touch();
     governor?.reset();
     work.all = !live;
-    if (!instant) { await frame(); fade.classList.remove('on'); }
+    if (!instant) { await (soft ? soft.arrived() : frame()); fade.classList.remove('on'); }
     hud.title(p.name, `${p.regionLabel} · ${p.ft.toLocaleString()} ft`);
   }
 
@@ -467,6 +483,7 @@ async function boot() {
   for (const g of [hiker.root, paths.group, camp.group]) g.userData.small = true;   // too small for the far shadow map
 
   const applyQuality = (q) => {
+    if (soft) { soft.setQuality(q); return; }
     quality = q;
     const Q = QUALITY[q];
     post.shaftMat.defines.STEPS = Q.shaftSteps;
@@ -498,7 +515,7 @@ async function boot() {
   const hud = new HUD({
     places: PLACES,
     atmo,
-    quality,
+    quality: chosen,
     onTravel: (p) => travel(p),
     onSeason: (s) => { atmo.setSeason(s); vegetation.setSeason(s); meadow.setSeason(s); understory?.setSeason(); flowers.setSeason(); interact.setSeason(); bake.update(true); },
     onQuality: applyQuality,
@@ -560,7 +577,7 @@ async function boot() {
   });
 
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const post = new Post(renderer, {
+  const post = soft ? S.post : new Post(renderer, {
     ao: QUALITY[quality].ao && params.get('ao') !== '0', contact: params.get('contact') !== '0', taa: params.get('taa') !== '0',
     blur: params.has('mblur') ? params.get('mblur') !== '0' : !still, shaftSteps: QUALITY[quality].shaftSteps,
   });
@@ -606,11 +623,11 @@ async function boot() {
     meadow.setReach(l >= 3 ? 0.6 : 1);
     understory?.setReach(l >= 3 ? 0.6 : 1);
   };
-  if (live && !fixedScale && params.get('governor') !== '0') governor = new Governor({ set: (k) => sceneScale(k), thrift, start: 0.9 });
+  if (live && !soft && !fixedScale && params.get('governor') !== '0') governor = new Governor({ set: (k) => sceneScale(k), thrift, start: 0.9 });
   resize();
   thrift(0);
   addEventListener('resize', resize);
-  const timer = onGPU ? new (await import('./gpu/timer.js')).PassTimer(renderer) : new GpuTimer(renderer.getContext());
+  const timer = soft ? S.timer : onGPU ? new (await import('./gpu/timer.js')).PassTimer(renderer) : new GpuTimer(renderer.getContext());
   const benchMode = params.has('bench');
   if (benchMode) { post.mark = (n) => timer.mark(n); shadows.mark = post.mark; }
 
@@ -626,10 +643,9 @@ async function boot() {
   const startId = params.get('at') || 'myrtle';
   const start = PLACES.find((p) => p.id === startId) || PLACES[0];
   await travel(start, true);
-  if (live) await warm();
-  setProgress(1, 'Ready');
-  await frame();
-  $('loading').classList.add('done');
+  if (live && !soft) await warm();
+  const ready = async () => { setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); };
+  if (!soft) await ready();
   $('start-btn').onclick = () => {
     $('intro').classList.add('gone');
     startAudio();
@@ -641,8 +657,8 @@ async function boot() {
   let t = 0, hudTimer = 0, fpsAcc = 0, fpsN = 0;
   const camDir = new THREE.Vector3(), sunUV = new THREE.Vector3(), sunScreen = new THREE.Vector2();
   const light = new Daylight({ atmo, phys, hf, sun, hemi });
-  const skylight = new SkyLight(renderer, atmo, sky, phys);
-  viewmodel.sky.pano = skylight.pano.texture;
+  const skylight = soft ? S.idle : new SkyLight(renderer, atmo, sky, phys);
+  viewmodel.sky.pano = skylight.pano?.texture;
   function applyLights() {
     phys.update(camera, live);
     light.update(camera);
@@ -771,7 +787,8 @@ async function boot() {
     const rays = facing > 0 && sd.y > -0.03 && !atmo.moon ? Math.min(1, facing * 1.3) * (0.35 + 0.65 * (1 - Math.min(1, sd.y * 2.5))) : 0;
     // the shafts and god rays were tuned against the old fixed exposure: keep their share of the frame
     const expRef = 1.85 / light.exposure;
-    post.render(scene, camera, t, {
+    if (soft) soft.frame(scene, camera, { atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
+    else post.render(scene, camera, t, {
       overlay: view.overlay, scope: view.scope,
       sun: { uv: sunScreen.set(sunUV.x * 0.5 + 0.5, sunUV.y * 0.5 + 0.5), strength: rays * Math.sqrt(expRef), color: atmo.sunColor },
       grade: light.grade(),
@@ -786,7 +803,7 @@ async function boot() {
     if (game.photoRequested || photoReq) {
       game.photoRequested = false;
       photoReq = false;
-      canvas.toBlob((blob) => {
+      (soft ? (f) => soft.takePhoto(f) : (f) => canvas.toBlob(f))((blob) => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
         const strip = $('photos');
@@ -852,6 +869,15 @@ async function boot() {
         fpsAcc = 0; fpsN = 0;
       }
     }
+  }
+  if (soft) {
+    dress({ assets: ASSETS, atmo, hf, paths, lakes, falls, structures, camp, stars, interact, soft });
+    soft.setQuality(chosen);
+    setProgress(0.94, 'Painting the mountain…');
+    await soft.up;
+    soft.post({ do: 'grade', wb: light.wb.toArray() });
+    await soft.shown(() => frameStep(1 / 60));   // until there is a picture
+    await ready();
   }
   Object.assign(cine, { step: (dt) => frameStep(dt), THREE, setQuality: applyQuality });
   if (cineMode) {

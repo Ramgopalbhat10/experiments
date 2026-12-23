@@ -1,0 +1,43 @@
+// Everything far off (hills, forests, the mountain, sky, clouds) as one picture all the way round the eye.
+// It hardly changes from step to step, so it is redrawn in slices behind the live one and swapped in.
+#pragma once
+#include "clip.h"
+#include "sky.h"
+#include "clouds.h"
+struct Pano {
+  int W = 2048, H = 0; float k, el0; u32 *img[2]; int cur = -1; f3 eye[2]; float R0 = 900;     // rows run upward from el0
+  const World *wd; Clip *clip; Sky *sky; Light *L; f3 night0, night1; float nightK = 0, sunE = 3.2f, expoAt[2] = {1, 1}, show[2] = {1, 1}; f3 sunDisk;
+  Clouds *cl = 0; enum { CS = 4 }; float *cb[2]; int CW, CR; float cel0;       // clouds: light, transmittance and distance at a quarter of the resolution
+  float mist = 0;
+  void init(const World *w, Clip *c, Sky *s, Light *l, int width) { wd = w; clip = c; sky = s; L = l; W = width; k = W / (2 * PI); el0 = -50 * PI / 180; H = (int)((90 * PI / 180 - el0) * k); img[0] = (u32 *)alloc((size_t)W * H * 4); img[1] = (u32 *)alloc((size_t)W * H * 4); CW = W / CS; cel0 = -6 * PI / 180; CR = (int)((90 * PI / 180 - cel0) * k / CS) + 1; for (int i = 0; i < 2; i++) cb[i] = (float *)alloc((size_t)CW * CR * 20); }
+  OUTL void cloudColumns(int b, int c0, int c1) {  // CW columns
+    for (int c = c0; c < c1; c++) for (int r = 0; r < CR; r++) { float *o = cb[b] + ((size_t)r * CW + c) * 5; f3 l = {0, 0, 0}; float T = 1, ds = 1e9f; if (cl && cl->on) { float az = (c + 0.5f) * CS / k, el = (r + 0.5f) * CS / k + cel0, ce = cosf_(el); f3 d = {cosf_(az) * ce, sinf_(el), sinf_(az) * ce}; cl->march(eye[b], d, fract(52.9829189f * fract(c * 0.06711056f + r * 0.00583715f)), l, T, ds); if (T < 0.999f) { float sa = atan2f_(sky->sun.z, sky->sun.x), da = absf(az - sa), Tr; if (da > PI) da = absf(2 * PI - da); f3 a = sky->air(da / PI * (Sky::AZ - 1), (el * 180 / PI + 60) / 105 * (Sky::EL - 1), mn(ds * 0.001f, 40), Tr) * sunE; l = l * Tr + a * (1 - T); } } o[0] = l.x; o[1] = l.y; o[2] = l.z; o[3] = T; o[4] = ds; }
+  }
+  MFN f3 clouded(int b, float col, float el, f3 c, float dist) const {
+    if (!cl || !cl->on) return c; float x = col / CS - 0.5f, y = (el - cel0) * k / CS - 0.5f; if (y < 0) return c; int i = (int)flr(x), j = (int)y; float fx = x - i, fy = y - j; int i0 = (i + CW) % CW, i1 = (i + 1) % CW, j1 = imn(j + 1, CR - 1); j = imn(j, CR - 1); f3 L = {0, 0, 0}; float T = 0;
+    for (int q = 0; q < 4; q++) { const float *p = cb[b] + ((size_t)(q & 2 ? j1 : j) * CW + (q & 1 ? i1 : i0)) * 5; float w = (q & 1 ? fx : 1 - fx) * (q & 2 ? fy : 1 - fy); if (p[4] > dist) { T += w; continue; } L += f3{p[0], p[1], p[2]} * w; T += p[3] * w; } return c * T + L;
+  }
+  f3 skyAt(f3 d) const { f3 c = sky->sky(d) * sunE; if (nightK > 0) c += mix(night1, night0, sqf(sat(d.y))) * nightK; float s = dot(d, sky->sun); if (s > 0.99995f && nightK < 1) c += sunDisk; return c; }
+  // one column of the far view. b: the picture being drawn; its eye is eye[b]
+  OUTL void column(int b, int col) {
+    f3 E = eye[b]; float az = (col + 0.5f) / k, dx = cosf_(az), dz = sinf_(az), ex = expoAt[b], back = ex / L->expo; u32 *px = img[b] + col; int top = 0;
+    float sa = atan2f_(sky->sun.z, sky->sun.x), da = absf(az - sa); while (da > 2 * PI) da -= 2 * PI; if (da > PI) da = 2 * PI - da; float ta = da / PI * (Sky::AZ - 1);
+    float r = R0 * 0.92f, pr = r, ph = wd->heightMip(E.x + dx * r, E.z + dz * r, 0), pt = (ph - E.y) / r; top = imx(0, (int)((atanf_(pt) - el0) * k)); int first = top; f3 below = v3(0);
+    for (int n = 0; r < 42000 && n < 1500; n++) {
+      float step = mx(6, r * 0.0042f); r += step; float x = E.x + dx * r, z = E.z + dz * r; if (absf(x) > wd->half - 50 || absf(z) > wd->half - 50) break;
+      int m = clampi((int)(log2f_(step * 0.05f) + 0.5f), 0, 5); float h = wd->heightMip(x, z, m), can = 0, shade = 1;
+      if (r < 5000) { float cv = wd->cov[(clampi((int)((z + wd->half) * 0.05f), 0, 2047) * 2048 + clampi((int)((x + wd->half) * 0.05f), 0, 2047)) * 4] * (1.f / 255), f = smooth(0.2f, 0.5f, cv); if (f > 0 && h < 2100) { float q = 7, d, id; cells(x / q, z / q, d, id); float tall = mix(26, 9, smooth(900, 1800, h)) * (0.55f + 0.6f * id); can = tall * f * mx(0, 1 - d * 1.35f); shade = mix(1, 0.45f + 0.85f * sat(can / tall), f); } }
+      float t = (h + can - E.y) / r; if (t > pt) { int row = imn(H, (int)((atanf_(t) - el0) * k)); if (row > top) {
+          float km = r * 0.001f, Tr, e_ = (atanf_(t) * 180 / PI + 60) / 105 * (Sky::EL - 1); f3 air = sky->air(ta, e_, km, Tr) * sunE; int lv = clampi((int)(log2f_(r / k / Clip::T0) + 0.6f), 4, Clip::LV - 1);
+          for (int y = top; y < row; y++) { float w = row - top > 1 ? (float)(y - top) / (row - top) : 0.5f, rr = mix(pr, r, w); f3 c; if (!clip->tap(lv, E.x + dx * rr, E.z + dz * rr, c)) c = v3(0.2f); c = c * c * (CMAX * shade * back); c = c * Tr + air * ex; if (r > 2500) c = clouded(b, col + 0.5f, (y + 0.5f) / k + el0, c * (1 / ex), rr) * ex; px[(size_t)y * W] = pack11(c); }
+          top = row; } pt = t; }
+      pr = r;
+    }
+    for (int y = top; y < H; y++) { float el = (y + 0.5f) / k + el0, ce = cosf_(el); px[(size_t)y * W] = pack11(clouded(b, col + 0.5f, el, skyAt({dx * ce, sinf_(el), dz * ce}), 1e9f) * ex); }
+    u32 fill = first < H ? px[(size_t)first * W] : 0; for (int y = 0; y < first && y < H; y++) px[(size_t)y * W] = fill;
+  }
+  MFN f3 tap(int b, float az, float el) const { // square-root encoded
+    float x = az * k - 0.5f, y = (el - el0) * k - 0.5f; y = clampf(y, 0, H - 1.01f); float ix = flr(x), iy = flr(y), a = x - ix, c = y - iy; int i0 = (int)ix, j = (int)iy; i0 = (i0 % W + W) % W; int i1 = i0 + 1 == W ? 0 : i0 + 1; const u32 *p = img[b] + (size_t)j * W;
+    return mix(mix(unpack11s(p[i0]), unpack11s(p[i1]), a), mix(unpack11s(p[i0 + W]), unpack11s(p[i1 + W]), a), c) * show[b];
+  }
+};
