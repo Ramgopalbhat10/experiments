@@ -111,7 +111,7 @@ export class PaperMap {
       for (let x = 0; x < S; x++) {
         const gx = Math.min(R - 2, Math.floor(x * k));
         const i = gy * R + gx;
-        const dx = (H[i + 1] - H[i]) / hf.cell, dz = (H[i + R] - H[i]) / hf.cell;
+        const dx = (H[i + 1] - H[i]) / 16 / hf.cell, dz = (H[i + R] - H[i]) / 16 / hf.cell;
         // light from the north-west, like a printed relief map
         let sh = 0.86 + (-dx * 0.6 - dz * 0.6) * 0.55 / Math.sqrt(1 + dx * dx + dz * dz);
         sh = Math.max(0.58, Math.min(1.08, sh));
@@ -132,7 +132,7 @@ export class PaperMap {
     // contours via marching squares on a 1024 grid
     const G = 1024, gk = R / G, cell = hf.size / G;
     const hs = new Float32Array(G * G);
-    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) hs[y * G + x] = H[Math.floor(y * gk) * R + Math.floor(x * gk)];
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) hs[y * G + x] = H[Math.floor(y * gk) * R + Math.floor(x * gk)] / 16 + 300;
     let segs = 0;
     const drawLevels = (step, width, color) => {
       ctx.strokeStyle = color;

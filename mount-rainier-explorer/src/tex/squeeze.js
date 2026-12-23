@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 /*
  * Textures in the graphics card's own formats. Pictures travel as WebP; workers unpack them and pack them again as
- * BC1 to BC7 (squeeze.cpp), which the card reads as they are: four to eight times less memory than plain pixels, and
+ * BC1 to BC7 (src/blood/squeeze.blood), which the card reads as they are: four to eight times less memory than plain pixels, and
  * less to fetch for every pixel drawn. Cards without these formats (phones) get plain pixels, half as wide and high.
  */
 const BC1 = 1, BC3 = 3, BC4 = 4, BC5 = 5, BC7 = 7;
@@ -18,7 +18,6 @@ export function setupTextures(gl, { small = false, plain = false } = {}) {
 function send(m, move = []) {
   if (!S.pool.length) for (let i = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)); i > 0; i--) {
     const w = new Worker(new URL('./squeeze-worker.js', import.meta.url), { type: 'module' }); w.jobs = 0; S.pool.push(w);
-    w.postMessage({ wasm: new URL('./squeeze.wasm', import.meta.url).href });
     w.onmessage = ({ data: d }) => { w.jobs--; const [ok, no] = S.wait.get(d.id); S.wait.delete(d.id); if (d.error) no(new Error(d.error)); else ok(d); };
     w.onerror = (e) => { for (const [, no] of S.wait.values()) no(new Error(e.message || 'textures')); S.wait.clear(); };
   }

@@ -983,9 +983,8 @@ export class Cascades {
       const seen = new Set();
       for (let gz = Math.floor(Math.min(az, bz) / G); gz <= Math.floor(Math.max(az, bz) / G); gz++) {
         for (let gx = Math.floor(Math.min(ax, bx) / G); gx <= Math.floor(Math.max(ax, bx) / G); gx++) {
-          const cell = paths.grid.get(`${gx},${gz}`);
-          if (!cell) continue;
-          for (let k = 0; k < cell.length; k += 2) {
+          const cell = paths.parts, at = paths.cell(gx, gz); if (at < 0) continue;
+          for (let k = paths.cells[at]; k < paths.cells[at + 1]; k += 2) {
             const ln = paths.lines[cell[k]], s = cell[k + 1];
             if (ln.type === 'stream' || seen.has(cell[k] * 1e5 + s)) continue;
             seen.add(cell[k] * 1e5 + s);

@@ -16,7 +16,7 @@ import { Vegetation } from './world/vegetation.js';
 import { Lakes } from './world/water.js';
 import { Waterfalls } from './world/waterfalls.js';
 import { Cascades } from './world/cascades.js';
-import { load as loadGorges } from './land/gorge/gorge.js';
+import { blood } from './blood/park.js';
 import { MeadowCarpet } from './world/meadow.js';
 import { Understory } from './world/oldgrowth.js';
 import { Wildflowers } from './world/flowers.js';
@@ -94,7 +94,7 @@ async function boot() {
 
   setProgress(0.02, 'Reading the map…');
   const soft = lite.on ? new SoftRenderer($('scene'), { url: new URL('./lite/', import.meta.url).href, assets: `${ASSETS}/lite` }) : null;
-  const gorgeEngine = loadGorges();
+  const bloodLoad = blood();   // the parts of the game written in Blood
   const features = await mapData;
   const meta = features.meta;
   const geo = new Geo(meta);
@@ -216,7 +216,7 @@ async function boot() {
   setProgress(0.7, 'Tracing trails and creeks…');
   await frame();
   const props = await propsLoad, rocks = soft ? rockProps() : props;
-  const paths = new PathNetwork(features, hf, atmo, { detail, props: rocks });
+  const paths = new PathNetwork(features, hf, atmo, await bloodLoad, { detail, props: rocks });
   scene.add(paths.group);
   const vegetation = new Vegetation(hf, paths, atmo, quality, renderer, props);
   terrain.treeFar.value = vegetation.farRadius;
@@ -237,7 +237,7 @@ async function boot() {
   if (understory) understory.lakes = lakes;
   scene.add(lakes.mesh);
   const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, rocks));
-  falls.cascades.engine = await gorgeEngine;
+  falls.cascades.engine = (await bloodLoad).x;
   falls.cascades.terrain = terrain;
   const bridges = new Footbridges(hf, paths, atmo, lakes);
   hf.bridges = bridges;

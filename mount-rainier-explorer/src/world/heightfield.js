@@ -41,13 +41,13 @@ export class Heightfield {
 
   /** `lean`: whoever draws works normals out for itself (the no-GPU renderer), so none are kept. */
   async load(base, progress = () => {}, { detail = true, lean = false } = {}) {
-    const n = this.res, at = (f) => new URL(`${base}/${f}`, location.href).href, wasm = new URL('../land/heights.wasm', import.meta.url).href;
+    const n = this.res, at = (f) => new URL(`${base}/${f}`, location.href).href;
     const [[heights], [cover, flags, riparian], relief] = await Promise.all([
-      piece({ do: 'heights', url: at('heights.bin'), wasm, n }, (p) => progress(0, p)),
+      piece({ do: 'heights', url: at('heights.bin'), n }, (p) => progress(0, p)),
       piece({ do: 'cover', url: at('cover.webp'), flags: at('flags.webp'), n }, (p) => progress(1, p)),
       detail ? piece({ do: 'relief', url: at('relief.webp') }).catch(() => null) : null,
     ]);
-    Object.assign(this, { heights, cover, flags, riparian });
+    Object.assign(this, { heights, cover, flags, riparian });   // (heights: two bytes each, sixteenths of a metre above 300 m)
     this.shared = lean;
     if (!lean) this._buildTextures();
     if (relief) this._buildDetail(relief[0]);
@@ -93,7 +93,7 @@ export class Heightfield {
     out.set(0, 0, 0);
     for (let k = 0; k < 4; k++) {
       const a = i + (k & 1), b = j + (k >> 1), w = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fz : 1 - fz), c = b * R;
-      const dx = (h[c + Math.min(a + 1, R - 1)] - h[c + Math.max(a - 1, 0)]) / (2 * this.cell), dz = (h[Math.min(b + 1, R - 1) * R + a] - h[Math.max(b - 1, 0) * R + a]) / (2 * this.cell), q = w / Math.sqrt(dx * dx + 1 + dz * dz);
+      const dx = (h[c + Math.min(a + 1, R - 1)] - h[c + Math.max(a - 1, 0)]) / (32 * this.cell), dz = (h[Math.min(b + 1, R - 1) * R + a] - h[Math.max(b - 1, 0) * R + a]) / (32 * this.cell), q = w / Math.sqrt(dx * dx + 1 + dz * dz);
       out.x -= dx * q; out.y += q; out.z -= dz * q;
     }
     return out.normalize();
@@ -104,11 +104,10 @@ export class Heightfield {
    * everything else per 20 m: forest and meadow; snow, water (up from the middle) or glacier (down from it); slope.
    */
   _buildTextures() {
-    const R = this.res, P = (this.packed = new Uint8Array(R * R * 2));
-    this._packHeights(0, R - 1, 0, R - 1);
-    const ht = this.heightTex = new THREE.DataTexture(P, R, R, THREE.RGFormat, THREE.UnsignedByteType);
+    const R = this.res;
+    const ht = this.heightTex = new THREE.DataTexture(new Uint8Array(this.heights.buffer), R, R, THREE.RGFormat, THREE.UnsignedByteType);   // (the page's own copy as it is)
     ht.needsUpdate = true;
-    ht.onUpdate = () => { ht.image.data = this.packed = ht.onUpdate = null; };   // (once on the card)
+    ht.onUpdate = () => { ht.image.data = ht.onUpdate = null; };   // (once on the card)
     this._shaped = new Promise((ok) => { this._seal = ok; });
     this.coverTex = pixels([0, 1, 2].map((k) => this._shaped.then(() => this._layer(k))), R, R, { use: 'two', ch: 2, sharp: 4 });
   }
@@ -120,14 +119,6 @@ export class Heightfield {
     await this.detailTex?.userData.ready;
   }
 
-  _packHeights(j0, j1, i0, i1) {
-    const R = this.res, h = this.heights, P = this.packed;
-    for (let j = j0; j <= j1; j++) for (let i = i0, k = j * R + i0; i <= i1; i++, k++) {
-      const v = Math.max(0, Math.min(65535, Math.round((h[k] - 300) * 16)));
-      P[k * 2] = v >> 8; P[k * 2 + 1] = v & 255; h[k] = v / 16 + 300;
-    }
-  }
-
   _layer(k) {
     const R = this.res, n = R * R, o = new Uint8Array(n * 2), c = this.cover, f = this.flags, h = this.heights;
     if (k === 0) for (let i = 0; i < n; i++) { o[i * 2] = c[i * 4]; o[i * 2 + 1] = c[i * 4 + 1]; }
@@ -135,7 +126,7 @@ export class Heightfield {
     else for (let z = 0; z < R; z++) {
       const u = Math.max(z - 1, 0) * R, d = Math.min(z + 1, R - 1) * R, r = z * R;
       for (let x = 0; x < R; x++) {
-        const dx = (h[r + Math.min(x + 1, R - 1)] - h[r + Math.max(x - 1, 0)]) / (2 * this.cell), dz = (h[d + x] - h[u + x]) / (2 * this.cell), q = 127.5 / Math.sqrt(dx * dx + 1 + dz * dz), i = (r + x) * 2;
+        const dx = (h[r + Math.min(x + 1, R - 1)] - h[r + Math.max(x - 1, 0)]) / (32 * this.cell), dz = (h[d + x] - h[u + x]) / (32 * this.cell), q = 127.5 / Math.sqrt(dx * dx + 1 + dz * dz), i = (r + x) * 2;
         o[i] = 128 - dx * q; o[i + 1] = 128 - dz * q;
       }
     }
@@ -154,8 +145,8 @@ export class Heightfield {
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = (i + 0.5) * c - this.half, z = (j + 0.5) * c - this.half;
-        const h0 = this.heights[j * R + i], h1 = fn(x, z, h0);
-        this.heights[j * R + i] = h1;
+        const h0 = this.heights[j * R + i] / 16 + 300, h1 = fn(x, z, h0);
+        this.heights[j * R + i] = Math.max(0, Math.min(65535, Math.round((h1 - 300) * 16)));
         // shaped ground (shores, gorges) keeps the shape it was given: no fine relief on top
         if (this.detail && Math.abs(h1 - h0) > 0.02) {
           for (let dj = -1; dj <= k; dj++) for (let di = -1; di <= k; di++) {
@@ -165,7 +156,6 @@ export class Heightfield {
         }
       }
     }
-    if (this.packed) this._packHeights(j0, j1, i0, i1);
   }
 
   inside(x, z, margin = 0) {
@@ -176,7 +166,7 @@ export class Heightfield {
     const R = this.res;
     ix = ix < 0 ? 0 : ix >= R ? R - 1 : ix;
     iz = iz < 0 ? 0 : iz >= R ? R - 1 : iz;
-    return this.heights[iz * R + ix];
+    return this.heights[iz * R + ix] / 16 + 300;
   }
 
   /** Bicubic (Catmull-Rom) height plus fine relief; identical to the terrain shader. */
@@ -219,23 +209,23 @@ export class Heightfield {
   }
 
   /** Bilinear sample of a byte channel (0..1). */
-  _bilinear(arr, stride, off, x, z) {
-    const R = this.res;
-    const gx = clamp((x + this.half) / this.cell - 0.5, 0, R - 1.001);
-    const gz = clamp((z + this.half) / this.cell - 0.5, 0, R - 1.001);
+  _bilinear(arr, stride, off, x, z, R = this.res) {
+    const c = this.size / R;
+    const gx = clamp((x + this.half) / c - 0.5, 0, R - 1.001);
+    const gz = clamp((z + this.half) / c - 0.5, 0, R - 1.001);
     const ix = Math.floor(gx), iz = Math.floor(gz);
     const fx = gx - ix, fz = gz - iz;
     const i00 = (iz * R + ix) * stride + off;
     const a = arr[i00], b = arr[i00 + stride];
-    const c = arr[i00 + R * stride], d = arr[i00 + R * stride + stride];
-    return ((a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz) / 255;
+    const e = arr[i00 + R * stride], d = arr[i00 + R * stride + stride];
+    return ((a + (b - a) * fx) * (1 - fz) + (e + (d - e) * fx) * fz) / 255;
   }
 
   forestAt(x, z) { return this._bilinear(this.cover, 4, 0, x, z); }
   meadowAt(x, z) { return this._bilinear(this.cover, 4, 1, x, z); }
   snowAt(x, z) { return this._bilinear(this.cover, 4, 2, x, z); }
   waterAt(x, z) { return this._bilinear(this.cover, 4, 3, x, z); }
-  riparianAt(x, z) { return this._bilinear(this.riparian, 1, 0, x, z); }
+  riparianAt(x, z) { return this._bilinear(this.riparian, 1, 0, x, z, this.res / 2); }
 
   normalAt(x, z, out = new THREE.Vector3()) {
     for (const p of this.patches) {

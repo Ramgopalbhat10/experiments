@@ -2,7 +2,9 @@
  * The page's side of gorge.blood: lays out what a gorge is made from as plain numbers, and reads back its mesh.
  * The same few lines run on the page (arriving somewhere: it has to be there now) and in a worker (while walking).
  */
-export const load = async () => { const x = (await WebAssembly.instantiate(await (await fetch(new URL('./gorge.wasm', import.meta.url))).arrayBuffer())).instance.exports; x.__wasm_call_ctors?.(); return x; };
+import { blood } from '../../blood/park.js';
+
+export const load = async () => (await blood()).x;
 
 /** One gorge as the record `Cut` in gorge.blood. */
 export function record({ x0, z0, x1, z1, sLip, exit, W, run0, batter, nLedge, ox, oz, poolS, poolR, tx0, tz0, tc, C, S, floor, trail }) {
@@ -12,7 +14,7 @@ export function record({ x0, z0, x1, z1, sLip, exit, W, run0, batter, nLedge, ox
 export function plan(hf, cuts, early, { nx, nz, fine, bare }) {
   const [x0, z0, x1, z1] = cuts[0], H = 16, at = new Float64Array(cuts.reduce((n, c) => n + c.length, H)), R = hf.res, D = hf.detail ? hf.dRes : 0;
   const lo = (v) => Math.floor((v + hf.half) / hf.cell - 0.5) - 1, i0 = lo(x0), j0 = lo(z0), w = lo(x1) + 5 - i0, h = lo(z1) + 5 - j0, on = (v) => Math.max(0, Math.min(R - 1, v));
-  const heights = new Float32Array(w * h); for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++) heights[o++] = hf.heights[on(j0 + j) * R + on(i0 + i)];
+  const heights = new Float32Array(w * h); for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++) heights[o++] = hf.heights[on(j0 + j) * R + on(i0 + i)] / 16 + 300;
   let relief = new Uint8Array(1), a = 0, b = 0, dw = 0;
   if (D) {
     const dl = (v) => Math.floor(Math.max(0, Math.min(D - 1.001, (v + hf.half) / hf.dCell - 0.5))); a = dl(x0); b = dl(z0); dw = dl(x1) + 2 - a; const dh = dl(z1) + 2 - b;

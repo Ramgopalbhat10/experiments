@@ -5,7 +5,7 @@ WebP) becomes the files the game loads.
 
     python3 tools/pack_land.py       # needs clang++; reads tools/land, writes assets/
 
-heights.bin   elevation in decimetres, lossless, by the coder in src/land/heights.cpp
+heights.bin   elevation in decimetres, lossless, by the coder in tools/land/heights.cpp
 cover.webp    grey, forest / meadow / snow one below the other (channels squeezed into one colour picture
               smear into each other: 12 levels of error against 2)
 flags.webp    lake 1, river 2, road 4, glacier 8, times 16; lossless
@@ -62,7 +62,7 @@ def main():
     relief.save(os.path.join(OUT, 'relief.webp'), quality=80, method=6)
     with tempfile.TemporaryDirectory() as d:
         exe, raw = os.path.join(d, 'pack'), os.path.join(d, 'h')
-        subprocess.run(['clang++', '-O2', '-std=c++17', '-DENCODE', '-Wno-parentheses', os.path.join(ROOT, 'src/land/heights.cpp'), '-o', exe], check=True)
+        subprocess.run(['clang++', '-O2', '-std=c++17', '-DENCODE', '-Wno-parentheses', os.path.join(ROOT, 'tools/land/heights.cpp'), '-o', exe], check=True)
         h.astype('<u2').tofile(raw)
         subprocess.run([exe, raw, str(h.shape[0]), os.path.join(OUT, 'heights.bin')], check=True)
     for f in ('heights.bin', 'cover.webp', 'flags.webp', 'relief.webp'):

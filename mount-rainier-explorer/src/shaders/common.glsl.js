@@ -92,7 +92,7 @@ float mistAmount(vec3 wpos, float dist) {
   if (uMist <= 0.0) return 0.0;
   vec2 uv = (wpos.xz + uWorld.x) / uWorld.y;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
-  float ground = 300.0 + dot(texture2D(uHeightF, uv).rg, vec2(4080.0, 15.9375));
+  float ground = 300.0 + dot(texture2D(uHeightF, uv).rg, vec2(15.9375, 4080.0));
   float above = max(wpos.y - ground, 0.0);
   float layer = exp(-above / 45.0);
   vec2 mp = wpos.xz * 0.0011 + vec2(uTime * 0.004, uTime * 0.0025);
@@ -154,11 +154,11 @@ float terrainShadowAt(vec3 wpos) {
 
 // Height sampling shared by terrain vertex shader & JS (Catmull-Rom bicubic).
 export const HEIGHT_GLSL = /* glsl */ `
-uniform sampler2D uHeight;   // two bytes, 1/16 m, from 300 m up
+uniform sampler2D uHeight;   // two bytes, the low one first: 1/16 m, from 300 m up
 uniform vec2 uHF; // x = half size, y = cell size
 float hTexel(ivec2 p) {
   ivec2 s = textureSize(uHeight, 0) - 1;
-  return 300.0 + dot(texelFetch(uHeight, clamp(p, ivec2(0), s), 0).rg, vec2(4080.0, 15.9375));
+  return 300.0 + dot(texelFetch(uHeight, clamp(p, ivec2(0), s), 0).rg, vec2(15.9375, 4080.0));
 }
 vec4 crW(float t) {
   float t2 = t * t, t3 = t2 * t;

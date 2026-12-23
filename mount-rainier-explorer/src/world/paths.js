@@ -43,7 +43,7 @@ function ropeGeometry(pts, r = 0.013) {
  * and streams draped ribbon meshes in 1 km chunks around the player.
  */
 export class PathNetwork {
-  constructor(features, hf, atmo, { detail = null, props = null } = {}) {
+  constructor(features, hf, atmo, blood, { detail = null, props = null } = {}) {
     this.detail = detail;
     // scanned grey rocks line the trails when they're available
     this.stoneParts = props?.byAsset.rock_moss_set_02 || null;
@@ -55,86 +55,68 @@ export class PathNetwork {
       for (const f of list) {
         if (f.p.length < 4) continue;
         const paved = type === 'trail' && /^(asphalt|paved|concrete)/.test(f.s || '');
-        this.lines.push({ type, name: f.n || '', kind: f.k || 0, paved, pts: Float32Array.from(f.p), w: paved ? 2.1 : widthOf(f) });
+        this.lines.push({ type, name: f.n || '', kind: f.k || 0, paved, pts: (f.p = Float32Array.from(f.p)), w: paved ? 2.1 : widthOf(f) });
       }
     };
     add(features.trails, 'trail', (f) => TRAIL_W[f.k] ?? 1.5);
     add(features.roads, 'road', (f) => ROAD_W[f.k] ?? 4.5);
     add(features.streams, 'stream', (f) => STREAM_W[f.k] ?? 2.2);
 
-    this.grid = new Map();     // GRID cell -> [lineIdx, segIdx, ...]
-    this.chunkSegs = new Map(); // CHUNK cell -> Map(lineIdx -> [segIdx])
-    this.lines.forEach((ln, li) => {
-      const p = ln.pts;
-      for (let s = 0; s < p.length / 2 - 1; s++) {
-        const x0 = p[s * 2], z0 = p[s * 2 + 1], x1 = p[s * 2 + 2], z1 = p[s * 2 + 3];
-        const m = ln.w + 2;
-        const gx0 = Math.floor((Math.min(x0, x1) - m) / GRID), gx1 = Math.floor((Math.max(x0, x1) + m) / GRID);
-        const gz0 = Math.floor((Math.min(z0, z1) - m) / GRID), gz1 = Math.floor((Math.max(z0, z1) + m) / GRID);
-        for (let gz = gz0; gz <= gz1; gz++) {
-          for (let gx = gx0; gx <= gx1; gx++) {
-            const k = key(gx, gz);
-            let a = this.grid.get(k);
-            if (!a) this.grid.set(k, (a = []));
-            a.push(li, s);
-          }
-        }
-        const ck = key(Math.floor((x0 + x1) / 2 / CHUNK), Math.floor((z0 + z1) / 2 / CHUNK));
-        let cm = this.chunkSegs.get(ck);
-        if (!cm) this.chunkSegs.set(ck, (cm = new Map()));
-        let segs = cm.get(li);
-        if (!segs) cm.set(li, (segs = []));
-        segs.push(s);
-      }
-    });
-
+    this._index();
     this.group = new THREE.Group();
     this.group.name = 'paths';
     this.chunks = new Map();
     this.queue = [];
     this.exclude = [];   // zones where stream ribbons are replaced by set pieces
     this._makeMaterials();
-    this._bakeProximity();
+    this._bakeProximity(blood);
   }
 
-  /**
-   * A coarse "how close to a trail" field over the whole park (1 near a trail,
-   * fading out over ~250 m). The autumn meadow colour follows the trails, since
-   * they are laid through the showiest subalpine meadows.
-   */
-  _bakeProximity(size = 1024) {
-    const hf = this.hf, half = hf.half, texel = hf.size / size;
-    const f = new Float32Array(size * size);
-    const R = 260;
-    for (const ln of this.lines) {
-      if (ln.type === 'stream') continue;
-      const wgt = ln.type === 'trail' ? 1 : 0.55;
-      const p = ln.pts;
+  /** Which pieces of path pass through each GRID cell (`cell` finds a cell's span in `parts`: line, piece, line, piece...) and lie in each chunk. */
+  _index() {
+    const L = this.lines, spans = (fn) => L.forEach((ln, li) => {
+      const p = ln.pts, m = ln.w + 2;
       for (let s = 0; s < p.length / 2 - 1; s++) {
         const x0 = p[s * 2], z0 = p[s * 2 + 1], x1 = p[s * 2 + 2], z1 = p[s * 2 + 3];
-        const i0 = Math.max(0, Math.floor((Math.min(x0, x1) - R + half) / texel));
-        const i1 = Math.min(size - 1, Math.ceil((Math.max(x0, x1) + R + half) / texel));
-        const j0 = Math.max(0, Math.floor((Math.min(z0, z1) - R + half) / texel));
-        const j1 = Math.min(size - 1, Math.ceil((Math.max(z0, z1) + R + half) / texel));
-        for (let j = j0; j <= j1; j++) {
-          const z = (j + 0.5) * texel - half;
-          for (let i = i0; i <= i1; i++) {
-            const x = (i + 0.5) * texel - half;
-            const d = segDist(x, z, x0, z0, x1, z1);
-            if (d >= R) continue;
-            const t = Math.min(1, Math.max(0, (R - d) / (R - 30)));
-            const v = t * t * (3 - 2 * t) * wgt;
-            const o = j * size + i;
-            if (v > f[o]) f[o] = v;
-          }
-        }
+        fn(li, s, Math.floor((Math.min(x0, x1) - m) / GRID), Math.floor((Math.max(x0, x1) + m) / GRID), Math.floor((Math.min(z0, z1) - m) / GRID), Math.floor((Math.max(z0, z1) + m) / GRID));
+      }
+    });
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; spans((li, s, a, b, c, d) => { x0 = Math.min(x0, a); x1 = Math.max(x1, b); z0 = Math.min(z0, c); z1 = Math.max(z1, d); });
+    const W = x1 - x0 + 1, H = z1 - z0 + 1, at = new Uint32Array(W * H + 1); this.box = [x0, z0, W, H];
+    spans((li, s, a, b, c, d) => { for (let j = c - z0; j <= d - z0; j++) for (let i = a - x0; i <= b - x0; i++) at[j * W + i] += 2; });
+    for (let i = 0, n = 0; i <= W * H; i++) { n += at[i]; at[i] = n; }   // (where each cell ends; filling it from the back leaves where it begins)
+    const parts = new Uint16Array(at[W * H]);
+    for (let li = L.length - 1; li >= 0; li--) {
+      const p = L[li].pts, m = L[li].w + 2;
+      for (let s = p.length / 2 - 2; s >= 0; s--) {
+        const ax = p[s * 2], az = p[s * 2 + 1], bx = p[s * 2 + 2], bz = p[s * 2 + 3];
+        for (let j = Math.floor((Math.min(az, bz) - m) / GRID) - z0, je = Math.floor((Math.max(az, bz) + m) / GRID) - z0; j <= je; j++)
+          for (let i = Math.floor((Math.min(ax, bx) - m) / GRID) - x0, ie = Math.floor((Math.max(ax, bx) + m) / GRID) - x0; i <= ie; i++) { const o = (at[j * W + i] -= 2); parts[o] = li; parts[o + 1] = s; }
       }
     }
-    const u8 = new Uint8Array(size * size);
-    for (let i = 0; i < f.length; i++) u8[i] = Math.round(f[i] * 255);
-    this.prox = f;
-    this.proxSize = size;
-    const tex = new THREE.DataTexture(u8, size, size, THREE.RedFormat, THREE.UnsignedByteType);
+    this.cells = at; this.parts = parts;
+    this.chunkSegs = new Map();   // CHUNK cell -> [line, first piece, last piece, ...]
+    L.forEach((ln, li) => {
+      const p = ln.pts;
+      for (let s = 0; s < p.length / 2 - 1; s++) {
+        const k = key(Math.floor((p[s * 2] + p[s * 2 + 2]) / 2 / CHUNK), Math.floor((p[s * 2 + 1] + p[s * 2 + 3]) / 2 / CHUNK)); let a = this.chunkSegs.get(k); if (!a) this.chunkSegs.set(k, (a = []));
+        const n = a.length; if (n && a[n - 3] === li && a[n - 1] === s - 1) a[n - 1] = s; else a.push(li, s, s);
+      }
+    });
+  }
+  /** Number of the GRID cell at (gx, gz); -1 where nothing passes. */
+  cell(gx, gz) { const [x0, z0, W, H] = this.box, i = gx - x0, j = gz - z0; return i < 0 || j < 0 || i >= W || j >= H ? -1 : j * W + i; }
+
+  /**
+   * A coarse "how close to a trail" field over the whole park (1 near a trail, fading out over ~250 m), worked out in
+   * Blood. The autumn meadow colour follows the trails, since they are laid through the showiest subalpine meadows.
+   */
+  _bakeProximity(blood, size = 1024) {
+    const L = this.lines.filter((l) => l.type !== 'stream'), seg = new Float32Array(L.reduce((n, l) => n + (l.pts.length / 2 - 1) * 5, 0)), near = new Uint8Array(size * size); let o = 0;
+    for (const { pts: p, type } of L) for (let s = 0; s + 3 < p.length; s += 2) { seg[o++] = p[s]; seg[o++] = p[s + 1]; seg[o++] = p[s + 2]; seg[o++] = p[s + 3]; seg[o++] = type === 'trail' ? 1 : 0.55; }
+    blood.call('park_near', [seg, blood.out(near)], size, this.hf.half);
+    this.prox = near; this.proxSize = size;
+    const tex = new THREE.DataTexture(near, size, size, THREE.RedFormat, THREE.UnsignedByteType);
     tex.minFilter = tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
     this.trailTex = tex;
@@ -145,7 +127,7 @@ export class PathNetwork {
     const n = this.proxSize, hf = this.hf;
     const i = Math.floor(((x + hf.half) / hf.size) * n), j = Math.floor(((z + hf.half) / hf.size) * n);
     if (i < 0 || j < 0 || i >= n || j >= n) return 0;
-    return this.prox[j * n + i];
+    return this.prox[j * n + i] / 255;
   }
 
   /** Distance to the nearest trail centre-line, searching neighbouring grid cells too. */
@@ -156,12 +138,11 @@ export class PathNetwork {
       for (let dx = -1; dx <= 1; dx++) {
         if (dx && Math.abs(x - (gx + (dx > 0 ? 1 : 0)) * GRID) > maxD) continue;
         if (dz && Math.abs(z - (gz + (dz > 0 ? 1 : 0)) * GRID) > maxD) continue;
-        const a = this.grid.get(key(gx + dx, gz + dz));
-        if (!a) continue;
-        for (let i = 0; i < a.length; i += 2) {
-          const ln = this.lines[a[i]];
+        const c = this.cell(gx + dx, gz + dz); if (c < 0) continue;
+        for (let i = this.cells[c], e = this.cells[c + 1]; i < e; i += 2) {
+          const ln = this.lines[this.parts[i]];
           if (ln.type === 'stream') continue;
-          const p = ln.pts, s = a[i + 1] * 2;
+          const p = ln.pts, s = this.parts[i + 1] * 2;
           const d = segDist(x, z, p[s], p[s + 1], p[s + 2], p[s + 3]) - ln.w / 2;
           if (d < bd) bd = d;
         }
@@ -372,10 +353,10 @@ export class PathNetwork {
 
   /** Nearest trail/road (type filter optional) within maxD. */
   nearest(x, z, maxD = 20, types = null) {
-    const a = this.grid.get(key(Math.floor(x / GRID), Math.floor(z / GRID)));
-    if (!a) return null;
+    const a = this.parts, c = this.cell(Math.floor(x / GRID), Math.floor(z / GRID));
+    if (c < 0) return null;
     let best = null, bd = maxD;
-    for (let i = 0; i < a.length; i += 2) {
+    for (let i = this.cells[c], e = this.cells[c + 1]; i < e; i += 2) {
       const ln = this.lines[a[i]];
       if (types && !(typeof types === 'function' ? types(ln) : types.includes(ln.type))) continue;
       const p = ln.pts, s = a[i + 1] * 2;
@@ -387,10 +368,10 @@ export class PathNetwork {
 
   /** What feet stand on where the ground is at y: the trail or road drawn over it, if there is one. */
   surfaceAt(x, z, y) {
-    const a = lite.on ? null : this.grid.get(key(Math.floor(x / GRID), Math.floor(z / GRID))), hf = this.hf;   // (without a graphics card they are painted on the ground)
-    if (!a) return y;
+    const a = this.parts, c = lite.on ? -1 : this.cell(Math.floor(x / GRID), Math.floor(z / GRID)), hf = this.hf;   // (without a graphics card they are painted on the ground)
+    if (c < 0) return y;
     let top = y;
-    for (let i = 0; i < a.length; i += 2) {
+    for (let i = this.cells[c], e = this.cells[c + 1]; i < e; i += 2) {
       const ln = this.lines[a[i]], p = ln.pts, s = a[i + 1] * 2, hw = ln.w / 2;
       if (ln.type === 'stream' || (ln.type === 'road' && ln.kind < 1.5 && y > 700 && this.atmo.season === 'winter')) continue;
       const ax = p[s], az = p[s + 1], ex = p[s + 2] - ax, ez = p[s + 3] - az, l = Math.hypot(ex, ez) || 1, tx = ex / l, tz = ez / l;
@@ -469,12 +450,10 @@ export class PathNetwork {
     const paved = (l) => l.type === 'road' && l.kind > 1.5;
     buckets.road.skip = (x, z, kind) => kind < 1.5 && !!this.nearest(x, z, -0.7, paved);
     const edges = { stones: [], posts: [], rope: [] };
-    for (const [li, list] of segs) {
-      const ln = this.lines[li];
-      // group consecutive segments into runs
-      let run = [list[0]];
+    for (let q = 0; q < segs.length; q += 3) {
+      const ln = this.lines[segs[q]];
       const flush = () => {
-        const s0 = run[0], s1 = run[run.length - 1] + 1;
+        const s0 = segs[q + 1], s1 = segs[q + 2] + 1;
         const pts = ln.pts.subarray(s0 * 2, s1 * 2 + 2);
         if (ln.type === 'stream' && this.exclude.length) {
           // split around waterfall set pieces
@@ -500,10 +479,6 @@ export class PathNetwork {
         buckets[ln.type].add(pts, ln.w, this.hf, ln.type === 'road' ? ln.kind : ln.type === 'stream' ? ln.w : ln.paved ? 3 : 0, ln.type, [s0 === 0 && open(0), s1 === last && open(last)]);
         if (ln.type === 'trail') this._edges(pts, ln, edges);
       };
-      for (let i = 1; i < list.length; i++) {
-        if (list[i] === run[run.length - 1] + 1) run.push(list[i]);
-        else { flush(); run = [list[i]]; }
-      }
       flush();
       yield;
     }

@@ -3,7 +3,18 @@
 #pragma once
 #include "pano.h"
 #include <stddef.h>
-struct Kind { float R, H; int cw, ch, az, els, lv; u32 *c[8]; u32 *n[8]; float lift; };   // colour: sqrt, premultiplied; normal: xyz + free
+struct Kind { float R, H; int cw, ch, az, els, lv; u32 *c[8]; u32 *n[8]; float lift; u16 *la;      // colour: sqrt, premultiplied; which way it faces: 5:6:5
+  // The largest picture is three quarters of all of them. It keeps coverage (high byte) and how much lighter or darker (from 128) it is than the picture half its size, which has the colour.
+  static inline float per[256]; static void once() { for (int i = 1; i < 256; i++) per[i] = 1.f / i; }
+  static f4 full(u16 v, u32 c) { float a = v >> 8, d = (int)(v & 255) - 128; f4 o = un8(c) * F4(a * per[c >> 24]) + F4(d); o = min4(max4(o, F4(0)), F4(a)); o[3] = a; return o; }
+  u8 cover(int l, int x, int y) const { return l || !la ? c[l][y * (cw >> l) * az + x] >> 24 : la[y * cw * az + x] >> 8; }
+  void squeeze() {
+    int w = cw * az, h = ch * els; if (lv > 1 && !(w & 1) && !(h & 1)) { u8 *o = (u8 *)c[0]; const u32 *q = c[1];
+      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { u32 p = c[0][y * w + x], b = q[(y >> 1) * (w >> 1) + (x >> 1)]; float a = p >> 24; f4 d = un8(p) - un8(b) * F4(a * per[b >> 24]); int e = clampi((int)(d[0] * 0.3f + d[1] * 0.59f + d[2] * 0.11f + 128.5f), 0, 255); o[(y * w + x) * 2] = e; o[(y * w + x) * 2 + 1] = p >> 24; }
+      la = (u16 *)o; c[0] = 0; hole(o + (size_t)w * h * 2, (size_t)w * h * 2); }
+    for (int l = 1; l < imx(lv, 2); l++) if (n[l]) { int m = (cw >> l) * az * (ch >> l) * els; u8 *o = (u8 *)n[l]; const u8 *p = o; for (int i = 0; i < m; i++, p += 4) { int r = p[0], g = p[1], b = p[2]; int v = (r * 31 + 127) / 255 << 11 | (g * 63 + 127) / 255 << 5 | (b * 31 + 127) / 255; o[i * 2] = v; o[i * 2 + 1] = v >> 8; } hole(o + m * 2, (size_t)m * 2); }
+  }
+};
 struct Inst { float x, y, z, co, si, w, h, r, g, b; };
 struct Set { const Inst *p; int n; int kind; float r0, r1, soft, back; f3 c; float rad; bool on; };  // stands between r0 and r1 metres away
 struct Tex { int w, h, lv; u32 *px[12]; bool alpha; };
@@ -158,8 +169,7 @@ struct Frame {
     u32 tot = 0; for (int i = 0; i < nord; i++) { int a, b; rng(spr[i], a, b); for (int k = a; k <= b; k++) bandAt[k + 1]++, tot++; } if (tot > 600000) nord = 0; for (int i = 0; i < nb; i++) bandAt[i + 1] += bandAt[i]; static u32 at[256]; for (int i = 0; i < nb; i++) at[i] = bandAt[i]; if (nord) for (int i = 0; i < nord; i++) { int a, b; rng(spr[i], a, b); for (int k = a; k <= b; k++) bandList[at[k]++] = i; }
   }
   // ---- one band of the picture
-  typedef u8 b16_ __attribute__((vector_size(16))); typedef unsigned long long u64_; typedef u64_ l2 __attribute__((vector_size(16)));
-  INL f4 un8(u32 v) { b16_ a = (b16_)(i4){(int)v, 0, 0, 0}; return tof((i4)__builtin_shufflevector(a, a, 0, 4, 4, 4, 1, 4, 4, 4, 2, 4, 4, 4, 3, 4, 4, 4)); }
+  typedef unsigned long long u64_; typedef u64_ l2 __attribute__((vector_size(16)));
   // four texels blended in 16 bits: two side by side from each row; the answer is 0..1
   INL f4 bil(u64_ a, u64_ b, s8 U, s8 V) {
     b16_ z = {}; s8 x = (s8)__builtin_shufflevector((b16_)(l2){a, 0}, z, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23) << 7, y = (s8)__builtin_shufflevector((b16_)(l2){b, 0}, z, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23) << 7;
@@ -167,15 +177,17 @@ struct Frame {
   }
   INL u64_ two8(const u32 *p) { u64_ v; __builtin_memcpy(&v, p, 8); return v; }
   void sprite(const Spr &s, int y0, int y1, float *bmin) {
-    const Kind &k = kinds[s.kind]; int w = k.cw >> s.lv, h = k.ch >> s.lv, W0 = w * k.az, nn = s.lv ? s.lv : 1, ns_ = nn - s.lv, nw = k.cw >> nn, nh = k.ch >> nn, NW = nw * k.az; const u32 *ta = k.c[s.lv], *tn = k.n[nn]; float dy = s.y1 - s.y0, wr = 1 / (1 + s.wrap * 0.6f); if (dy < 0.3f) return; int ya = imx(y0, (int)flr(s.y0 + 0.5f)), yb = imn(y1 - 1, (int)flr(s.y1 - 0.5f)); f4 A = s.air; int bw = (cw + 7) >> 3; float cov = 1 + s.lv * 0.3f; bool two = s.mixv > 0.02f && s.mixv < 0.98f; int c0 = s.mixv >= 0.98f ? s.cell2 : s.cell;
-    const u32 *ca = ta + (c0 / k.az) * h * W0 + (c0 % k.az) * w, *cn = tn + (c0 / k.az) * nh * NW + (c0 % k.az) * nw, *cb = ta + (s.cell2 / k.az) * h * W0 + (s.cell2 % k.az) * w;
+    const Kind &k = kinds[s.kind]; int w = k.cw >> s.lv, h = k.ch >> s.lv, W0 = w * k.az, nn = s.lv ? s.lv : 1, ns_ = nn - s.lv, nw = k.cw >> nn, nh = k.ch >> nn, NW = nw * k.az; const u32 *ta = k.c[s.lv]; const u16 *tn = (const u16 *)k.n[nn]; const bool big = !ta; const int W2 = W0 >> 1; float dy = s.y1 - s.y0, wr = 1 / (1 + s.wrap * 0.6f); if (dy < 0.3f) return; int ya = imx(y0, (int)flr(s.y0 + 0.5f)), yb = imn(y1 - 1, (int)flr(s.y1 - 0.5f)); f4 A = s.air; int bw = (cw + 7) >> 3; float cov = 1 + s.lv * 0.3f; bool two = s.mixv > 0.02f && s.mixv < 0.98f; int c0 = s.mixv >= 0.98f ? s.cell2 : s.cell;
+    const size_t oa = (c0 / k.az) * h * W0 + (c0 % k.az) * w, ob = (s.cell2 / k.az) * h * W0 + (s.cell2 % k.az) * w; const u32 *ca = big ? 0 : ta + oa, *cb = big ? 0 : ta + ob; const u16 *cn = tn + (c0 / k.az) * nh * NW + (c0 % k.az) * nw;
+    const u16 *la_ = k.la + oa, *lb_ = k.la + ob; const u32 *ha = big ? k.c[1] + ((c0 / k.az) * h >> 1) * W2 + ((c0 % k.az) * w >> 1) : 0, *hb = big ? k.c[1] + ((s.cell2 / k.az) * h >> 1) * W2 + ((s.cell2 % k.az) * w >> 1) : 0;
+    auto close = [&](const u16 *p, const u32 *q, int a, int v0, int v1, float fu, float fv) { const u16 *p0 = p + v0 * W0 + a, *p1 = p + v1 * W0 + a; if (!((p0[0] | p0[1] | p1[0] | p1[1]) >> 8)) return F4(0); const u32 *q0 = q + (v0 >> 1) * W2 + (a >> 1), *q1 = q + (v1 >> 1) * W2 + (a >> 1); int o = a & 1; f4 A = Kind::full(p0[0], q0[0]), B = Kind::full(p1[0], q1[0]); A += (Kind::full(p0[1], q0[o]) - A) * F4(fu); B += (Kind::full(p1[1], q1[o]) - B) * F4(fu); return (A + (B - A) * F4(fv)) * F4(1.f / 255); };
     for (int y = ya; y <= yb; y++) { float t = (y + 0.5f - s.y0) / dy, z0_ = mix(s.i0, s.i1, t), z = z0_ * s.pull, xc = mix(s.x0, s.x1, t), hw = mix(s.w0, s.w1, t), v = (t * s.i1 / z0_); int xa = imx(0, (int)flr(xc - hw + 0.5f)), xb = imn(cw - 1, (int)flr(xc + hw - 0.5f)); if (xa > xb) continue; float vf = v * h - 0.5f, vi = flr(vf), fv = vf - vi; int v0 = clampi((int)vi, 0, h - 1), v1 = imn(v0 + 1, h - 1); if (vi < 0) fv = 0; float du = w / (2 * hw), u = (xa + 0.5f - xc + hw) * du - 0.5f; float *bz = bmin + ((y - y0) >> 3) * bw; const float *dz = iz + y * cw; float *la = lay + (size_t)y * cw * 4, *ds = izs + y * cw;
-      const u32 *r0 = ca + v0 * W0, *r1 = ca + v1 * W0, *q0 = cb + v0 * W0, *q1 = cb + v1 * W0, *nr = cn + ((fv > 0.5f ? v1 : v0) >> ns_) * NW;
+      const u32 *r0 = ca + v0 * W0, *r1 = ca + v1 * W0, *q0 = cb + v0 * W0, *q1 = cb + v1 * W0; const u16 *nr = cn + ((fv > 0.5f ? v1 : v0) >> ns_) * NW;
       i16 fv_ = (i16)(fv * 32767); const s8 V = {fv_, fv_, fv_, fv_, fv_, fv_, fv_, fv_};
       for (int x = xa; x <= xb;) { int e = imn(xb, x | 7); if (z < bz[x >> 3]) { u += du * (e + 1 - x); x = e + 1; continue; }
-        for (; x <= e; x++, u += du) { if (dz[x] > z) continue; float *l = la + x * 4; if (l[3] < 0.004f) continue; int a = (int)(u + 1) - 1; float fu = u - a; if (a < 0) { a = 0; fu = 0; } else if (a > w - 2) { a = w - 2; fu = 1; } u64_ t0 = two8(r0 + a), t1 = two8(r1 + a); if (!two && !((t0 | t1) & 0xff000000ff000000ull)) continue;
-          i16 u_ = (i16)(fu * 32767); const s8 U = {u_, u_, u_, u_, u_, u_, u_, u_}; f4 c = bil(t0, t1, U, V); if (two) c += (bil(two8(q0 + a), two8(q1 + a), U, V) - c) * F4(s.mixv);
-          float al = c[3]; if (al < 0.02f) continue; float na_ = mn(1, al * cov); if (na_ > 0.9f) na_ = 1; c *= F4(na_ / al); f4 n = un8(nr[(a + (fu > 0.5f)) >> ns_]) * F4(2.f / 255) - F4(1); f4 p = n * s.lx; float nl = (p[0] + p[1] + p[2] + s.wrap) * wr; nl = nl < 0 ? 0 : nl; if (s.snow > 0) { { float g_ = c[0] * 0.3f + c[1] * 0.59f + c[2] * 0.11f; c = c * F4(1 - 0.65f * s.snow) + (f4){g_, g_, g_ * 1.05f, c[3]} * F4(0.65f * s.snow); } float q = s.snow * sat((n[1] - 0.12f) * 2.6f); c *= F4(1 - 0.5f * s.snow); c += ((f4){0.9f * na_, 0.92f * na_, 0.95f * na_, 0} - c) * F4(q); } f4 Lr = s.sunc * F4(nl) + s.a0 + s.a1 * F4(n[1]); f4 o = sqrt4(c * c * Lr + A * F4(na_ * na_)); float T = l[3]; o[3] = 0; f4 q = load4(l) + o * F4(T); q[3] = T * (1 - na_); store4(l, q); if (T > 0.5f && q[3] <= 0.5f) ds[x] = z; }
+        for (; x <= e; x++, u += du) { if (dz[x] > z) continue; float *l = la + x * 4; if (l[3] < 0.004f) continue; int a = (int)(u + 1) - 1; float fu = u - a; if (a < 0) { a = 0; fu = 0; } else if (a > w - 2) { a = w - 2; fu = 1; } f4 c; if (big) { c = close(la_, ha, a, v0, v1, fu, fv); if (two) c += (close(lb_, hb, a, v0, v1, fu, fv) - c) * F4(s.mixv); } else { u64_ t0 = two8(r0 + a), t1 = two8(r1 + a); if (!two && !((t0 | t1) & 0xff000000ff000000ull)) continue;
+          i16 u_ = (i16)(fu * 32767); const s8 U = {u_, u_, u_, u_, u_, u_, u_, u_}; c = bil(t0, t1, U, V); if (two) c += (bil(two8(q0 + a), two8(q1 + a), U, V) - c) * F4(s.mixv); }
+          float al = c[3]; if (al < 0.02f) continue; float na_ = mn(1, al * cov); if (na_ > 0.9f) na_ = 1; c *= F4(na_ / al); f4 n = un565(nr[(a + (fu > 0.5f)) >> ns_]); f4 p = n * s.lx; float nl = (p[0] + p[1] + p[2] + s.wrap) * wr; nl = nl < 0 ? 0 : nl; if (s.snow > 0) { { float g_ = c[0] * 0.3f + c[1] * 0.59f + c[2] * 0.11f; c = c * F4(1 - 0.65f * s.snow) + (f4){g_, g_, g_ * 1.05f, c[3]} * F4(0.65f * s.snow); } float q = s.snow * sat((n[1] - 0.12f) * 2.6f); c *= F4(1 - 0.5f * s.snow); c += ((f4){0.9f * na_, 0.92f * na_, 0.95f * na_, 0} - c) * F4(q); } f4 Lr = s.sunc * F4(nl) + s.a0 + s.a1 * F4(n[1]); f4 o = sqrt4(c * c * Lr + A * F4(na_ * na_)); float T = l[3]; o[3] = 0; f4 q = load4(l) + o * F4(T); q[3] = T * (1 - na_); store4(l, q); if (T > 0.5f && q[3] <= 0.5f) ds[x] = z; }
       } }
   }
   void raster(int t, const Tri &T, int ti, int y0, int y1) {

@@ -5,8 +5,8 @@ struct Seg { float x0, z0, x1, z1, w; int type; };      // type 0 trail, 1 paved
 struct Patch { float x0, z0, x1, z1, step; int nx, nz; float *h; u8 *wet; };
 struct World {
   enum { R = 2048, D = 4096, S = 2048, MIPS = 6 };
-  float *hgt; u8 *rel; u8 *cov; u8 *flags; u16 *sat; u8 *trail; u8 *mosaic; // R2 float, D2, R2x4, R2, S2 565, 1024^2, 256^2 x4
-  u16 *hm[MIPS]; static constexpr float HS = 0.08f; static float hv(u16 v) { return v * HS; } static u16 hq(float h) { return (u16)clampf(h / HS + 0.5f, 0, 65535); } u8 *cm[MIPS]; u8 *gm[MIPS];                              // mips of height (relief folded in), cover, glacier
+  const u16 *hgt; u8 *rel; u8 *cov; u8 *flags; u16 *sat; u8 *trail; u8 *mosaic; // R2 sixteenths of a metre from 300 up, D2, R2x4, R2, S2 565, 1024^2, 256^2 x4
+  u16 *hm[MIPS]; static constexpr float HS = 0.08f; static float hv(u16 v) { return v * HS; } static u16 hq(float h) { return (u16)clampf(h / HS + 0.5f, 0, 65535); } u8 *cm[MIPS]; u8 *gm[MIPS];                              // mips of height (relief folded in), cover, glacier; the finest heights and glaciers are read from the park itself
   float half = 20480, cell = 20;
   Seg *segs; int nseg = 0; u32 *cellAt; u32 *cellSeg; enum { GC = 320 }; float gcell = 128;  // segments by 128 m cell
   Patch patch[8]; int npatch = 0;
@@ -15,10 +15,11 @@ struct World {
   float base(float x, float z) const {      // Catmull-Rom, as heightfield.js
     float gx = (x + half) / cell - 0.5f, gz = (z + half) / cell - 0.5f, ix = flr(gx), iz = flr(gz), a = gx - ix, b = gz - iz; int i = (int)ix, j = (int)iz;
     f4 wx = crw(a), wz = crw(b), s = F4(0);
-    if (i >= 1 && j >= 1 && i < R - 2 && j < R - 2) { const float *p = hgt + (j - 1) * R + i - 1; for (int k = 0; k < 4; k++, p += R) s += load4(p) * wz[k]; }
+    if (i >= 1 && j >= 1 && i < R - 2 && j < R - 2) { const u16 *p = hgt + (j - 1) * R + i - 1; for (int k = 0; k < 4; k++, p += R) s += four(p) * wz[k]; }
     else for (int k = 0; k < 4; k++) { int jj = clampi(j - 1 + k, 0, R - 1); f4 r; for (int q = 0; q < 4; q++) r[q] = hgt[jj * R + clampi(i - 1 + q, 0, R - 1)]; s += r * wz[k]; }
-    s *= wx; return s[0] + s[1] + s[2] + s[3];
+    s *= wx; return (s[0] + s[1] + s[2] + s[3]) * (1.f / 16) + 300;
   }
+  static inline f4 four(const u16 *p) { return (f4){(float)p[0], (float)p[1], (float)p[2], (float)p[3]}; }
   static f4 crw(float t) { float t2 = t * t, t3 = t2 * t; return (f4){-0.5f * t3 + t2 - 0.5f * t, 1.5f * t3 - 2.5f * t2 + 1, -1.5f * t3 + 2 * t2 + 0.5f * t, 0.5f * t3 - 0.5f * t2}; }
   float relief(float x, float z) const {
     float c = 2 * half / D, gx = clampf((x + half) / c - 0.5f, 0, D - 1.01f), gz = clampf((z + half) / c - 0.5f, 0, D - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j; const u8 *p = rel + j * D + i;
@@ -31,14 +32,16 @@ struct World {
   }
   static float inPatch(const Patch &p, float x, float z) { float gx = clampf((x - p.x0) * (p.nx - 1) / (p.x1 - p.x0), 0, p.nx - 1.01f), gz = clampf((z - p.z0) * (p.nz - 1) / (p.z1 - p.z0), 0, p.nz - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j; const float *q = p.h + j * p.nx + i; return mix(mix(q[0], q[1], a), mix(q[p.nx], q[p.nx + 1], a), b); }
   static float inWet(const Patch &p, float x, float z) { int i = clampi((int)((x - p.x0) * (p.nx - 1) / (p.x1 - p.x0) + 0.5f), 0, p.nx - 1), j = clampi((int)((z - p.z0) * (p.nz - 1) / (p.z1 - p.z0) + 0.5f), 0, p.nz - 1); return p.wet[j * p.nx + i] * (1.f / 255); }
+  float cellHeight(int i, int j) const { const u8 *p = rel + (j * 2) * D + i * 2; return hgt[j * R + i] * (1.f / 16) + (p[0] + p[1] + p[D] + p[D + 1] - 512) * 0.025f; }   // above 300 m
   float heightMip(float x, float z, int m) const {
-    int n = R >> m; float c = cell * (1 << m), gx = clampf((x + half) / c - 0.5f, 0, n - 1.01f), gz = clampf((z + half) / c - 0.5f, 0, n - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j; const u16 *p = hm[m] + j * n + i;
+    int n = R >> m; float c = cell * (1 << m), gx = clampf((x + half) / c - 0.5f, 0, n - 1.01f), gz = clampf((z + half) / c - 0.5f, 0, n - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j; if (!m) return mix(mix(cellHeight(i, j), cellHeight(i + 1, j), a), mix(cellHeight(i, j + 1), cellHeight(i + 1, j + 1), a), b) + 300; const u16 *p = hm[m] + j * n + i;
     return mix(mix((float)p[0], (float)p[1], a), mix((float)p[n], (float)p[n + 1], a), b) * HS;
   }
   void coverAt(float x, float z, int m, float *o) const {  // forest, meadow, snow, water, glacier 0..1
     int n = R >> m; float c = cell * (1 << m), gx = clampf((x + half) / c - 0.5f, 0, n - 1.01f), gz = clampf((z + half) / c - 0.5f, 0, n - 1.01f); int i = (int)gx, j = (int)gz; float a = gx - i, b = gz - j;
-    const u8 *p = cm[m] + (j * n + i) * 4, *g = gm[m] + j * n + i; float w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b;
+    const u8 *p = cm[m] + (j * n + i) * 4; float w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b;
     for (int k = 0; k < 4; k++) o[k] = (p[k] * w0 + p[k + 4] * w1 + p[k + n * 4] * w2 + p[k + n * 4 + 4] * w3) * (1.f / 255);
+    if (!m) { const u8 *f = flags + j * n + i; o[4] = (f[0] & 8 ? w0 : 0) + (f[1] & 8 ? w1 : 0) + (f[n] & 8 ? w2 : 0) + (f[n + 1] & 8 ? w3 : 0); return; } const u8 *g = gm[m] + j * n + i;
     o[4] = (g[0] * w0 + g[1] * w1 + g[n] * w2 + g[n + 1] * w3) * (1.f / 255);
   }
   f3 satAt(float x, float z) const {        // linear light
@@ -47,11 +50,10 @@ struct World {
   }
   static f3 c565(u16 v) { return {(float)(v >> 11) * (1.f / 31), (float)((v >> 5) & 63) * (1.f / 63), (float)(v & 31) * (1.f / 31)}; }
   void init() {                             // mips; call once the arrays are in
-    hm[0] = (u16 *)alloc((size_t)R * R * 2); cm[0] = cov; gm[0] = (u8 *)alloc((size_t)R * R);
-    for (int j = 0; j < R; j++) for (int i = 0; i < R; i++) { const u8 *p = rel + (j * 2) * D + i * 2; hm[0][j * R + i] = hq(hgt[j * R + i] + (p[0] + p[1] + p[D] + p[D + 1] - 512) * 0.025f); gm[0][j * R + i] = flags[j * R + i] & 8 ? 255 : 0; }
+    hm[0] = 0; cm[0] = cov; gm[0] = 0;
     for (int m = 1; m < MIPS; m++) { int n = R >> m, q = n * 2; hm[m] = (u16 *)alloc((size_t)n * n * 2); cm[m] = alloc((size_t)n * n * 4); gm[m] = alloc((size_t)n * n);
-      for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { const u16 *p = hm[m - 1] + j * 2 * q + i * 2; hm[m][j * n + i] = (p[0] + p[1] + p[q] + p[q + 1] + 2) >> 2;
-        const u8 *c = cm[m - 1] + (j * 2 * q + i * 2) * 4, *g = gm[m - 1] + j * 2 * q + i * 2; for (int k = 0; k < 4; k++) cm[m][(j * n + i) * 4 + k] = (c[k] + c[k + 4] + c[k + q * 4] + c[k + q * 4 + 4] + 2) >> 2; gm[m][j * n + i] = (g[0] + g[1] + g[q] + g[q + 1] + 2) >> 2; } }
+      for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { int i2 = i * 2, j2 = j * 2; if (m > 1) { const u16 *p = hm[m - 1] + j2 * q + i2; hm[m][j * n + i] = (p[0] + p[1] + p[q] + p[q + 1] + 2) >> 2; } else hm[m][j * n + i] = hq((cellHeight(i2, j2) + cellHeight(i2 + 1, j2) + cellHeight(i2, j2 + 1) + cellHeight(i2 + 1, j2 + 1)) * 0.25f + 300);
+        const u8 *c = cm[m - 1] + (j * 2 * q + i * 2) * 4, *g = (m > 1 ? gm[m - 1] : flags) + j2 * q + i2; for (int k = 0; k < 4; k++) cm[m][(j * n + i) * 4 + k] = (c[k] + c[k + 4] + c[k + q * 4] + c[k + q * 4 + 4] + 2) >> 2; gm[m][j * n + i] = m > 1 ? (g[0] + g[1] + g[q] + g[q + 1] + 2) >> 2 : ((g[0] >> 3 & 1) + (g[1] >> 3 & 1) + (g[q] >> 3 & 1) + (g[q + 1] >> 3 & 1)) * 255 >> 2; } }
   }
   void indexSegs() {                        // counting sort of the path segments into cells
     cellAt = (u32 *)alloc((GC * GC + 1) * 4); for (int i = 0; i <= GC * GC; i++) cellAt[i] = 0; const float m = 3;

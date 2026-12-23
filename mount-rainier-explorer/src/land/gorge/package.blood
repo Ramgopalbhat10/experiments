@@ -1,7 +1,0 @@
-Package {
-    name: "gorge"
-    version: "1.0.0"
-    entry: "gorge.main"
-    caps: []
-    ffi: Ffi { symbols: ["gorge_*"] }
-}

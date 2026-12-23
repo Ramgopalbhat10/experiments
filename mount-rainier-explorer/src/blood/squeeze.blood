@@ -1,0 +1,383 @@
+/// Turns pixels into a graphics card's own formats, all mip levels: BC1 (colour), BC3 (cut-outs), BC4 and BC5 (one and
+/// two channels) and BC7 (its mode 6). Each block of 4 x 4 gets two end values and steps between them, improved by
+/// least squares.
+namespace park
+
+@inline priv fn f4(a: f32, b: f32, c: f32, d: f32) -> simd<f32, 4> { std.simd.f32x4.from_array([a, b, c, d]) }
+@inline priv fn sp(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
+@inline priv fn dot(a: simd<f32, 4>, b: simd<f32, 4>) -> f32 { std.simd.f32x4.reduce_add(a * b) }
+@inline priv fn ln(a: simd<f32, 4>, i: u64) -> f32 { std.simd.f32x4.lane(a, i) }
+@inline priv fn cl(x: f32, a: f32, b: f32) -> f32 { if x < a { a } else if x > b { b } else { x } }
+@inline priv fn rnd(x: f32) -> i32 { std.f32.to_i32(x + 0.5) }
+
+/// Best straight line through 16 points: centre and direction.
+priv fn axis(p: [simd<f32, 4>; 16], w: [f32; 16]) -> (simd<f32, 4>, simd<f32, 4>) {
+    let s: f32 = 0.0
+    let c: simd<f32, 4> = sp(0.0)
+    for i: u64 in 0..16 { c = c + p[i] * sp(w[i]); s += w[i] }
+    c = c / sp(if s > 0.000001 { s } else { 0.000001 })
+    let m: [simd<f32, 4>; 4] = [sp(0.0), sp(0.0), sp(0.0), sp(0.0)]
+    for i: u64 in 0..16 {
+        let q: simd<f32, 4> = p[i] - c
+        let r: simd<f32, 4> = q * sp(w[i])
+        m[0] = m[0] + q * sp(ln(r, 0))
+        m[1] = m[1] + q * sp(ln(r, 1))
+        m[2] = m[2] + q * sp(ln(r, 2))
+        m[3] = m[3] + q * sp(ln(r, 3))
+    }
+    let d: simd<f32, 4> = m[0]
+    let most: f32 = ln(m[0], 0)
+    if ln(m[1], 1) > most { most = ln(m[1], 1); d = m[1] }
+    if ln(m[2], 2) > most { most = ln(m[2], 2); d = m[2] }
+    if ln(m[3], 3) > most { d = m[3] }
+    for i: u64 in 0..6 {
+        let e: simd<f32, 4> = m[0] * sp(ln(d, 0)) + m[1] * sp(ln(d, 1)) + m[2] * sp(ln(d, 2)) + m[3] * sp(ln(d, 3))
+        let l: f32 = dot(e, e)
+        if l < 0.000000000001 { break }
+        d = e / sp(std.f32.sqrt(l))
+    }
+    let l: f32 = dot(d, d)
+    (c, if l > 0.000000000001 { d / sp(std.f32.sqrt(l)) } else { sp(0.5) })
+}
+
+/// End points that suit the given steps along the line (least squares).
+priv fn fit(p: [simd<f32, 4>; 16], w: [f32; 16], t: [f32; 16], mut a: simd<f32, 4>, mut b: simd<f32, 4>) -> bool {
+    let aa: f32 = 0.0
+    let ab: f32 = 0.0
+    let bb: f32 = 0.0
+    let x: simd<f32, 4> = sp(0.0)
+    let y: simd<f32, 4> = sp(0.0)
+    for i: u64 in 0..16 {
+        let u: f32 = 1.0 - t[i]
+        let v: f32 = t[i]
+        aa += w[i] * u * u
+        ab += w[i] * u * v
+        bb += w[i] * v * v
+        x = x + p[i] * sp(w[i] * u)
+        y = y + p[i] * sp(w[i] * v)
+    }
+    let det: f32 = aa * bb - ab * ab
+    if det < 0.00001 { return false }
+    let k: simd<f32, 4> = sp(1.0 / det)
+    a = (x * sp(bb) - y * sp(ab)) * k
+    b = (y * sp(aa) - x * sp(ab)) * k
+    true
+}
+
+@inline priv fn q565(c: simd<f32, 4>, mut o: simd<f32, 4>) -> u32 {
+    let r: u32 = rnd(cl(ln(c, 0), 0.0, 255.0) * 31.0 / 255.0).to_u32()
+    let g: u32 = rnd(cl(ln(c, 1), 0.0, 255.0) * 63.0 / 255.0).to_u32()
+    let b: u32 = rnd(cl(ln(c, 2), 0.0, 255.0) * 31.0 / 255.0).to_u32()
+    o = f4((r << 3 | r >> 2).to_f32(), (g << 2 | g >> 4).to_f32(), (b << 3 | b >> 2).to_f32(), 0.0)
+    r << 11 | g << 5 | b
+}
+
+const CODE: [u32; 4] = [0, 2, 3, 1]
+
+priv fn bc1(p: [simd<f32, 4>; 16], w: [f32; 16], mut out: [u8], at: u64) {
+    let k: simd<f32, 4> = f4(0.55, 0.75, 0.36, 0.0)
+    let ik: simd<f32, 4> = f4(1.0 / 0.55, 1.0 / 0.75, 1.0 / 0.36, 0.0)
+    let q: [simd<f32, 4>; 16] = p
+    for i: u64 in 0..16 { q[i] = p[i] * k }
+    let (c, d) = axis(q, w)
+    let lo: f32 = 1000000000.0
+    let hi: f32 = -1000000000.0
+    for i: u64 in 0..16 {
+        if w[i] > 0.02 { let t: f32 = dot(q[i] - c, d); if t < lo { lo = t }; if t > hi { hi = t } }
+    }
+    if lo > hi { lo = 0.0; hi = 0.0 }
+    let inn: f32 = (hi - lo) / 16.0
+    let a: simd<f32, 4> = c + d * sp(hi - inn)
+    let b: simd<f32, 4> = c + d * sp(lo + inn)
+    let best: f32 = 1000000000000.0
+    let bi: u32 = 0
+    let b0: u32 = 0
+    let b1: u32 = 0
+    for it: u64 in 0..3 {
+        let ca: simd<f32, 4> = sp(0.0)
+        let cb: simd<f32, 4> = sp(0.0)
+        let e0: u32 = q565(a * ik, mut ca)
+        let e1: u32 = q565(b * ik, mut cb)
+        if e0 < e1 { let t: u32 = e0; e0 = e1; e1 = t; let s: simd<f32, 4> = ca; ca = cb; cb = s }
+        let ak: simd<f32, 4> = ca * k
+        let dk: simd<f32, 4> = cb * k - ak
+        let l: f32 = dot(dk, dk)
+        let err: f32 = 0.0
+        if e0 == e1 {
+            for i: u64 in 0..16 { let r: simd<f32, 4> = q[i] - ak; err += w[i] * dot(r, r) }
+            if err < best { b0 = e0; b1 = e1; bi = 0 }
+            break
+        }
+        let t: [f32; 16] = [0.0; 16]
+        let ix: u32 = 0
+        let il: f32 = 3.0 / l
+        for i: u64 in 0..16 {
+            let s: u32 = cl(dot(q[i] - ak, dk) * il + 0.5, 0.0, 3.0).to_u32()
+            t[i] = s.to_f32() / 3.0
+            let r: simd<f32, 4> = ak + dk * sp(t[i]) - q[i]
+            err += w[i] * dot(r, r)
+            ix |= CODE[(s & 3).to_u64()] << (i.to_u32() * 2)
+        }
+        if err < best { best = err; b0 = e0; b1 = e1; bi = ix } else { break }
+        if it == 2 || !fit(q, w, t, mut a, mut b) { break }
+    }
+    let v: u64 = b0.to_u64() | b1.to_u64() << 16 | bi.to_u64() << 32
+    put(v, mut out, at, 8)
+}
+
+@inline priv fn put(v: u64, mut out: [u8], at: u64, n: u64) {
+    for i: u64 in 0..n { out[at + i] = ((v >> (i.to_u32() * 8)) & 255).to_u8() }
+}
+
+/// The order in which the format numbers the eight steps from one end to the other.
+const STEP: [u64; 8] = [0, 2, 3, 4, 5, 6, 7, 1]
+
+/// One channel: two values and six between. Four pixels at a time.
+priv fn bc4(p: [simd<f32, 4>; 4], mut out: [u8], at: u64) {
+    let lo: simd<f32, 4> = std.simd.f32x4.min(std.simd.f32x4.min(p[0], p[1]), std.simd.f32x4.min(p[2], p[3]))
+    let hi: simd<f32, 4> = std.simd.f32x4.max(std.simd.f32x4.max(p[0], p[1]), std.simd.f32x4.max(p[2], p[3]))
+    let b: f32 = std.simd.f32x4.reduce_min(lo)
+    let a: f32 = std.simd.f32x4.reduce_max(hi)
+    if a == b { let v: u64 = a.to_u32().to_u64(); put(v | v << 8, mut out, at, 8); return }
+    let best: f32 = 1000000000000.0
+    let bits: u64 = 0
+    for it: u64 in 0..2 {
+        let x: u32 = cl(a + 0.5, 0.0, 255.0).to_u32()
+        let y: u32 = cl(b + 0.5, 0.0, 255.0).to_u32()
+        if x <= y { break }
+        let fx: f32 = x.to_f32()
+        let span: f32 = y.to_f32() - fx
+        let il: simd<f32, 4> = sp(-7.0 / span)
+        let err: simd<f32, 4> = sp(0.0)
+        let ab: simd<f32, 4> = sp(0.0)
+        let bb: simd<f32, 4> = sp(0.0)
+        let ts: simd<f32, 4> = sp(0.0)
+        let ps: simd<f32, 4> = sp(0.0)
+        let v4: simd<f32, 4> = sp(0.0)
+        let q: u64 = 0
+        for g: u64 in 0..4 {
+            let pi: simd<f32, 4> = p[g]
+            let w: simd<f32, 4> = std.simd.f32x4.min(std.simd.f32x4.max((sp(fx) - pi) * il + sp(0.5), sp(0.0)), sp(7.0))
+            let si: simd<i32, 4> = std.simd.f32x4.to_i32(w)
+            let t: simd<f32, 4> = std.simd.i32x4.to_f32(si) * sp(1.0 / 7.0)
+            let e: simd<f32, 4> = sp(fx) + sp(span) * t - pi
+            err = err + e * e
+            ts = ts + t
+            bb = bb + t * t
+            ps = ps + pi
+            v4 = v4 + pi * t
+            let s: [i32; 4] = std.simd.i32x4.to_array(si)
+            q |= (STEP[(s[0] & 7).to_u64()] | STEP[(s[1] & 7).to_u64()] << 3 | STEP[(s[2] & 7).to_u64()] << 6 | STEP[(s[3] & 7).to_u64()] << 9) << (g.to_u32() * 12)
+        }
+        let miss: f32 = std.simd.f32x4.reduce_add(err)
+        if miss < best { best = miss; bits = q << 16 | x.to_u64() | y.to_u64() << 8 } else { break }
+        let sbb: f32 = std.simd.f32x4.reduce_add(bb)
+        let st: f32 = std.simd.f32x4.reduce_add(ts)
+        let sab: f32 = st - sbb
+        let saa: f32 = 16.0 - st * 2.0 + sbb
+        let v: f32 = std.simd.f32x4.reduce_add(v4)
+        let u: f32 = std.simd.f32x4.reduce_add(ps) - v
+        let det: f32 = saa * sbb - sab * sab
+        if det < 0.00001 { break }
+        a = (u * sbb - v * sab) / det
+        b = (v * saa - u * sab) / det
+    }
+    put(bits, mut out, at, 8)
+}
+
+/// Channel k of the block at (x, y), four pixels to a row; past the edge the picture starts over.
+@inline
+priv fn channel(px: [u8], w: u64, h: u64, ch: u64, x: u64, y: u64, k: u64) -> [simd<f32, 4>; 4] {
+    let r: [simd<f32, 4>; 4] = [sp(255.0); 4]
+    if k >= ch { return r }
+    for j: u64 in 0..4 {
+        let o: u64 = (if y + j < h { y + j } else { (y + j) % h }) * w
+        if x + 4 <= w { let q: u64 = (o + x) * ch + k; r[j] = f4(px[q].to_f32(), px[q + ch].to_f32(), px[q + ch * 2].to_f32(), px[q + ch * 3].to_f32()) }
+        else { r[j] = f4(px[(o + x % w) * ch + k].to_f32(), px[(o + (x + 1) % w) * ch + k].to_f32(), px[(o + (x + 2) % w) * ch + k].to_f32(), px[(o + (x + 3) % w) * ch + k].to_f32()) }
+    }
+    r
+}
+
+@derive(Copy)
+struct End { e: [u32; 4], pb: u32, c: simd<f32, 4> }
+
+@inline priv fn q71(c: simd<f32, 4>) -> End {
+    let be: f32 = 1000000000000.0
+    let r: End = End { e: [0, 0, 0, 0], pb: 0, c: sp(0.0) }
+    for p: u32 in 0..2 {
+        let q: [u32; 4] = [0, 0, 0, 0]
+        for k: u64 in 0..4 { q[k] = cl((ln(c, k) - p.to_f32()) * 0.5 + 0.5, 0.0, 127.0).to_u32() }
+        let v: simd<f32, 4> = f4((q[0] << 1 | p).to_f32(), (q[1] << 1 | p).to_f32(), (q[2] << 1 | p).to_f32(), (q[3] << 1 | p).to_f32())
+        let er: f32 = dot(v - c, v - c)
+        if er < be { be = er; r = End { e: q, pb: p, c: v } }
+    }
+    r
+}
+
+const W7: [f32; 16] = [0.0, 4.0, 9.0, 13.0, 17.0, 21.0, 26.0, 30.0, 34.0, 38.0, 43.0, 47.0, 51.0, 55.0, 60.0, 64.0]
+
+priv fn bc7(p: [simd<f32, 4>; 16], w: [f32; 16], mut out: [u8], at: u64) {
+    let (c, d) = axis(p, w)
+    let lo: f32 = 1000000000.0
+    let hi: f32 = -1000000000.0
+    for i: u64 in 0..16 { let t: f32 = dot(p[i] - c, d); if t < lo { lo = t }; if t > hi { hi = t } }
+    let a: simd<f32, 4> = c + d * sp(lo)
+    let b: simd<f32, 4> = c + d * sp(hi)
+    let best: f32 = 1000000000000.0
+    let e0: End = End { e: [0, 0, 0, 0], pb: 0, c: sp(0.0) }
+    let e1: End = e0
+    let bx: [u32; 16] = [0; 16]
+    for it: u64 in 0..3 {
+        let f0: End = q71(a)
+        let f1: End = q71(b)
+        let g: simd<f32, 4> = f1.c - f0.c
+        let l: f32 = dot(g, g)
+        let il: f32 = if l > 0.0 { 15.0 / l } else { 0.0 }
+        let err: f32 = 0.0
+        let t: [f32; 16] = [0.0; 16]
+        let ix: [u32; 16] = [0; 16]
+        for i: u64 in 0..16 {
+            let s: u32 = cl(dot(p[i] - f0.c, g) * il + 0.5, 0.0, 15.0).to_u32()
+            ix[i] = s
+            t[i] = W7[(s & 15).to_u64()] / 64.0
+            let r: simd<f32, 4> = f0.c + g * sp(t[i]) - p[i]
+            err += w[i] * dot(r, r)
+        }
+        if err < best { best = err; e0 = f0; e1 = f1; bx = ix } else { break }
+        if it == 2 || best < 1.0 || !fit(p, w, t, mut a, mut b) { break }
+    }
+    if bx[0] > 7 {
+        for i: u64 in 0..16 { bx[i] = 15 - bx[i] }
+        let s: End = e0
+        e0 = e1
+        e1 = s
+    }
+    let v0: u64 = 64
+    let n: u32 = 7
+    for k: u64 in 0..4 { v0 |= e0.e[k].to_u64() << n | e1.e[k].to_u64() << (n + 7); n += 14 }
+    v0 |= e0.pb.to_u64() << 63
+    let v1: u64 = e1.pb.to_u64() | bx[0].to_u64() << 1
+    for i: u64 in 1..16 { v1 |= bx[i].to_u64() << (i.to_u32() * 4) }
+    put(v0, mut out, at, 8)
+    put(v1, mut out, at + 8, 8)
+}
+
+@inline priv fn bytes_of(f: u32) -> u64 { if f == 1 || f == 4 { 8 } else { 16 } }
+
+priv fn blocks(px: [u8], w: u64, h: u64, ch: u64, f: u32, mut out: [u8], start: u64) {
+    let n: u64 = bytes_of(f)
+    let at: u64 = start
+    for y: u64 in 0..(h + 3) / 4 {
+        for x: u64 in 0..(w + 3) / 4 {
+            let X: u64 = x * 4
+            let Y: u64 = y * 4
+            if f == 4 || f == 5 { bc4(channel(px, w, h, ch, X, Y, 0), mut out, at); if f == 5 { bc4(channel(px, w, h, ch, X, Y, 1), mut out, at + 8) } }
+            else {
+                let p: [simd<f32, 4>; 16] = [sp(0.0); 16]
+                let wt: [f32; 16] = [1.0; 16]
+                for j: u64 in 0..4 {
+                    let o: u64 = (if Y + j < h { Y + j } else { (Y + j) % h }) * w
+                    for i: u64 in 0..4 {
+                        let q: u64 = (o + (if X + i < w { X + i } else { (X + i) % w })) * ch
+                        let a: f32 = if ch > 3 { px[q + 3].to_f32() } else { 255.0 }
+                        p[j * 4 + i] = f4(px[q].to_f32(), px[q + 1].to_f32(), px[q + 2].to_f32(), if f == 7 { a } else { 0.0 })
+                        if f == 3 { wt[j * 4 + i] = 0.004 + a / 255.0 }
+                    }
+                }
+                if f == 7 { bc7(p, wt, mut out, at) }
+                else if f == 3 { bc4(channel(px, w, h, ch, X, Y, 3), mut out, at); bc1(p, wt, mut out, at + 8) }
+                else { bc1(p, wt, mut out, at) }
+            }
+            at += n
+        }
+    }
+}
+
+priv fn to_light(c: f64) -> f64 { if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } }
+priv fn to_srgb(c: f64) -> f64 { if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055 } }
+
+/// The next smaller level, in place: averaged as light where the picture is sRGB.
+priv fn half(mut p: [u8], w: u64, h: u64, ch: u64, srgb: bool, lin: [u32; 256], back: [u8; 4097]) {
+    let ww: u64 = if w > 1 { w / 2 } else { 1 }
+    let hh: u64 = if h > 1 { h / 2 } else { 1 }
+    let dx: u64 = if w > 1 { ch } else { 0 }
+    let dy: u64 = if h > 1 { w * ch } else { 0 }
+    let o: u64 = 0
+    for y: u64 in 0..hh {
+        let q: u64 = y * 2 * dy
+        for x: u64 in 0..ww {
+            for k: u64 in 0..ch {
+                let a: u8 = p[q + k]
+                let b: u8 = p[q + k + dx]
+                let c: u8 = p[q + k + dy]
+                let d: u8 = p[q + k + dx + dy]
+                p[o + k] = if srgb && k < 3 { back[((lin[a.to_u64()] + lin[b.to_u64()] + lin[c.to_u64()] + lin[d.to_u64()] + 32) >> 6).to_u64()] } else { ((a.to_u32() + b.to_u32() + c.to_u32() + d.to_u32() + 2) >> 2).to_u8() }
+            }
+            q += dx * 2
+            o += ch
+        }
+    }
+}
+
+/// px: w x h pixels of ch channels, overwritten. Writes every level one after the other; returns the bytes.
+pub fn squeeze(mut px: [u8], w0: u64, h0: u64, ch: u64, f: u32, srgb: bool, mut out: [u8]) -> u64 {
+    let lin: [u32; 256] = [0; 256]
+    let back: [u8; 4097] = [0; 4097]
+    if srgb {
+        for i: u64 in 0..256 { lin[i] = (to_light(i.to_f64() / 255.0) * 65535.0 + 0.5).to_u32() }
+        for i: u64 in 0..4097 { back[i] = (to_srgb(i.to_f64() / 4096.0) * 255.0 + 0.5).to_u8() }
+    }
+    let w: u64 = w0
+    let h: u64 = h0
+    let o: u64 = 0
+    while true {
+        blocks(px, w, h, ch, f, mut out, o)
+        o += ((w + 3) / 4) * ((h + 3) / 4) * bytes_of(f)
+        if w == 1 && h == 1 { break }
+        half(mut px, w, h, ch, srgb, lin, back)
+        w = if w > 1 { w / 2 } else { 1 }
+        h = if h > 1 { h / 2 } else { 1 }
+    }
+    o
+}
+
+/// What the card reads back from a one-channel level, so that the page can stand on the ground it shows.
+@export("park_unpack")
+pub fn park_unpack(data: [u8], mut out: [u8], w: u32, h: u32) {
+    let n: u64 = w.to_u64()
+    let i: u64 = 0
+    for y: u64 in 0..h.to_u64() / 4 { for x: u64 in 0..n / 4 {
+        let a: u32 = data[i].to_u32()
+        let b: u32 = data[i + 1].to_u32()
+        let v: [u8; 8] = [a.to_u8(), b.to_u8(), 0, 0, 0, 0, 0, 255]
+        if a > b { for k: u32 in 1..7 { v[(k + 1).to_u64()] = (((7 - k) * a + k * b + 3) / 7).to_u8() } }
+        else { for k: u32 in 1..5 { v[(k + 1).to_u64()] = (((5 - k) * a + k * b + 2) / 5).to_u8() } }
+        let q: u64 = 0
+        for k: u64 in 0..6 { q |= data[i + 2 + k].to_u64() << (k.to_u32() * 8) }
+        for k: u64 in 0..16 { out[(y * 4 + k / 4) * n + x * 4 + k % 4] = v[(q >> (k.to_u32() * 3)) & 7] }
+        i += 8
+    } }
+}
+
+@export("park_squeeze")
+pub fn park_squeeze(mut px: [u8], w: u32, h: u32, ch: u32, f: u32, srgb: u32, mut out: [u8]) -> u32 {
+    squeeze(mut px, w.to_u64(), h.to_u64(), ch.to_u64(), f, srgb != 0, mut out).to_u32()
+}
+
+test "a flat picture stays flat" {
+    let px: [u8; 64] = [128; 64]
+    let out: [u8; 32] = [0; 32]
+    assert squeeze(mut px, 4, 4, 4, 1, false, mut out) == 24
+    assert out[4] == 0
+}
+
+test "one channel comes back close to what it was" {
+    let px: [u8; 64] = [0; 64]
+    for i: u64 in 0..64 { px[i] = (40 + i * 3).to_u8() }
+    let was: [u8; 64] = px
+    let out: [u8; 64] = [0; 64]
+    let back: [u8; 64] = [0; 64]
+    assert squeeze(mut px, 8, 8, 1, 4, false, mut out) == 56
+    park_unpack(out, mut back, 8, 8)
+    for i: u64 in 0..64 { assert (was[i].to_i32() - back[i].to_i32()) * (was[i].to_i32() - back[i].to_i32()) < 49 }   // (half a step of that slope, 5.8, and the rounding)
+}

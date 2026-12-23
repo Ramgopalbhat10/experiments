@@ -1,0 +1,7 @@
+Package {
+    name: "park"
+    version: "1.0.0"
+    entry: "park.main"
+    caps: []
+    ffi: Ffi { symbols: ["gorge_*", "park_*"] }
+}

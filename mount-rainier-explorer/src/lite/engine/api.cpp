@@ -4,8 +4,15 @@
 extern u8 __heap_base; static size_t heap = 0;
 extern "C" void *memcpy(void *d, const void *s, size_t n) { u8 *a = (u8 *)d; const u8 *b = (const u8 *)s; while (n >= 16) { __builtin_memcpy_inline(a, b, 16); a += 16; b += 16; n -= 16; } while (n--) *a++ = *b++; return d; }
 extern "C" void *memset(void *d, int v, size_t n) { u8 *a = (u8 *)d; while (n--) *a++ = (u8)v; return d; }
-u8 *alloc(size_t n) { if (!heap) heap = (size_t)&__heap_base; size_t p = (heap + 63) & ~(size_t)63; heap = p + n; size_t have = __builtin_wasm_memory_size(0) * 65536; if (heap + 65536 > have && __builtin_wasm_memory_grow(0, (heap + 65536 - have) / 65536 + 16) == (size_t)-1) __builtin_trap(); return (u8 *)p; }
+static void wake(); static struct { size_t a, b; } holes[128]; static int nholes = 0;
+void hole(u8 *p, size_t n) { size_t a = ((size_t)p + 63) & ~(size_t)63, b = (size_t)p + n; if (b < a + 4096) return; for (int i = 0; i < nholes; i++) if (holes[i].b <= holes[i].a) { holes[i] = {a, b}; return; } if (nholes < 128) holes[nholes++] = {a, b}; }
+u8 *alloc(size_t n) {
+  if (!heap) { heap = (size_t)&__heap_base; wake(); }
+  int best = -1; for (int i = 0; i < nholes; i++) if (holes[i].b >= holes[i].a + n && (best < 0 || holes[i].b - holes[i].a < holes[best].b - holes[best].a)) best = i;
+  if (best >= 0) { size_t p = holes[best].a; holes[best].a = (p + n + 63) & ~(size_t)63; __builtin_memset((void *)p, 0, n); return (u8 *)p; }
+  size_t p = (heap + 63) & ~(size_t)63; heap = p + n; size_t have = __builtin_wasm_memory_size(0) * 65536; if (heap + 65536 > have && __builtin_wasm_memory_grow(0, (heap + 65536 - have) / 65536 + 16) == (size_t)-1) __builtin_trap(); return (u8 *)p; }
 API u8 *take(size_t n) { return alloc(n); }
+API void spare(u8 *p, size_t n) { hole(p, n); }
 float *g_lat;
 #ifdef LITE_THREADS
 #define ADD(x, v) __atomic_fetch_add(&(x), v, __ATOMIC_SEQ_CST)
@@ -22,7 +29,11 @@ float *g_lat;
 #define WAIT(x, v, ns) 0
 #define WAKE(x) 0
 #endif
-static World W; static Layers Ly; static Ground G; static TerrainShade TS; static Light L; static Clip C; static Sky S; static Pano P; static Clouds CL; static Frame F; static TreeShadow TR; static ThingShadow TH;
+// (made at the first call: with their starting values in the file, half a megabyte of it would be noughts)
+#define ROOM(T, n) alignas(16) static u8 n##_[sizeof(T)]; static T &n = *(T *)n##_
+ROOM(World, W); ROOM(Layers, Ly); ROOM(Ground, G); ROOM(TerrainShade, TS); ROOM(Light, L); ROOM(Clip, C); ROOM(Sky, S); ROOM(Pano, P); ROOM(Clouds, CL); ROOM(Frame, F); ROOM(TreeShadow, TR); ROOM(ThingShadow, TH);
+struct Here {}; inline void *operator new(size_t, void *p, Here) { return p; }
+static void wake() { new (W_, Here()) World; new (Ly_, Here()) Layers; new (G_, Here()) Ground; new (TS_, Here()) TerrainShade; new (L_, Here()) Light; new (C_, Here()) Clip; new (S_, Here()) Sky; new (P_, Here()) Pano; new (CL_, Here()) Clouds; new (F_, Here()) Frame; new (TR_, Here()) TreeShadow; new (TH_, Here()) ThingShadow; Kind::once(); }
 static int NT = 1; static float params[256]; static bool up = false;
 // ---- shared work: the parts of a frame, and in between the slow things behind it
 static volatile int job = 0, kind = 0, nxt = 0, count = 0, done = 0, paused = 1, busy = 0, lockv = 0, more = 0;
@@ -70,7 +81,7 @@ API int pending() { int n = sh.on ? sh.n - sh.ended : 0; for (int l = 0; l < Cli
 API int wanting(int from) { int n = 0; for (int l = from; l < Clip::LV; l++) n += C.lv[l].nw; return n; }
 // ---- set-up
 API float *param() { return params; }
-API void init(int threads, int maxPix, int panoW, float *lat, float *hgt, u8 *rel, u8 *cov, u8 *flags, u16 *sat, u8 *mos, float *segs, int nseg, u8 *shape, u8 *detail, u8 *weather) {
+API void init(int threads, int maxPix, int panoW, float *lat, u16 *hgt, u8 *rel, u8 *cov, u8 *flags, u16 *sat, u8 *mos, float *segs, int nseg, u8 *shape, u8 *detail, u8 *weather) {
   NT = imn(threads, Frame::MAXT); g_lat = lat; W.hgt = hgt; W.rel = rel; W.cov = cov; W.flags = flags; W.sat = sat; W.mosaic = mos; W.nseg = nseg; W.segs = (Seg *)alloc(nseg * sizeof(Seg) + 64); for (int i = 0; i < nseg; i++) { const float *s = segs + i * 6; W.segs[i] = {s[0], s[1], s[2], s[3], s[4], (int)s[5]}; } W.indexSegs(); W.init();
   S.init(); G.W = &W; G.L = &Ly; TS.init(&W); C.init(&W, &G, &TS, &L); CL.shape = shape; CL.detail = detail; CL.weather = weather; C.cl = &CL; P.init(&W, &C, &S, &L, panoW); P.cl = &CL; F.init(&W, &C, &P, &S, &L, &TS, maxPix); F.threads(NT); TR.init(&F); C.trees = &TR; TH.init(&F); F.OS = &TH;
 }
@@ -79,7 +90,7 @@ API void lake(int i, float x, float z, float r, float level) { if (i < 64) { C.l
 API void season(int s, float snow) { W.season = s; W.snowline = snow; for (int l = 0; l < Clip::LV; l++) for (int k = 0; k < Clip::NB * Clip::NB; k++) if (!C.lv[l].want[k] && C.lv[l].kx[k] != 1 << 28) { C.lv[l].want[k] = 1; C.lv[l].nw++; } wantPano = true; }
 API void clouds(float cover, float oro, float time, float sx, float sz, int on) { CL.cover = cover; CL.oro = oro; CL.time = time; CL.sx = sx; CL.sz = sz; CL.on = on; wantPano = true; C.spoil(Clip::LV - 1); }
 static void mips(u32 **px, int w, int h, int lv) { for (int l = 1; l < lv; l++) { int a = imx(1, w >> (l - 1)), ww = imx(1, w >> l), hh = imx(1, h >> l), hs = imx(1, h >> (l - 1)); if (!px[l]) px[l] = (u32 *)alloc(ww * hh * 4); for (int y = 0; y < hh; y++) for (int x = 0; x < ww; x++) { int x1 = imn(x * 2 + 1, a - 1), y0 = imn(y * 2, hs - 1), y1 = imn(y * 2 + 1, hs - 1); const u8 *q[4] = {(u8 *)&px[l - 1][y0 * a + x * 2], (u8 *)&px[l - 1][y0 * a + x1], (u8 *)&px[l - 1][y1 * a + x * 2], (u8 *)&px[l - 1][y1 * a + x1]}; u8 *o = (u8 *)&px[l][y * ww + x]; for (int k = 0; k < 4; k++) o[k] = (q[0][k] + q[1][k] + q[2][k] + q[3][k] + 2) >> 2; } } }
-API int addKind(int id, float R, float H, int cw, int ch, int az, int els, u32 *c, u32 *n) { Kind &k = F.kinds[id]; int lv = 1; while (lv < 7 && (cw >> lv) >= 4 && (ch >> lv) >= 4 && !((cw >> (lv - 1)) & 1) && !((ch >> (lv - 1)) & 1)) lv++; k.R = R; k.H = H; k.cw = cw; k.ch = ch; k.az = az; k.els = els; k.lv = lv; k.c[0] = c; k.n[0] = 0; k.n[1] = n; mips(k.c, cw * az, ch * els, lv); mips(k.n + 1, cw / 2 * az, ch / 2 * els, lv - 1); F.nk = imx(F.nk, id + 1); return lv; }
+API int addKind(int id, float R, float H, int cw, int ch, int az, int els, u32 *c, u32 *n) { Kind &k = F.kinds[id]; int lv = 1; while (lv < 7 && (cw >> lv) >= 4 && (ch >> lv) >= 4 && !((cw >> (lv - 1)) & 1) && !((ch >> (lv - 1)) & 1)) lv++; k.R = R; k.H = H; k.cw = cw; k.ch = ch; k.az = az; k.els = els; k.lv = lv; k.c[0] = c; k.n[0] = 0; k.n[1] = n; k.la = 0; mips(k.c, cw * az, ch * els, lv); mips(k.n + 1, cw / 2 * az, ch / 2 * els, lv - 1); k.squeeze(); F.nk = imx(F.nk, id + 1); return lv; }
 API void setSet(int i, const Inst *p, int n, int kind, float r0, float r1, float soft, float shadow, float x, float y, float z, float rad, int on) { F.sets[i] = {p, n, kind, r0, r1, soft, shadow, {x, y, z}, rad, on != 0}; F.ns = imx(F.ns, i + 1); }
 API void setOn(int i, int on) { F.sets[i].on = on; }
 API void addTex(int i, int w, int h, u32 *px, int alpha) { Tex &t = F.tex[i]; if (t.w != w || t.h != h) for (int l = 0; l < 12; l++) t.px[l] = 0; int lv = 1; while (lv < 11 && (w >> lv) > 0 && (h >> lv) > 0) lv++; t.w = w; t.h = h; t.lv = lv; t.alpha = alpha; t.px[0] = px; mips(t.px, w, h, lv); }

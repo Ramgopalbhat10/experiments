@@ -3,7 +3,7 @@
 ///
 /// `at` is one array of numbers: what the mesh should be, the piece of the survey it stands on, then one record
 /// for each gorge that reaches in, the one being built first. gorge.js lays it out; the names below read it.
-namespace gorge
+namespace park
 
 const EDGE: f64 = 9.0
 /// Numbers before the first gorge's record, and before its creek line.

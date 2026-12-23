@@ -128,6 +128,9 @@ INL f4 un11(u32 v) { u4 q = (u4){v, v, v, v} * (u4){1, 1u << 11, 1u << 22, 0} >>
 INL u32 pk11(f4 c) { i4 q = toi(min4(max4(c, F4(0)), F4(1)) * (f4){2047, 2047, 1023, 0} + F4(0.5f)); return (u32)q[0] << 21 | (u32)q[1] << 10 | (u32)q[2]; }
 INL f3 unpack11s(u32 v) { return {(float)(v >> 21) * (1.f / 2047), (float)((v >> 10) & 2047) * (1.f / 2047), (float)(v & 1023) * (1.f / 1023)}; }
 
+typedef u8 b16_ __attribute__((vector_size(16)));
+INL f4 un8(u32 v) { b16_ a = (b16_)(i4){(int)v, 0, 0, 0}; return tof((i4)__builtin_shufflevector(a, a, 0, 4, 4, 4, 1, 4, 4, 4, 2, 4, 4, 4, 3, 4, 4, 4)); }   // 0..255
+INL f4 un565(u16 v) { u4 q = (u4){v, v, v, 0} & (u4){0xf800, 0x7e0, 31, 0}; return __builtin_convertvector((i4)q, f4) * (f4){2.f / 63488, 2.f / 2016, 2.f / 31, 0} - F4(1); }   // -1..1
 // noise, as in the game's shaders
 INL float hash12(float x, float y) {
   float a = fract(x * 0.1031f), b = fract(y * 0.1031f), c = a, d = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
@@ -142,8 +145,8 @@ INL float vnoise(float x, float y) {
 }
 INL float fbm3(float x, float y) { float s = 0, a = 0.5f; for (int i = 0; i < 3; i++) { s += a * vnoise(x, y); x = x * 2.03f + 17.1f; y = y * 2.03f + 17.1f; a *= 0.5f; } return s; }
 
-// memory: one bump allocator, never freed
-u8 *alloc(size_t n);
+// memory: one bump allocator, never freed; but a piece no longer wanted can be given to whoever asks next
+u8 *alloc(size_t n); void hole(u8 *p, size_t n);
 double now();
 #ifdef LITE_PROF
 extern "C" __attribute__((import_module("env"), import_name("now"))) double now_();

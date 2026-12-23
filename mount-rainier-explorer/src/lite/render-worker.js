@@ -2,9 +2,9 @@
 // frame with helper threads when the page may use shared memory, and uses idle time for the slow parts.
 let X, mem, ctx, canvas, threads = 1, W = 0, H = 0, img, id = 0, lost = false;
 const free = new Map(), size = new Map();
-/** Memory in power-of-two pieces, handed out again once given back. */
+/** Memory in pieces of a few sizes (four to each doubling), handed out again once given back. */
 function take(bytes) {
-  let c = 64; while (c < bytes) c *= 2;
+  let c = 64; while (c < bytes) c *= 2; if (c > 256) c = Math.ceil(bytes / (c / 8)) * (c / 8);
   const p = free.get(c)?.pop() ?? X.take(c);
   size.set(p, c); return p;
 }
@@ -44,14 +44,14 @@ const DO = {
     for (const k in n) at[k] = room(n[k]);
     const land = new Promise((ok) => { gotLand = ok; }); postMessage({ room: true, memory: shared ? mem : null, at, sizes: n });
     const U = unpackers(Math.max(1, Math.min(3, m.cores - 1)), shared), pic = { sat: room(2048 * 2048 * 2), shape: room(64 ** 3), detail: room(32 ** 3), weather: room(256 * 256 * 2) };
-    const gc = take(512 * 512 * 8 * 3), gn = take(512 * 512 * 8 * 4), names = Object.keys(m.kinds), jobs = [];
+    const layer = 512 * 512 * 8, gc = room(layer * 3), gn = room(layer * 4), names = Object.keys(m.kinds), jobs = [];
     const sheets = [...new Set(names.map((k) => m.kinds[k].sheet))].map((s) => ({ s, list: names.filter((k) => m.kinds[k].sheet === s).map((k) => { const q = m.kinds[k], b = q.cw * q.az * q.ch * 3 >> (m.small ? 2 : 0); return { k, q, at: [room(b * 4), room(b)] }; }) }));
     for (const { s, list } of sheets.sort((a, b) => b.list.length - a.list.length)) jobs.push(U.ask({ do: 'sheet', url: `${A}/${s}`, list, half: m.small }, list.flatMap((l) => l.at)));
     jobs.push(U.ask({ do: 'sat', url: `${A}/satellite.webp`, at: pic.sat }, [pic.sat]), U.ask({ do: 'plain', k: 3, url: `${A}/ground_c.webp`, at: gc }, [gc]), U.ask({ do: 'normals', url: `${A}/ground_n.webp`, at: gn }, [gn]));
     for (const [k, c] of [['shape', 1], ['detail', 1], ['weather', 2]]) jobs.push(U.ask({ do: 'plain', k: c, url: `${A}/${k}.webp`, at: pic[k] }, [pic[k]]));
     const lat = new Float32Array(65536); { let q = 12345; for (let i = 0; i < 65536; i++) { q = (Math.imul(q, 1664525) + 1013904223) >>> 0; let x = q; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; lat[i] = (x >>> 8) / 16777216; } }
     await Promise.all(jobs); U.close();
-    X.layers(gc, gn); give(gc); give(gn);
+    X.layers(gc, gn); X.spare(gc, layer * 3); X.spare(gn, layer * 4);   // (the next to ask for memory get what only the unpacking needed)
     for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b);
     const w = await land;
     const segs = own(w.segs); if (!shared) for (const k in at) new Uint8Array(mem.buffer, at[k], w[k].byteLength).set(new Uint8Array(w[k].buffer, w[k].byteOffset, w[k].byteLength));

@@ -61,7 +61,7 @@ export class SoftRenderer {
     // it unpacks its pictures and gets its helpers going while the page reads the map
     this.room = new Promise((r) => { this._room = r; });
     this.kindId = new Map(Object.keys(lite.kinds).map((k, i) => [k, i]));
-    this.worker.postMessage({ do: 'init', canvas: off, url, assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores, sizes: { heights: res * res * 4, detail: 4096 * 4096, cover: res * res * 4, flags: res * res, mosaic: 512 * 512 * 4 } }, [off]);
+    this.worker.postMessage({ do: 'init', canvas: off, url, assets, threads: this.threads, small, maxPix: small ? 960 * 540 : 1280 * 720, pano: low ? 2048 : 4096, kinds: lite.kinds, cores, sizes: { heights: res * res * 2, detail: 4096 * 4096, cover: res * res * 4, flags: res * res, mosaic: 512 * 512 * 4 } }, [off]);
   }
   /** Give the renderer the shape of the land; resolves when it can draw. */
   async init(hf, paths) {

@@ -1,0 +1,109 @@
+/// What grows and lies where, and how near the trails are: pictures of the whole park, a byte for each value.
+namespace park
+
+const LAKE: u8 = 1
+const RIVER: u8 = 2
+
+/// `grey`: forest, meadow and snow, n x n each, one below the other. `flags` comes as a picture with sixteen levels
+/// and leaves as plain flags. `cover`: forest, meadow, snow and water side by side. `banks`: where alders and
+/// cottonwoods line the valley floors, which is the rivers, blurred, at half the size.
+@export("park_cover")
+pub fn park_cover(grey: [u8], mut flags: [u8], mut cover: [u8], mut banks: [u8], size: u32) {
+    let n: u64 = size.to_u64()
+    let m: u64 = n * n
+    for i: u64 in 0..m {
+        let f: u8 = ((flags[i].to_u32() + 8) >> 4).to_u8()
+        flags[i] = f
+        cover[i * 4] = grey[i]
+        cover[i * 4 + 1] = grey[i + m]
+        cover[i * 4 + 2] = grey[i + m * 2]
+        cover[i * 4 + 3] = if f & RIVER != 0 { 255 } else if f & LAKE != 0 { 110 } else { 0 }
+    }
+    // a box seven cells wide each way: along the rows into counts, then down the columns
+    let row: Vec<u8> = Vec.filled<u8>(m, 0)
+    let last: u64 = n - 1
+    for z: u64 in 0..n {
+        let r: u64 = z * n
+        let a: u32 = 0
+        for k: u64 in 0..7 { a += river(flags[r + (if k < 3 { 0 } else { k - 3 })]) }
+        for x: u64 in 0..n {
+            row[r + x] = a.to_u8()
+            a = a + river(flags[r + (if x + 4 > last { last } else { x + 4 })]) - river(flags[r + (if x < 3 { 0 } else { x - 3 })])
+        }
+    }
+    // (kept for every other cell each way: nothing blurred that much needs more)
+    let sum: Vec<u32> = Vec.filled<u32>(n, 0)
+    for k: u64 in 0..7 { let z: u64 = if k < 3 { 0 } else { k - 3 }; for x: u64 in 0..n { sum[x] += row[z * n + x].to_u32() } }
+    for z: u64 in 0..n {
+        let down: u64 = (if z + 4 > last { last } else { z + 4 }) * n
+        let up: u64 = (if z < 3 { 0 } else { z - 3 }) * n
+        if z & 1 == 0 { for x: u64 in 0..n / 2 { banks[z / 2 * (n / 2) + x] = full((sum[x * 2] + sum[x * 2 + 1]) * 300 / 49) } }
+        else { for x: u64 in 0..n / 2 { let o: u64 = z / 2 * (n / 2) + x; banks[o] = full((banks[o].to_u32() + ((sum[x * 2] + sum[x * 2 + 1]) * 300 / 49) + 1) / 2) } }
+        for x: u64 in 0..n { sum[x] = sum[x] + row[down + x].to_u32() - row[up + x].to_u32() }
+    }
+}
+@inline priv fn full(v: u32) -> u8 { if v > 255 { 255 } else { v.to_u8() } }
+@inline priv fn river(f: u8) -> u32 { if f & RIVER != 0 { 1 } else { 0 } }
+
+/// How close a trail is, over the whole park: 255 beside one, fading out over some 250 m. `lines`: five numbers for each
+/// piece of path, its two ends and how much it counts.
+@export("park_near")
+pub fn park_near(lines: [f32], mut out: [u8], size: u32, half: f32) {
+    let n: u64 = size.to_u64()
+    let texel: f32 = half * 2.0 / size.to_f32()
+    let reach: f32 = 260.0
+    let k: u64 = 0
+    while k + 4 < lines.len() {
+        let ax: f32 = lines[k]
+        let az: f32 = lines[k + 1]
+        let bx: f32 = lines[k + 2]
+        let bz: f32 = lines[k + 3]
+        let much: f32 = lines[k + 4] * 255.0
+        let ex: f32 = bx - ax
+        let ez: f32 = bz - az
+        let l: f32 = ex * ex + ez * ez
+        let per: f32 = if l > 0.0 { 1.0 / l } else { 0.0 }
+        let i0: u64 = cell(((if ax < bx { ax } else { bx }) - reach + half) / texel, n)
+        let i1: u64 = cell(((if ax > bx { ax } else { bx }) + reach + half) / texel + 1.0, n)
+        let j0: u64 = cell(((if az < bz { az } else { bz }) - reach + half) / texel, n)
+        let j1: u64 = cell(((if az > bz { az } else { bz }) + reach + half) / texel + 1.0, n)
+        for j: u64 in j0..j1 + 1 {
+            let z: f32 = (j.to_f32() + 0.5) * texel - half - az
+            for i: u64 in i0..i1 + 1 {
+                let x: f32 = (i.to_f32() + 0.5) * texel - half - ax
+                let t: f32 = (x * ex + z * ez) * per
+                if t < 0.0 { t = 0.0 }
+                if t > 1.0 { t = 1.0 }
+                let dx: f32 = x - ex * t
+                let dz: f32 = z - ez * t
+                let q: f32 = dx * dx + dz * dz
+                if q >= reach * reach { continue }
+                let e: f32 = (reach - std.f32.sqrt(q)) / (reach - 30.0)
+                if e > 1.0 { e = 1.0 }
+                let v: u8 = (e * e * (3.0 - 2.0 * e) * much + 0.5).to_u8()
+                if v > out[j * n + i] { out[j * n + i] = v }
+            }
+        }
+        k += 5
+    }
+}
+@inline priv fn cell(v: f32, n: u64) -> u64 { if v <= 0.0 { 0 } else if v >= (n - 1).to_f32() { n - 1 } else { v.to_u64() } }
+
+test "a river's banks reach three cells and no further" {
+    let grey: [u8; 768] = [0; 768]
+    let flags: [u8; 256] = [0; 256]
+    let cover: [u8; 1024] = [0; 1024]
+    let banks: [u8; 64] = [0; 64]
+    flags[8 * 16 + 8] = 32
+    park_cover(grey, mut flags, mut cover, mut banks, 16)
+    assert flags[136] == 2
+    assert cover[136 * 4 + 3] == 255
+    assert banks[4 * 8 + 4] == 12
+    assert banks[4 * 8 + 6] == 0
+}
+test "beside a trail counts in full, far away not at all" {
+    let out: [u8; 1024] = [0; 1024]
+    park_near([-100.0, 0.0, 100.0, 0.0, 1.0], mut out, 32, 640.0)
+    assert out[16 * 32 + 16] == 255
+    assert out[0] == 0
+}

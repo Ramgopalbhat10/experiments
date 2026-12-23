@@ -1,0 +1,158 @@
+/// The shape of the park, unpacked: every height is guessed from its neighbours by six predictors, each trusted as
+/// far as it was right nearby, and what is left was written by an adaptive binary range coder.
+/// tools/land/heights.cpp is the same coder, which packs heights.bin.
+namespace park
+
+/// Kinds of surroundings a remainder can have, and the bits of its length.
+const KINDS: u64 = 24
+const LONG: u64 = 40
+
+/// Where the coder stands. Its chances sit in one array of pairs, a quick and a slow estimate of "1" out of 65536:
+/// first the lengths, then the top bits, then the signs, and last one that never learns.
+@derive(Copy)
+struct Coder { lo: u32, hi: u32, x: u32, at: u64 }
+const TOP: u64 = KINDS * LONG
+const SIGN: u64 = TOP + KINDS * 8
+const PLAIN: u64 = SIGN + 27
+
+@inline
+@overflow(wrap)
+priv fn bit(data: [u8], mut c: Coder, mut odds: [u32], k: u64, learns: bool) -> bool {
+    let a: u32 = odds[k * 2]
+    let b: u32 = odds[k * 2 + 1]
+    let p: u32 = (a + b) >> 5
+    if p < 24 { p = 24 }
+    if p > 4072 { p = 4072 }
+    let mid: u32 = c.lo + (((c.hi - c.lo).to_u64() * p.to_u64()) >> 12).to_u32()
+    let one: bool = c.x <= mid
+    if one { c.hi = mid } else { c.lo = mid + 1 }
+    if learns {
+        if one { odds[k * 2] = a + ((65535 - a) >> 4); odds[k * 2 + 1] = b + ((65535 - b) >> 7) }
+        else { odds[k * 2] = a - (a >> 4); odds[k * 2 + 1] = b - (b >> 7) }
+    }
+    while (c.lo ^ c.hi) >> 24 == 0 {
+        c.lo = c.lo << 8
+        c.hi = c.hi << 8 | 255
+        c.x = c.x << 8 | data[c.at].to_u32()
+        c.at += 1
+    }
+    one
+}
+
+/// A signed remainder: how many bits it has, one by one; the top ones learnt, the rest plain.
+@overflow(wrap)
+priv fn remainder(data: [u8], mut c: Coder, mut odds: [u32], k: u64, s: u64) -> i32 {
+    let n: u64 = 0
+    while n < 20 && bit(data, mut c, mut odds, k * LONG + n, true) { n += 1 }
+    if n == 0 { return 0 }
+    let r: u32 = 1
+    for t: u64 in 0..n - 1 {
+        let one: bool = if t < 2 { bit(data, mut c, mut odds, TOP + k * 8 + t * 2 + (r & 1).to_u64() + (if n > 3 { 4 } else { 0 }), true) } else { bit(data, mut c, mut odds, PLAIN, false) }
+        r = r << 1 | (if one { 1 } else { 0 })
+    }
+    if bit(data, mut c, mut odds, SIGN + s, true) { -r.to_i32() } else { r.to_i32() }
+}
+
+@inline priv fn away(v: i32) -> i32 { if v < 0 { -v } else { v } }
+@inline priv fn way(v: i32) -> u64 { if v < 0 { 0 } else if v > 0 { 2 } else { 1 } }
+
+/// `out`: n x n heights in decimetres.
+priv fn unpack(data: [u8], mut out: [u16], n: u64) {
+    let odds: [u32; 2360] = [32768; 2360]
+    let c: Coder = Coder { lo: 0, hi: 0xffffffff, x: 0, at: 4 }
+    for i: u64 in 0..4 { c.x = c.x << 8 | data[i].to_u32() }
+    // how wrong each predictor was, and what was left over, in this row and the last, with room at both ends
+    let miss: Vec<simd<i32, 4>> = Vec.filled<simd<i32, 4>>((n + 4) * 2, std.simd.i32x4.splat(0))
+    let more: Vec<simd<i32, 4>> = Vec.filled<simd<i32, 4>>((n + 4) * 2, std.simd.i32x4.splat(0))
+    let left: Vec<i32> = Vec.filled<i32>((n + 4) * 2, 0)
+    for y: u64 in 0..n {
+        let now: u64 = (y & 1) * (n + 4)
+        let old: u64 = n + 4 - now
+        line(data, mut c, mut odds, mut miss, mut more, mut left, mut out, y, n, now, old)
+    }
+}
+
+/// One row. Predictors go four at a time: what they say, how far to trust them, how wrong they were.
+@overflow(wrap)
+priv fn line(data: [u8], mut c: Coder, mut odds: [u32], mut miss: [simd<i32, 4>], mut more: [simd<i32, 4>], mut left: [i32], mut out: [u16], y: u64, n: u64, now: u64, old: u64) {
+    let r: u64 = y * n
+    let west: i32 = if y == 0 { 0 } else { out[r - n].to_i32() }
+    let ww: i32 = west
+    let north: i32 = west
+    let nw: i32 = west
+    let nn: i32 = if y > 1 { out[r - n * 2].to_i32() } else { north }
+    for x: u64 in 0..n {
+        let ne: i32 = west
+        let nne: i32 = west
+        if y == 0 { north = west; nw = west; nn = west }
+        else {
+            ne = if x + 1 < n { out[r - n + x + 1].to_i32() } else { north }
+            nne = if y > 1 && x + 1 < n { out[r - n * 2 + x + 1].to_i32() } else { ne }
+        }
+        let i: u64 = now + x + 2
+        let j: u64 = old + x + 2
+        let g: simd<i32, 4> = std.simd.i32x4.from_array([(west + north - nw) * 8, (west + ne) * 4 + (north - nw) * 4 + (north - nn), (north * 2 - nn) * 8, (west * 2 - ww) * 8])
+        let h: simd<i32, 4> = std.simd.i32x4.from_array([(north + ne - nne) * 8, west * 8 + (ne - nw) * 4, 0, 0])
+        let e: [i32; 4] = std.simd.i32x4.to_array(miss[i - 1] + miss[j] + miss[j + 1] + ((miss[j - 1] + miss[i - 2]) >> std.simd.i32x4.splat(1)))
+        let f: [i32; 4] = std.simd.i32x4.to_array(more[i - 1] + more[j] + more[j + 1] + ((more[j - 1] + more[i - 2]) >> std.simd.i32x4.splat(1)))
+        let gs: [i32; 4] = std.simd.i32x4.to_array(g)
+        let hs: [i32; 4] = std.simd.i32x4.to_array(h)
+        let sum: i64 = 0
+        let tot: i64 = 0
+        for p: u64 in 0..4 { let w: i64 = trust(e[p]); sum += w; tot += w * gs[p].to_i64() }
+        for p: u64 in 0..2 { let w: i64 = trust(f[p]); sum += w; tot += w * hs[p].to_i64() }
+        let guess: i32 = ((tot / sum).to_i32() + 4) >> 3
+        let a: i32 = left[i - 1]
+        let b: i32 = left[j]
+        let d: i32 = left[j + 1]
+        let act: i32 = away(a) * 2 + away(b) * 2 + away(d) + away(left[j - 1]) + ((away(west - north) + away(north - ne)) >> 3)
+        let k: i32 = 0
+        while k < 23 && act > (if k < 8 { k } else { (4 + (k & 3)) << (k >> 2) }) { k += 1 }
+        let v: i32 = remainder(data, mut c, mut odds, k.to_u64(), way(a) * 9 + way(b) * 3 + way(d))
+        let q: i32 = guess + v
+        out[r + x] = q.to_u16()
+        left[i] = v
+        let t: simd<i32, 4> = std.simd.i32x4.splat(q * 8)
+        miss[i] = off(t - g)
+        more[i] = off(t - h)
+        ww = if x == 0 { q } else { west }
+        west = q
+        nw = north
+        north = ne
+        nn = nne
+    }
+    let z: u64 = now + n + 2
+    miss[z] = miss[z - 1]
+    more[z] = more[z - 1]
+    left[z] = left[z - 1]
+    miss[now] = miss[now + 2]
+    miss[now + 1] = miss[now + 2]
+    more[now] = more[now + 2]
+    more[now + 1] = more[now + 2]
+}
+@inline @overflow(wrap) priv fn off(v: simd<i32, 4>) -> simd<i32, 4> { let s: simd<i32, 4> = v >> std.simd.i32x4.splat(31); (v ^ s) - s }
+@inline
+@overflow(wrap)
+priv fn trust(e: i32) -> i64 {
+    let q: u32 = (e + 6).to_u32()
+    let w: u32 = if q < 65536 { 1073741824 / ((q * q) >> 2) } else { 0 }
+    if w >= 16777216 { 16777216 } else { w.to_i64() + 1 }
+}
+
+/// Heights of an n x n park in sixteenths of a metre above 300 m, which is how the page, the graphics card and the
+/// no-GPU renderer all keep them.
+@export("park_heights")
+pub fn park_heights(data: [u8], mut out: [u16], n: u32) {
+    unpack(data, mut out, n.to_u64())
+    for i: u64 in 0..out.len() {
+        let v: u32 = out[i].to_u32()
+        out[i] = if v < 3000 { 0 } else { (((v - 3000) * 16 + 5) / 10).to_u16() }
+    }
+}
+
+test "a predictor counts for less the further off it was" {
+    assert trust(0) == 16777216
+    assert trust(94) == 429497
+    assert trust(65529) == 2
+    assert trust(65530) == 1
+}
