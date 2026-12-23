@@ -22,9 +22,11 @@ export class SunShadows {
     const map = renderer.shadowMap, draw = map.render;
     // one light at a time, each with its own cast
     map.render = (lights, sc, camera) => {
+      // (what the hiker holds is a scene of its own, with a sun and a small shadow map of its own)
+      if (sc !== scene) { map.needsUpdate = true; draw.call(map, lights, sc, camera); map.needsUpdate = false; return; }
       const due = lights.filter((l) => l.shadow.needsUpdate);
       // (a lake's mirrored view, with half the scene hidden, must not redraw them)
-      if (!due.length || sc !== scene || camera !== view) return;
+      if (!due.length || camera !== view) return;
       this.mark('shadows');
       for (const l of due) {
         const undo = this._cast(l === far);

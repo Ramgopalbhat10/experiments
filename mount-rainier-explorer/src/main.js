@@ -47,7 +47,7 @@ const params = new URLSearchParams(location.search);
 // dpr: the canvas; px: the most pixels the scene itself is drawn with (the governor goes below when it must;
 // the temporal pass rebuilds the picture at up to twice that)
 const QUALITY = {
-  low: { dpr: 1, px: 0.9e6, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: false, shaftSteps: 12 },
+  low: { dpr: 1, px: 0.9e6, terrainN: 96, shadow: 0, farShadow: 0, reflection: false, bake: 512, paths: 1, ao: true, shaftSteps: 12 },
   medium: { dpr: 1.5, px: 1.6e6, terrainN: 128, shadow: 1024, farShadow: 1024, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 18 },
   high: { dpr: 2, px: 3.0e6, terrainN: 160, shadow: 2048, farShadow: 2048, reflection: true, bake: 1024, paths: 2, ao: true, shaftSteps: 28 },
 };
@@ -597,7 +597,7 @@ async function boot() {
     post.ao = Q.ao && params.get('ao') !== '0' && l < 2;
     post.noShafts = l >= 2;
     post.contact = params.get('contact') !== '0' && l < 3;
-    post.mirror = params.get('ssr') !== '0' && quality !== 'low' && l < 2;
+    post.mirror = params.get('ssr') !== '0' && l < 3;
     reflEvery = live ? (l ? 3 : 2) : 1;
     vclouds?.setEffort(l ? 0.65 : 1, live ? (l ? 8 : 4) : 1);
     meadow.setReach(l >= 3 ? 0.6 : 1);

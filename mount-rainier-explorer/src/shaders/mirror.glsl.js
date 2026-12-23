@@ -27,12 +27,17 @@ vec4 screenMirror(vec3 p, vec3 r) {
       }
       c = uPastVP * vec4(p + r * t1, 1.0);
       uv = c.xy / c.w * 0.5 + 0.5;
-      vec2 e = smoothstep(vec2(0.0), vec2(0.08), min(uv, 1.0 - uv));
-      return vec4(min(textureLod(uPast, uv, 0.0).rgb, vec3(20.0)), e.x * e.y);
+      return vec4(min(textureLod(uPast, uv, 0.0).rgb, vec3(20.0)), smoothstep(0.0, 0.08, min(uv.y, 1.0 - uv.y)));
     }
     t0 = t1; t1 = t1 * 1.38 + 0.05;
     if (t1 > 900.0) break;
   }
-  return vec4(0.0);
+  // met nothing on the way: what lies in that direction far off, if it is farther than the ray got
+  vec4 c = uPastVP * vec4(r, 0.0);
+  if (c.w < 0.05) return vec4(0.0);
+  vec2 uv = c.xy / c.w * 0.5 + 0.5, e = max(-uv, uv - 1.0);     // (a little past the side, the edge of the picture will do)
+  uv.x = clamp(uv.x, 0.004, 0.996);
+  if (e.x > 0.15 || e.y > 0.0 || textureLod(uPastZ, uv, 0.0).r < t1 * 0.5) return vec4(0.0);
+  return vec4(min(textureLod(uPast, uv, 0.0).rgb, vec3(20.0)), (1.0 - smoothstep(0.0, 0.15, e.x)) * smoothstep(0.0, 0.08, -e.y));
 }
 `;
