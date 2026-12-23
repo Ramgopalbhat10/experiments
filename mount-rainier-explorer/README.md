@@ -5,7 +5,7 @@ A hiking game set in **Mount Rainier National Park**, built with three.js. It co
 
 ## Run it
 
-There's no build step: it's plain ES modules, and three.js loads from a CDN through an import map.
+There's no build step: it's plain ES modules, with three.js and the compiled WebAssembly in the repository.
 
 ```bash
 # from the repository root
@@ -21,6 +21,8 @@ Any static file server works. Options go in the URL:
 | `t` | `?t=6.5` | Start time of day (hours) |
 | `season` | `?season=summer` | `summer`, `autumn` (default) or `winter` |
 | `q` | `?q=high` | Graphics: `low`, `medium`, `high` |
+| `lite` | `?lite`, `?lite=0` | Draw with the processor instead of the graphics card (chosen by itself where there is no graphics card), or never do; `?lite=small` also uses less memory |
+| `plain` | `?plain` | Leave textures uncompressed, at half size (what graphics cards without BC formats get) |
 | `stats` | `?stats` | Show fps / draw calls |
 | `bench` | `?bench` | Run the benchmark (below); `?bench=0.3` runs a shorter one |
 | `scale` | `?scale=0.75` | Fix the internal resolution, as a share of the canvas, instead of letting the game choose |
@@ -39,6 +41,34 @@ The game aims for a steady 60 fps. It times the GPU (or, in browsers without a G
 To measure your machine, open `?bench` in Chrome or Edge, add `&q=high` or `&q=low` to test another setting, and leave the tab in front for about two minutes. It visits eight places, stands, turns right round and walks at each, then shows frame rate, slowest 1%, CPU and GPU time per frame, draw calls and triangles, with a button to copy the table. Add `&governor=0&scale=1` to test at full resolution throughout.
 
 How the work is kept small (`src/core/work.js`, `src/world/tiles.js`, `src/shadows.js`, `src/perf.js`): new ground is built a few milliseconds per frame, plants are held in tiles that are culled and simplified with distance, shadow maps are redrawn only when the hiker has moved on or the sun has, and nearly every shader is compiled before the first frame is shown.
+
+### Size and memory
+
+Measured in Chromium on a 4-core machine without a graphics card:
+
+| | Without a graphics card | With one (medium, 1280 × 720) |
+|---|---|---|
+| First visit | 16 MB of files (about 13 MB compressed) | 36 MB of files |
+| Later visits | nothing: `sw.js` answers from its own store | nothing |
+| Graphics memory | none | about 240 MB, of which textures are about 125 MB |
+| Memory, whole browser | about 1.1 GB; 0.85 GB with `?lite=small` | not measured on a real card |
+
+- **Textures** ship as WebP and are packed into the graphics card's own BC formats while the game loads, by a small C++ encoder compiled to WebAssembly (`src/tex/squeeze.cpp`, `sh src/tex/build.sh`). They stay packed in memory.
+- **The land** is a lossless height file with its own coder (`src/land`), written by `tools/pack_land.py`.
+- **`sw.js`** keeps the game's files after the first visit and fetches a new release quietly in the background. On localhost it always serves the latest; add `?store` to try it there.
+
+## Without a graphics card
+
+Browsers without a GPU fall back to emulating one, which took about two seconds a frame here. So the game brings its own renderer for that case: about 160 KB of C++ in `src/lite/engine`, compiled to WebAssembly with SIMD and threads, that knows this one landscape and nothing else.
+
+- `soft.js` stands in for three.js's renderer: the game, its world and its physics are the same, and each frame it hands over a list of what is where. `dress.js` tells the C++ side how each material looks.
+- The ground is ray-marched a column at a time over a clipmap that is lit in the background. Plants are pictures of the real models from many sides, each with normals, so the sun still lights them. The far view and sky are a panorama, repainted as you walk and as the light changes.
+- Drawing runs in a worker. The page keeps its own 60 Hz whatever the picture costs, and the picture's resolution follows the speed of the machine.
+- Threads need the page to be cross-origin isolated. Where the host does not send those headers, `sw.js` adds them.
+
+Rebuild with `sh src/lite/engine/build.sh` (clang 18 with wasm-ld). The plant pictures come from `tools/lite`.
+
+It is simpler than the full picture: close ground is softer, there are no puddles, and shadows have harder edges.
 
 ## Controls
 
@@ -103,7 +133,7 @@ Gamepads and touch screens (virtual joystick) also work.
 - Plants bend aside as you push through them and spring back behind you; bushes, grass, sedges and ferns all share one set of touch points.
 - Boots leave lugged prints in snow and dirt, and kick up dust, snow, needles or spray depending on the ground. Wading slows you, and landing from a jump gives at the knees.
 - Loose stones and fir cones are rigid bodies: they roll when nudged, run on down steep slopes, bounce harder on rock than on duff, and sink or skip in water. Boots and stones send rings across the lakes and their reflections.
-- You can't stride off a cliff or straight up one: the hiker follows the edge.
+- You can't stride off a cliff, straight up one, or down a rock face from ledge to ledge: the hiker follows the edge.
 - Winter loads the conifers and roofs with snow, and vine maples stand bare.
 
 **Play**
@@ -164,12 +194,17 @@ src/audio.js          ambience + radio music
 src/perf.js           GPU timer, resolution governor, benchmark
 src/shadows.js        cached sun shadow maps; src/core/work.js: per-frame building budget
 src/gpu/              the WebGPU renderer (see below)
+src/lite/             the renderer for machines without a graphics card: C++ in engine/, compiled to WebAssembly
+src/tex/              texture packing in WebAssembly
+src/land/             the height file's coder
+sw.js                 keeps the game after the first visit; adds the headers threads need
 src/post.js           occlusion and contact shadows, temporal anti-aliasing, motion blur, bloom, light shafts,
                       HDR grade (AgX), binocular mask
 src/trailer/          ?trailer: shot list, live player and title overlay
-tools/build_data.py   bakes assets/ from the source datasets
+tools/build_data.py   bakes tools/land/ from the source datasets; tools/pack_land.py packs it into assets/
+tools/shapes.mjs      bakes the hiker's clothes and hands; tools/vendor.mjs: vendor/three and the list of modules in index.html
 tools/trailer/        offline trailer render, score synthesis, edit/encode
-assets/               terrain.png, landcover.png, features.json, satellite.webp, detail.webp, trailer-score.mp3,
+assets/               heights.bin, flags, cover, relief and satellite.webp, features.json, trailer-score.mp3,
                       tex/ (scanned ground maps, baked fir and leaf cards),
                       models/ (scanned rock and forest-floor packs + their textures)
 tools/assets/         Poly Haven fetch, model simplification, foliage card baking
@@ -179,7 +214,8 @@ tools/assets/         Poly Haven fetch, model simplification, foliage card bakin
 
 ```bash
 pip install numpy pillow
-python3 tools/build_data.py     # downloads tiles into tools/.cache, writes assets/
+python3 tools/build_data.py     # downloads tiles into tools/.cache, writes tools/land/ and assets/features.json
+python3 tools/pack_land.py      # packs tools/land/ into assets/
 ```
 
 The photo-real assets are rebuilt from Poly Haven downloads:

@@ -49,7 +49,7 @@ export class SoftRenderer {
     this.sets = new Map(); this.freeSets = []; this.nset = 0;
     this.geos = new Map(); this.freeGeos = []; this.ngeo = 0;
     this.mats = new Map(); this.texs = new Map();
-    this.buf = []; this.ms = 0; this.drawn = 0; this.stats = [];
+    this.buf = []; this.ms = 0; this.drawn = 0;
     this.url = url; this.assets = assets;
     const cores = navigator.hardwareConcurrency || 2;
     this.threads = globalThis.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' ? Math.max(1, Math.min(8, cores >= 4 ? cores - 1 : cores)) : 1;
@@ -87,7 +87,7 @@ export class SoftRenderer {
     if (m.error) { console.error('renderer:', m.error); this._fail?.(new Error(m.error)); return; }
     if (m.photo) { this.photo?.(m.photo); return; }
     if (m.done) {
-      this.flying--; this.got = (this.got || 0) + 1; this.buf.push([m.objs, m.params]); this.ms = m.ms; this.blit = m.blit; this.stats = m.stats; this.tt = m.tt; if (m.prof) { const P = (this.prof ||= new Array(16).fill(0)); m.prof.forEach((v, i) => { P[i] += v; }); P[15]++; } this.pending = m.pending;
+      this.flying--; this.got = (this.got || 0) + 1; this.buf.push([m.objs, m.params]); this.ms = m.ms; this.blit = m.blit; this.pending = m.pending;
       if (m.drawn) { this.drawn++; if (this.away && this.got > this.away.from) { this.away.done(); this.away = null; } this.last = performance.now(); this._pace(m.ms + m.blit); this.first?.(); }
     }
   }
@@ -315,7 +315,7 @@ export class SoftRenderer {
     if (clouds) { put(47, clouds.radiance); put(50, clouds.ambTop); put(53, clouds.ambBottom); }
     { const g = R.grade, l = this.graded; if (g && (!l || Math.abs(l[0] - g.warm) > 0.04 || Math.abs(l[1] - g.night) > 0.03 || (l[1] !== g.night && (g.night === 0 || g.night === 1)))) { this.graded = [g.warm, g.night]; this.post({ do: 'grade', wb: g.wb.toArray(), warm: g.warm, night: g.night }); } }
     for (let i = 0; i < 10; i++) { const l = u.uLamp.value[i]; q[120 + i * 4] = l.x; q[121 + i * 4] = l.y; q[122 + i * 4] = l.z; q[123 + i * 4] = l.w; }
-    q[59] = globalThis.__dbg || 0; q[115] = 0; q[116] = u.uMist.value; if (R.cirrus) put(117, R.cirrus); if (R.rays > 0.01) { rgb(112, sun.color, R.rays); q[115] = 140; } q[57] = jump ? 1 : 0; q[58] = this.wet ? 1 : 0;
+    q[115] = 0; q[116] = u.uMist.value; if (R.cirrus) put(117, R.cirrus); if (R.rays > 0.01) { rgb(112, sun.color, R.rays); q[115] = 140; } q[57] = jump ? 1 : 0; q[58] = this.wet ? 1 : 0;
     for (let i = 0; i < 8; i++) { const r = u.uRip.value[i]; q[60 + i * 4] = r.x; q[61 + i * 4] = r.y; q[62 + i * 4] = r.z; q[63 + i * 4] = r.w; }
     const A = u.uWoodAir.value; q[92] = A.x; q[93] = A.y; q[94] = A.z; q[95] = A.w;
     q.fill(0, 96, 112); if (fire?.intensity > 0) { rgb(96, fire.color, fire.intensity); fire.getWorldPosition(_v); put(99, _v); } if (torch?.intensity > 0) { rgb(102, torch.color, torch.intensity); torch.getWorldPosition(_v); put(105, _v); torch.target.getWorldPosition(_w).sub(_v).normalize(); put(108, _w); }

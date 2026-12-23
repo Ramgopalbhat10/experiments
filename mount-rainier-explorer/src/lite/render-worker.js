@@ -85,7 +85,6 @@ const DO = {
   async photo() { const b = await canvas.convertToBlob({ type: 'image/png' }); postMessage({ photo: b }); },
 };
 
-const T = {};
 function draw(m) {
   const t0 = performance.now();
   X.pause();
@@ -103,9 +102,9 @@ function draw(m) {
   const t2 = performance.now();
   // the ground, shadows and far view still to do get their share even when frames follow one another
   const need = ok ? Math.max(3, (t1 - t0) * 0.25) : 40; let left = X.pending();
-  while (left && performance.now() - t1 < need) { const a = performance.now(), k = X.background(0, 0); if (!k) break; const q = (T[k - 1] ||= [0, 0]); q[0]++; q[1] += performance.now() - a; }
+  while (left && performance.now() - t1 < need) if (!X.background(0, 0)) break;
   if (left) left = X.pending();
-  postMessage({ done: true, drawn: !!ok, ms: t1 - t0, blit: t2 - t1, pending: left, tt: Object.entries(T).map(([k, q]) => `${k}:${q[0]}x${(q[1] / q[0]).toFixed(1)}`).join(' '), stats: [0, 1, 2, 3, 4, 5, 10, 11, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((i) => X.stats(i)), prof: X.prof ? Array.from({ length: 15 }, (_, i) => X.prof(i)) : null, objs: m.objs, params: m.params }, [m.objs.buffer, m.params.buffer]);
+  postMessage({ done: true, drawn: !!ok, ms: t1 - t0, blit: t2 - t1, pending: left, objs: m.objs, params: m.params }, [m.objs.buffer, m.params.buffer]);
 }
 // the slow work goes on between frames, in slices short enough to answer the next one in time
 const chan = new MessageChannel(); let ticking = false;

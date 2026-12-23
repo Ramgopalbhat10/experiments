@@ -93,7 +93,6 @@ API void shadows() { wantShade = true; }      // trees have come or gone
 API void grade(float r, float g, float b, float warm, float night) { F.grade({r, g, b}, warm, night); }
 API u8 *pixels() { return F.out; }
 API float heightAt(float x, float z) { return W.height(x, z); }
-API int stats(int i) { if (i >= 10) return i == 10 ? sh.n - sh.ended : i == 11 ? sh.on : i < 30 ? C.lv[i - 12].nw : C.lv[i - 30].ns; return i == 0 ? F.nt[0] : i == 1 ? F.nord : i == 2 ? F.no : i == 3 ? (int)(heap >> 20) : i == 4 ? paStep : F.ns; }
 static f3 V(int i) { return {params[i], params[i + 1], params[i + 2]}; }
 static float ang(f3 a, f3 b) { return acosf_(dot(a, b)) * 180 / PI; }
 static f3 litSun = {0, -2, 0}, litC = {0, 0, 0}, skySun = {0, -2, 0};
@@ -116,5 +115,5 @@ API int frame(int no) {
   if ((jump && !onIt) || (paStep < 0 && mixT >= 1 && (wantPano || far > 5 || t - paTime > 20))) { wantPano = false; paTime = t; paB = P.cur == 0 ? 1 : 0; P.eye[paB] = K.e; P.expoAt[paB] = L.expo; S.sun = sun; pa[0].start(Sky::SH / 4); pa[1].start(Sky::AZ / 4); pa[2].start((P.CW + 1) / 2); pa[3].start(P.W / 8); paStep = 0; }
   coarse = !up; if (!up) return 0;
   if (P.cur < 0) return 0; mixT = mn(1, mixT + mx(dt, 0.001f) * 2.2f); F.farMix = mixT * mixT * (3 - 2 * mixT); for (int b = 0; b < 2; b++) P.show[b] = sqf(L.expo / P.expoAt[b]); C.expose(L.expo);
-  { TIME(11); F.begin(K); } { TIME(12); F.overcast(first1 || no == 0); first1 = false; } TH.begin(); F.dbg = (int)q[59]; if (F.dbg & 1) TS.ready = false; if (F.dbg & 2) TR.cur = -1; F.gorge = false; for (int i = 0; i < W.npatch; i++) { const Patch &p = W.patch[i]; F.gorge |= K.e.x > p.x0 - 300 && K.e.x < p.x1 + 300 && K.e.z > p.z0 - 300 && K.e.z < p.z1 + 300; } run(8, 2); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); { TIME(9); F.sortDraws(NT); } run(3, (F.nord + 255) / 256); { TIME(10); F.bins(); } run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } F.sunGlare(dt); run(7, F.nb); return 1;
+  { TIME(11); F.begin(K); } { TIME(12); F.overcast(first1 || no == 0); first1 = false; } TH.begin(); F.gorge = false; for (int i = 0; i < W.npatch; i++) { const Patch &p = W.patch[i]; F.gorge |= K.e.x > p.x0 - 300 && K.e.x < p.x1 + 300 && K.e.z > p.z0 - 300 && K.e.z < p.z1 + 300; } run(8, 2); run(0, Terr::L); run(1, (no + 63) / 64); run(2, (F.ns + 31) / 32); { TIME(9); F.sortDraws(NT); } run(3, (F.nord + 255) / 256); { TIME(10); F.bins(); } run(4, F.nb); if (q[58] > 0.5f) { run(5, F.nb); run(6, F.nb); } F.sunGlare(dt); run(7, F.nb); return 1;
 }
