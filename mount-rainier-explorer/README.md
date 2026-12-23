@@ -52,7 +52,7 @@ Measured in Chromium on a 4-core machine without a graphics card:
 | First visit | 16 MB of files (about 13 MB compressed) | 36 MB of files |
 | Later visits | nothing: `sw.js` answers from its own store | nothing |
 | Graphics memory | none | about 240 MB, of which textures are about 125 MB |
-| Memory, whole browser | about 0.86 GB at 960 × 540; 0.76 GB with `?lite=small` | not measured on a real card |
+| Memory, whole browser | about 0.81 GB while hiking at 960 × 540, 0.73 GB once standing still (an empty tab: 0.15 GB); 0.66 GB with `?lite=small` | not measured on a real card |
 
 - **Textures** ship as WebP and are packed into the graphics card's own BC formats while the game loads, in workers. They stay packed in memory.
 - **[Blood](https://blood-lang.org/)** does the heavy lifting outside the renderers: one 97 KB module (37 KB compressed), `src/blood/park.wasm`, holds

@@ -10,10 +10,12 @@ function take(bytes) {
   size.set(p, c); return p;
 }
 function give(p) { if (!p) return; const c = size.get(p); size.delete(p); if (!free.has(c)) free.set(c, []); free.get(c).push(p); }
+/** What came in a message is in the renderer's own memory now: its arrays go at once, not whenever the browser next clears up. */
+const spend = (m) => { for (const k in m) { const b = m[k]?.buffer; if (b instanceof ArrayBuffer && b.byteLength > 4096 && b.transfer) b.transfer(0); } };
 const put = (a, p = take(a.byteLength)) => { new Uint8Array(mem.buffer, p, a.byteLength).set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); return p; };
 const own = (a) => { const p = X.take(a.byteLength + 64); return put(a, p); };
 
-const texs = new Map(), sets = new Map(), sizes = new Map(), geos = new Map(), patchMem = [];
+const throws = new Set(), texs = new Map(), sets = new Map(), sizes = new Map(), geos = new Map(), patchMem = [];
 let queue = [], frames = [], started = false, gotLand, bgMs = 6;
 
 /** A few workers that unpack pictures, each told where in memory the answer goes; closed once all is in. */
@@ -53,7 +55,7 @@ const DO = {
     const lat = new Float32Array(65536); { let q = 12345; for (let i = 0; i < 65536; i++) { q = (Math.imul(q, 1664525) + 1013904223) >>> 0; let x = q; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; lat[i] = (x >>> 8) / 16777216; } }
     await Promise.all(jobs); U.close();
     X.layers(gc, gn); X.spare(gc, layer * 3); X.spare(gn, layer * 4);   // (the next to ask for memory get what only the unpacking needed)
-    for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b);
+    for (const { list } of sheets) for (const { k, q, at: [a, b] } of list) { X.addKind(names.indexOf(k), q.R, q.H, q.cw >> (m.small ? 1 : 0), q.ch >> (m.small ? 1 : 0), q.az, 3, a, b); const n = q.cw * q.az * q.ch * 3 >> (m.small ? 2 : 0); X.spare(a, n * 4); X.spare(b, n); }
     for (const k of names) X.leafy(names.indexOf(k), /grass|tuft/.test(k) ? 2 : /shrub|heath|bush|herb|sprig|sorrel|maple/.test(k) ? 1 : 0);
     const { x: B } = await blood(), gb = 129024, g = B.blood_alloc(gb, 16) >>> 0; B.park_grain(g, gb); X.grain(put(new Uint8Array(B.memory.buffer, g, gb), room(gb))); B.blood_free(g, gb);
     const w = await land;
@@ -69,9 +71,9 @@ const DO = {
     const o = sets.get(m.id); if (o) give(o);
     const p = m.n ? put(m.data) : 0; sets.set(m.id, p);
     X.setSet(m.id, p, m.n, m.kind, m.r0, m.r1, m.soft, m.shadow, m.x, m.y, m.z, m.rad, m.on ? 1 : 0);
-    if (m.shadow) X.shadows();
+    if (m.shadow || throws.has(m.id)) X.shadows(); if (m.shadow) throws.add(m.id); else throws.delete(m.id);
   },
-  on(m) { X.setOn(m.id, m.on ? 1 : 0); if (m.shadow) X.shadows(); },
+  on(m) { X.setOn(m.id, m.on ? 1 : 0); if (m.shadow || throws.has(m.id)) X.shadows(); },   // (those that go take their shadows along)
   tex(m) { const k = `${m.w}x${m.h}`, o = texs.get(m.id); const p = o && o.k === k ? put(m.px, o.p) : own(m.px); texs.set(m.id, { k, p }); X.addTex(m.id, m.w, m.h, p, 1); },
   mat(m) { X.setMat(m.id, ...m.color, m.tex, m.flags, m.alpha, m.cut, ...m.emis, ...m.scroll, m.far); },
   geo(m) {
@@ -106,7 +108,7 @@ function lens(w, h, strength, keep) {
 function draw(m) {
   const t0 = performance.now();
   X.pause();
-  for (const q of m.queue) DO[q.do](q);
+  for (const q of m.queue) { DO[q.do](q); spend(q); }
   const w = m.w, h = m.h;
   new Float32Array(mem.buffer, X.param(), 256).set(m.params);
   new Uint32Array(mem.buffer, X.objects(), m.objs.byteLength / 4).set(new Uint32Array(m.objs.buffer, m.objs.byteOffset, m.objs.byteLength / 4));
@@ -123,7 +125,7 @@ function draw(m) {
   const need = ok ? Math.max(3, (t1 - t0) * 0.25) : 40; let left = X.pending();
   while (left && performance.now() - t1 < need) if (!X.background(0, 0)) break;
   if (left) left = X.pending();
-  postMessage({ done: true, drawn: !!ok, ms: t1 - t0, blit: t2 - t1, pending: left, objs: m.objs, params: m.params }, [m.objs.buffer, m.params.buffer]);
+  postMessage({ done: true, drawn: !!ok, ms: t1 - t0, blit: t2 - t1, pending: left, used: X.used(), objs: m.objs, params: m.params }, [m.objs.buffer, m.params.buffer]);
 }
 // the slow work goes on between frames, in slices short enough to answer the next one in time
 const chan = new MessageChannel(); let ticking = false;

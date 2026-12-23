@@ -3,6 +3,7 @@ import { RECIPES } from './camp.js';
 import { radioStatic } from '../audio.js';
 import { PLACE_LINES, GENERIC_LINES } from '../data/radio.js';
 import { clamp } from '../core/noise.js';
+import { say } from '../ui/hud.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -307,7 +308,7 @@ export class Game {
     const burn = c.speed > 5 ? 0.22 : c.speed > 0.8 ? 0.07 : -0.03;
     this.energy = clamp(this.energy - (c.fast ? 0 : burn) * dt, 0, 100);
     c.speedMul = this.energy < 15 ? 0.65 : this.energy < 30 ? 0.85 : 1;
-    $('energy-fill').style.width = `${this.energy}%`;
+    const full = Math.round(this.energy * 5) / 5; if (full !== this._full) { this._full = full; $('energy-fill').style.width = `${full}%`; }   // (the page is only told of changes)
     $('energy').classList.toggle('low', this.energy < 30);
     if (this.energy < 15 && !this._tiredWarned) {
       this._tiredWarned = true;
@@ -327,7 +328,7 @@ export class Game {
 
     // interaction prompt
     const nearCamp = this.camp.active && this.camp.distanceTo(c.pos) < 7;
-    $('prompt').textContent = nearCamp ? 'E · Camp' : '';
+    say('prompt', nearCamp ? 'E · Camp' : '');
     $('prompt').classList.toggle('show', nearCamp && !$('camp-menu').classList.contains('open'));
 
     // flashlight / headlamp

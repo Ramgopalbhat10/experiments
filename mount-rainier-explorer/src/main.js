@@ -1,3 +1,4 @@
+import './core/hypot.js';
 import * as THREE from 'three';
 import { Heightfield, FLAG_GLACIER } from './world/heightfield.js';
 import { Geo } from './core/geo.js';
@@ -68,6 +69,12 @@ function setProgress(p, label) {
 
 const SHAFTS = +(params.get('shafts') || 1);
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+/**
+ * Loading and travelling leave a lot behind that nobody needs, and a page this busy is never idle enough for the
+ * browser to clear up of its own accord. It does so when a page seems to hold much: this asks for room, never
+ * touches it (so it costs none) and lets go.
+ */
+const sweep = () => { try { new ArrayBuffer(2e9); } catch { /* then it has just cleared up as well as it can */ } };
 
 async function boot() {
   // the button works from the first moment: pressed early, the walk begins as soon as there is somewhere to walk
@@ -474,7 +481,7 @@ async function boot() {
     rt.dispose();
   }
 
-  const fade = $('fade');
+  const fade = $('fade'); let tidy = 0, halted = 0, swept = 0;
   // offline rendering does everything afresh for every frame; the live game spreads it out
   const live = !params.has('cine') || params.has('live');
   let governor = null;
@@ -503,6 +510,7 @@ async function boot() {
     governor?.reset();
     work.all = !live;
     if (!instant) { await (soft ? soft.arrived() : frame()); fade.classList.remove('on'); }
+    clearTimeout(tidy); tidy = setTimeout(sweep, 6000);
     hud.title(p.name, `${p.regionLabel} · ${p.ft.toLocaleString()} ft`);
   }
 
@@ -693,7 +701,7 @@ async function boot() {
   await travel(start, true, true);
   if (live && !soft) await warm();
   const settle = async () => { for (const p of PLACES) { clear(p); await new Promise((r) => setTimeout(r, 120)); } };   // the rest of the park's, a little at a time
-  const ready = async () => { if (!soft) { await textured(); endTextures(); } setTimeout(settle, 1500); setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); if (eager) begin();
+  const ready = async () => { if (!soft) { await textured(); endTextures(); } setTimeout(settle, 1500); for (const t of [600, 2500, 7000]) setTimeout(sweep, t); setProgress(1, 'Ready'); await frame(); $('loading').classList.add('done'); if (eager) begin();
     setTimeout(() => keep(['heights.bin', 'cover.webp', 'flags.webp', 'relief.webp'].map((n) => `${ASSETS}/${n}`)), 8000);
   };
   const begin = () => {
@@ -916,6 +924,8 @@ async function boot() {
         const s = riv.line.kind ? 1.2 : 0.35;
         if (riv.dist * (1 / s) < waterDist * (1 / Math.max(waterSize, 0.01))) { waterDist = riv.dist; waterSize = s; }
       }
+      // the browser clears up best when told to: while the hiker stands still, as it costs a frame
+      const s = performance.now() / 1000; if (controller.speed > 0.05) halted = s; else if (s - halted > 3 && s - swept > 40) { swept = s; sweep(); }
       hud.update({
         heading: controller.heading, camYaw: controller.yaw, pos: controller.pos,
         elevation: controller.pos.y, placeLabel: label,

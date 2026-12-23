@@ -12,6 +12,8 @@ import { lite, sprite, names, size, plain } from './stand.js';
 const STEPS = [[480, 270], [560, 315], [640, 360], [768, 432], [896, 504], [1024, 576], [1152, 648], [1280, 720]];
 const NP = 256, OBJ = 17, MAXO = 6000;
 const _m = new THREE.Matrix4(), _c = new THREE.Color(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const NONE = {}, BLACK = { r: 0, g: 0, b: 0 }, SPAN = { r0: 0, r1: 0, span: null };
+const forest = (o) => { const T = o.userData.trees; return { data: T.data.slice(0, T.n * 10), n: T.n, x: 0, y: 0, z: 0, rad: 1e9 }; };
 const lin2root = Uint8Array.from({ length: 256 }, (_, i) => { const c = i / 255; return Math.round(Math.sqrt(c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) * 255); });
 
 /** The hiker's garments from tools/lite/hiker.mjs, one per call in the order the character asks for them. */
@@ -87,7 +89,7 @@ export class SoftRenderer {
     if (m.error) { console.error('renderer:', m.error); this._fail?.(new Error(m.error)); return; }
     if (m.photo) { this.photo?.(m.photo); return; }
     if (m.done) {
-      this.flying--; this.got = (this.got || 0) + 1; this.buf.push([m.objs, m.params]); this.ms = m.ms; this.blit = m.blit; this.pending = m.pending;
+      this.flying--; this.got = (this.got || 0) + 1; this.buf.push([m.objs, m.params]); this.ms = m.ms; this.blit = m.blit; this.pending = m.pending; this.used = m.used;
       if (m.drawn) { this.drawn++; if (this.away && this.got > this.away.from) { this.away.done(); this.away = null; } this.last = performance.now(); this._pace(m.ms + m.blit); this.first?.(); }
     }
   }
@@ -126,18 +128,18 @@ export class SoftRenderer {
     if (srgb) for (let i = 0; i < px.length; i++) if ((i & 3) !== 3) px[i] = lin2root[px[i]];
     let out = px; if (flip) { out = new Uint8Array(px.length); for (let y = 0; y < h; y++) out.set(px.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4); }
     if (!e) { e = { id: this.texs.size }; this.texs.set(t, e); }
-    e.v = t.version; this.post({ do: 'tex', id: e.id, w, h, px: new Uint8Array(out) });
+    e.v = t.version; this.post({ do: 'tex', id: e.id, w, h, px: out }, [out.buffer]);
     return e.id;
   }
   _mat(m, held) {
-    let e = this.mats.get(m); const L = m.userData.lite || {}, map = L.map ? this.maps?.[L.map] : m.map, tex = map ? this._tex(map) : -1;
+    let e = this.mats.get(m); const L = m.userData.lite || NONE, map = L.map ? this.maps?.[L.map] : m.map, tex = map ? this._tex(map) : -1;
     if (m.blending === THREE.AdditiveBlending || (m.isShaderMaterial && !m.userData.lite) || L.skip) return -1;
     if (map && tex < 0) return -1;
     const c = L.tint ? _c.setRGB(L.tint[0], L.tint[1], L.tint[2]) : m.color || _c.set(1, 1, 1), k = m.metalness > 0.5 ? 0.5 : 1, E = m.emissive ? m.emissiveIntensity : 0, op = m.transparent ? m.opacity : 1;
-    const key = `${c.r},${c.g},${c.b},${tex},${op},${E},${m.emissive?.getHex()}`;
-    if (e && e.key === key) return e.id;
-    if (!e) { e = { id: this.mats.size }; this.mats.set(m, e); }
-    e.key = key;
+    const M = m.emissive || BLACK;   // (asked for every mesh in every frame: nothing here may leave anything behind)
+    if (e && e.r === c.r && e.g === c.g && e.b === c.b && e.tex === tex && e.op === op && e.E === E && e.er === M.r && e.eg === M.g && e.eb === M.b) return e.id;
+    if (!e) { e = { id: this.mats.size, r: 0.5, g: 0.5, b: 0.5, tex: 0, op: 0.5, E: 0.5, er: 0.5, eg: 0.5, eb: 0.5, flags: 0 }; this.mats.set(m, e); }
+    e.r = c.r; e.g = c.g; e.b = c.b; e.tex = tex; e.op = op; e.E = E; e.er = M.r; e.eg = M.g; e.eb = M.b;
     const flags = (m.side === THREE.DoubleSide ? 1 : 0) | (m.isMeshBasicMaterial ? 2 : 0) | (m.alphaTest > 0 ? 4 : 0) | (m.transparent || L.blend ? 8 : 0) | (L.water ? 16 | 1 : 0) | (L.foam ? 64 : 0) | (held ? 32 : 0) | (L.still ? 128 : 0);
     e.flags = L.water ? flags & ~8 : flags;
     this.post({ do: 'mat', id: e.id, color: [c.r * k, c.g * k, c.b * k], tex, flags: e.flags, alpha: op, cut: L.cut || m.alphaTest || 0, emis: E ? [m.emissive.r * E, m.emissive.g * E, m.emissive.b * E] : [0, 0, 0], scroll: L.scroll || [0, 0], far: L.far || 0 });
@@ -145,12 +147,13 @@ export class SoftRenderer {
   }
   /** A geometry as pieces small enough to cull, per material group. */
   _geo(g, mats) {
-    const ver = `${g.attributes.position?.version},${g.index?.version},${g.attributes.color?.version}`; let e = this.geos.get(g);
-    if (e && e.ver === ver) return e.parts;
-    if (e && g.userData.pose) { e.ver = ver; for (const p of e.parts) this._pose(p, g.attributes.position.array, g.attributes.normal.array); return e.parts; }
+    const T = g.attributes, vp = T.position ? T.position.version | 0 : -1, vi_ = g.index ? g.index.version : -1, vc = T.color ? T.color.version | 0 : -1; let e = this.geos.get(g);
+    if (e && e.vp === vp && e.vi === vi_ && e.vc === vc) return e.parts;
+    if (e && g.userData.pose) { e.vp = vp; e.vi = vi_; e.vc = vc; for (const p of e.parts) this._pose(p, g.attributes.position.array, g.attributes.normal.array); return e.parts; }
     if (e) this._freeGeo(e); else { g.addEventListener('dispose', () => { const q = this.geos.get(g); if (q) { this._freeGeo(q); this.geos.delete(g); } }); }
-    e = { ver, parts: [] }; this.geos.set(g, e);
+    e = { vp, vi: vi_, vc, parts: [] }; this.geos.set(g, e);
     const P = g.attributes.position; if (!P || !P.count) return e.parts;
+    if (!(P.isInterleavedBufferAttribute ? P.data : P).array.length) { console.error('a shape is wanted again after the page let go of it', g.name, g.type, P.count); return e.parts; }
     if (!g.attributes.normal) g.computeVertexNormals();
     const N = g.attributes.normal, ix = g.index ? g.index.array : null, all = ix ? ix.length : P.count;
     const groups = Array.isArray(mats) ? g.groups.filter((q) => q.count) : [{ start: 0, count: Math.min(all, g.drawRange.count === Infinity ? all : g.drawRange.count), materialIndex: 0 }];
@@ -161,8 +164,22 @@ export class SoftRenderer {
       const pick = L.split ? L.mats.map((_, s) => tri.filter((t) => L.split(g, vi(t, 0)) === s)) : [tri];
       pick.forEach((list, s) => this._pieces(list, vi, XA, st, of, (l) => this._piece(g, l, vi, P, N, mat, L, q.materialIndex, e.parts, s)));
     }
+    if (!g.userData.pose && !g.userData.keep) if (vp <= 0 && vi_ <= 0 && vc <= 0) this.spare.push([g, e, this.no]);
     return e.parts;
   }
+  /** The renderer has its own copy of a shape: the page's goes, once it has stood unchanged for a while. */
+  spare = [];
+  _drop() {
+    const l = this.spare; let n = 0; while (n < l.length && this.no - l[n][2] > 240) n++;
+    if (n) for (const [g, e] of l.splice(0, n)) {
+      if (this.geos.get(g) !== e || e.vp > 0 || e.vi > 0 || e.vc > 0) continue;
+      const L = [...Object.values(g.attributes), g.index].filter(Boolean); let size = 0; for (const a of L) size += (a.isInterleavedBufferAttribute ? a.data : a).array.byteLength;
+      if (size < 4e4) continue;   // the small ones are what many things are made of, here and later
+      if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
+      for (const a of L) { const o = a.isInterleavedBufferAttribute ? a.data : a, T = o.array; if (T?.length) this.gone(o); }
+    }
+  }
+  gone(o) { const T = o.array.constructor; o.array = new T(0); }
   _pieces(list, vi, X, st, of, put) {
     if (!list.length) return; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (const t of list) { const v = vi(t, 0) * st + of; for (let k = 0; k < 3; k++) { const x = X[v + k]; if (x < lo[k]) lo[k] = x; if (x > hi[k]) hi[k] = x; } }
@@ -200,18 +217,18 @@ export class SoftRenderer {
   _freeGeo(e) { for (const p of e.parts) this.freeGeos.push(p.id); e.parts = []; }
 
   /** A pool of plants: sent when its places change, switched on and off as the game shows and hides it. */
-  _set(o, kind, ver, U, fill) {
+  _set(o, kind, v0, v1, U, shadow, fill, K, tint) {
     let e = this.sets.get(o);
-    if (!e) { e = { id: this.freeSets.pop() ?? this.nset++, ver: '', on: false }; if (e.id >= 4096) return; this.sets.set(o, e); }
+    if (!e) { e = { id: this.freeSets.pop() ?? this.nset++, v0: -1, v1: -1, r0: 0.5, r1: 0.5, on: false }; if (e.id >= 4096) return; this.sets.set(o, e); }
     e.seen = this.no;
-    const S = U.span?.value; const r0 = Math.max(U.r0 || 0, S ? S.x : 0), r1 = S ? S.y : U.r1 || 1e6, soft = S ? S.z : 0.85, v = `${ver},${r0},${r1}`;
-    if (e.ver !== v) {
-      const f = fill(), b = new Uint32Array(f.data.buffer, f.data.byteOffset, f.data.length); e.ver = v;
+    const S = U && U.span ? U.span.value : null, R0 = U ? U.r0 || 0 : 0, R1 = U ? U.r1 || 1e6 : 1e6; const r0 = Math.max(R0, S ? S.x : 0), r1 = S ? S.y : R1, soft = S ? S.z : 0.85;
+    if (e.v0 !== v0 || e.v1 !== v1 || e.r0 !== r0 || e.r1 !== r1) {
+      const f = fill.call(this, o, K, tint), b = new Uint32Array(f.data.buffer, f.data.byteOffset, f.data.length); e.v0 = v0; e.v1 = v1; e.r0 = r0; e.r1 = r1;
       let h = f.n; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193);   // often written again just as it was
-      const w = `${h},${f.n},${r0},${r1}`; if (e.was === w) { if (!e.on) { e.on = true; this.post({ do: 'on', id: e.id, on: true, shadow: U.shadow }); } return; }
+      const w = `${h},${f.n},${r0},${r1}`; if (e.was === w) { if (!e.on) { e.on = true; this.post({ do: 'on', id: e.id, on: true, shadow }); } return; }
       e.was = w; e.on = true;
-      this.post({ do: 'set', id: e.id, kind: this.kindId.get(kind), data: f.data, n: f.n, r0, r1, soft, shadow: U.shadow || 0, x: f.x, y: f.y, z: f.z, rad: f.rad, on: true }, [f.data.buffer]);
-    } else if (!e.on) { e.on = true; this.post({ do: 'on', id: e.id, on: true, shadow: U.shadow }); }
+      this.post({ do: 'set', id: e.id, kind: this.kindId.get(kind), data: f.data, n: f.n, r0, r1, soft, shadow: shadow || 0, x: f.x, y: f.y, z: f.z, rad: f.rad, on: true }, [f.data.buffer]);
+    } else if (!e.on) { e.on = true; this.post({ do: 'on', id: e.id, on: true, shadow }); }
   }
   _instances(m, K, tint) {
     const n = m.count, a = m.instanceMatrix.array, c = m.instanceColor?.array, D = new Float32Array(n * 10), y0 = K.y0 || 0; let x0 = 1e9, y_ = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
@@ -233,24 +250,24 @@ export class SoftRenderer {
   _walk(o, held) {
     if (!o.visible) return; const U = o.userData;
     if (U.puffs) U.puffs(this.puff);
-    if (U.trees) { const T = U.trees; if (T.n) this._set(o, T.name, `t${T.version}`, { shadow: 2, span: null, r1: 1e6 }, () => ({ data: T.data.slice(0, T.n * 10), n: T.n, x: 0, y: 0, z: 0, rad: 1e9 })); }
+    if (U.trees) { const T = U.trees; if (T.n) this._set(o, T.name, T.version, -2, null, 2, forest); }
     else if (o.isMesh && !U.skipLite) {
       const g = o.geometry, G = g.userData;
-      if (G.sprite) { if (o.isInstancedMesh && o.count) { if (G.near) this._near(o, G.near); const K = lite.kinds[G.sprite]; this._set(o, G.sprite, `${o.instanceMatrix.version},${o.count}`, { shadow: G.shadow, r0: G.r0, r1: G.r1, span: U.span }, () => this._instances(o, K, G.tint)); } }
+      if (G.sprite) { if (o.isInstancedMesh && o.count) { if (G.near) this._near(o, G.near); const K = lite.kinds[G.sprite]; SPAN.r0 = G.r0; SPAN.r1 = G.r1; SPAN.span = U.span; this._set(o, G.sprite, o.instanceMatrix.version, o.count, SPAN, G.shadow, this._instances, K, G.tint); } }
       else {
         const M = o.material, one = !Array.isArray(M);
         if (!(one && (M.isShaderMaterial && !M.userData.lite || M.userData.lite?.skip || M.isMeshDepthMaterial || M.colorWrite === false))) {
           if (o.isSkinnedMesh) this._skin(o);
           const parts = this._geo(o.isSkinnedMesh ? o.userData.posed : g, M);
-          for (const p of parts) {
-            const mt = this._mat(this._matOf(one ? M : M[p.mi], p), held); if (mt < 0) continue;
+          for (let a = 0; a < parts.length; a++) {
+            const p = parts[a], mt = this._mat(this._matOf(one ? M : M[p.mi], p), held); if (mt < 0) continue;
             if (o.isInstancedMesh) { const c = o.instanceColor?.array; for (let i = 0; i < o.count; i++) { _m.fromArray(o.instanceMatrix.array, i * 16).premultiply(o.matrixWorld); this._emit(p, mt, _m.elements, c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1); } }
             else this._emit(p, mt, held ? held(o.matrixWorld) : o.matrixWorld.elements, 1, 1, 1);
           }
         }
       }
     }
-    for (const c of o.children) this._walk(c, held);
+    const l = o.children; for (let i = 0; i < l.length; i++) this._walk(l[i], held);
   }
   /** Plants within arm's reach, leaf by leaf. */
   _near(o, N) {
@@ -295,6 +312,7 @@ export class SoftRenderer {
     }
     const u = atmo.uniforms, ex = light.exposure; this.expo = ex; this.eye = camera.position; this.size = this._dims(); this.pxPerRad = this.size[1] / 2 / Math.tan(camera.fov * Math.PI / 360);
     for (const c of scene.children) this._walk(c, null);
+    if (!(this.no & 63)) this._drop();
     if (overlay) { // what the hiker holds is seen through a lens of its own
       overlay.scene.updateMatrixWorld(); const k = Math.tan(camera.fov * Math.PI / 360) / Math.tan(overlay.camera.fov * Math.PI / 360);
       const held = (m) => { const e = _m.copy(m).elements; for (const i of [0, 1, 4, 5, 8, 9, 12, 13]) e[i] *= k; return e; };

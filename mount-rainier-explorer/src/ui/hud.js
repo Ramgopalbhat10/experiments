@@ -11,6 +11,14 @@ function save(s) {
   try { localStorage.setItem(STORE, JSON.stringify(s)); } catch { /* private mode */ }
 }
 
+// The page is told only what has changed: anything written to it makes it lay itself out again.
+const said = new Map();
+export const say = (id, text) => { let e = said.get(id); if (!e) said.set(id, (e = { el: $(id), text: null })); if (e.text !== text || e.el.textContent !== text) { e.text = text; e.el.textContent = text; } };
+const place = (m, x, o) => { // m.el at x along the compass (to a quarter of a dot), o: how visible
+  o = Math.round(o * 50) / 50; if (o !== m.o) { m.o = o; m.el.style.opacity = o; }
+  if (o) { x = Math.round(x * 4) / 4; if (x !== m.x) { m.x = x; m.el.style.transform = `translateX(${x}px)`; } }
+};
+
 /**
  * HUD (compass, location card, discovery titles), the Places journal,
  * settings, help and the disposable-camera photo strip.
@@ -141,39 +149,32 @@ export class HUD {
   update({ heading, camYaw, pos, elevation, placeLabel, trail, summit, hint }) {
     // compass: camera yaw -> bearing (0 = north, clockwise)
     const bearing = ((-camYaw * 180 / Math.PI) % 360 + 360) % 360;
-    const W = this.compass.clientWidth || 400;
+    if (!this.wide) { this.wide = this.compass.clientWidth; if (!this.sized) { this.sized = true; addEventListener('resize', () => { this.wide = 0; }); } }
+    const W = this.wide || 400;
     const span = 150; // degrees visible
-    const toX = (deg) => {
-      let d = ((deg - bearing + 540) % 360) - 180;
-      return { x: W / 2 + (d / span) * W, vis: Math.abs(d) < span / 2 };
-    };
     for (const t of this.ticks) {
-      const { x, vis } = toX(t.deg);
-      t.el.style.transform = `translateX(${x}px)`;
-      t.el.style.opacity = vis ? 1 - Math.abs(x - W / 2) / (W / 2) * 0.7 : 0;
+      const d = ((t.deg - bearing + 540) % 360) - 180, x = W / 2 + (d / span) * W, vis = Math.abs(d) < span / 2;
+      place(t, x, vis ? 1 - Math.abs(x - W / 2) / (W / 2) * 0.7 : 0);
     }
     for (const m of this.markers) {
-      const dx = m.p.x - pos.x, dz = m.p.z - pos.z;
-      const dist = Math.hypot(dx, dz);
-      const deg = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
-      const { x, vis } = toX(deg);
-      const show = vis && dist < 6000 && dist > 40;
-      m.el.style.opacity = show ? Math.min(1, (6000 - dist) / 2000) : 0;
-      m.el.style.transform = `translateX(${x}px)`;
-      m.el.classList.toggle('found', this.isDiscovered(m.p.id));
+      const dx = m.p.x - pos.x, dz = m.p.z - pos.z, dist = Math.sqrt(dx * dx + dz * dz);
+      let o = 0, x = 0;
+      if (dist < 6000 && dist > 40) {
+        const d = (((Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360 - bearing + 540) % 360) - 180;
+        if (Math.abs(d) < span / 2) { o = Math.min(1, (6000 - dist) / 2000); x = W / 2 + (d / span) * W; }
+      }
+      place(m, x, o);
+      const f = this.isDiscovered(m.p.id); if (f !== m.found) { m.found = f; m.el.classList.toggle('found', f); }
     }
     {
-      const dx = summit.x - pos.x, dz = summit.z - pos.z;
-      const deg = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
-      const { x, vis } = toX(deg);
-      this.summitMark.style.opacity = vis ? 1 : 0;
-      this.summitMark.style.transform = `translateX(${x}px)`;
+      const d = (((Math.atan2(summit.x - pos.x, -(summit.z - pos.z)) * 180 / Math.PI + 360) % 360 - bearing + 540) % 360) - 180;
+      this.top ||= { el: this.summitMark }; place(this.top, W / 2 + (d / span) * W, Math.abs(d) < span / 2 ? 1 : 0);
     }
-    $('loc-name').textContent = placeLabel;
-    $('loc-elev').textContent = `${Math.round(elevation * 3.28084).toLocaleString()} ft · ${Math.round(elevation).toLocaleString()} m`;
-    $('loc-trail').textContent = trail || '';
-    $('loc-time').textContent = `${this.atmo.clockString()} · ${SEASONS[this.atmo.season].label.split(' ')[0]}`;
-    if (document.activeElement !== this.timeInput) this.timeInput.value = this.atmo.hours.toFixed(2);
-    if (hint !== undefined) $('hint').textContent = hint;
+    say('loc-name', placeLabel);
+    const e = Math.round(elevation * 3.28084); if (e !== this.high) { this.high = e; say('loc-elev', `${e.toLocaleString()} ft · ${Math.round(elevation).toLocaleString()} m`); }
+    say('loc-trail', trail || '');
+    const c = Math.floor(this.atmo.hours) * 60 + Math.floor((this.atmo.hours - Math.floor(this.atmo.hours)) * 60); if (c !== this.clock || this.atmo.season !== this.time) { this.clock = c; this.time = this.atmo.season; say('loc-time', `${this.atmo.clockString()} · ${SEASONS[this.atmo.season].label.split(' ')[0]}`); }
+    const h = Math.round(this.atmo.hours * 100); if (h !== this.hour && document.activeElement !== this.timeInput) { this.hour = h; this.timeInput.value = this.atmo.hours.toFixed(2); }
+    if (hint !== undefined) say('hint', hint);
   }
 }
