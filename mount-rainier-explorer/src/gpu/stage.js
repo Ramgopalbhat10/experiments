@@ -18,6 +18,7 @@ import { Sky } from '../world/sky.js';
 import { SkyLight } from '../world/skylight.js';
 import { Post } from '../post.js';
 import { PLACES } from '../data/places.js';
+import { webgpu } from './renderer.js';
 
 const ASSETS = new URL('../../assets', import.meta.url).href.replace(/\/$/, '');
 const QUALITY = {
@@ -26,14 +27,6 @@ const QUALITY = {
   high: { dpr: 2, terrainN: 160, bake: 1024, tex: 1024, sharp: 4, sky: { skyW: 192, skyH: 108, apN: 32 } },
 };
 
-async function webgpu(canvas) {
-  if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('this browser has no WebGPU. Remove ?webgpu from the address to play the game.');
-  const [{ WebGPURenderer }, { adopt }] = await Promise.all([import('three/webgpu'), import('./program.js')]);
-  const r = new WebGPURenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
-  r.outputColorSpace = THREE.LinearSRGBColorSpace;   // the grade writes finished sRGB values
-  await r.init();
-  return adopt(r);
-}
 function webgl(canvas) {
   const reversed = !!document.createElement('canvas').getContext('webgl2')?.getExtension('EXT_clip_control');
   return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: reversed, logarithmicDepthBuffer: !reversed });

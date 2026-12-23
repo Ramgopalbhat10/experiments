@@ -9,7 +9,7 @@
 export class GpuTimer {
   constructor(gl) {
     this.gl = gl;
-    this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    this.ext = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
     this.free = [];
     this.live = [];
     this.open = null;

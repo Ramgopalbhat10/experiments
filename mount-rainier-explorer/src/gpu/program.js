@@ -11,16 +11,28 @@
  * top and GL's at the bottom, so this leaves every target laid out as GL would have left it, and
  * shaders that look things up by gl_FragCoord or by a screen position read the right place.
  *
- * Not here yet: instancing, shadow maps, and textures set through three's own material slots (map, ...).
+ * Instanced meshes, three's own material slots (map, normalMap, alphaTest) and shadow maps (gpu/shadows.js) work
+ * as WebGLRenderer has them.
  */
 import * as THREE from 'three';
 import * as GPU from 'three/webgpu';
-import { attribute, texture, texture3D, uniform, uniformArray, varyingProperty, vec2, vec3 } from 'three/tsl';
+import { attribute, bufferAttribute, instancedBufferAttribute, outputStruct, texture, texture3D, uniform, uniformArray, varyingProperty, vec2, vec3 } from 'three/tsl';
+import { mapOf, shadowMaps } from './shadows.js';
 import { SPECIAL, emit, parse, preprocess, reach } from './glsl2wgsl.js';
 
 const EYE = 'uniform mat4 viewMatrix; uniform vec3 cameraPosition; uniform bool isOrthographic;\n';
 const VERTEX = `${EYE}uniform mat4 modelMatrix, modelViewMatrix, projectionMatrix; uniform mat3 normalMatrix;
-attribute vec3 position; attribute vec3 normal; attribute vec2 uv;\n`;
+attribute vec3 position; attribute vec3 normal; attribute vec2 uv;
+#ifdef USE_INSTANCING
+attribute mat4 instanceMatrix;
+#endif
+#ifdef USE_INSTANCING_COLOR
+attribute vec3 instanceColor;
+#endif
+#ifdef USE_COLOR
+attribute vec3 color;
+#endif
+`;
 const FRAGMENT = `${EYE}vec4 linearToOutputTexel(vec4 value) { return value; }\n`;   // the grade does the conversion itself
 
 const includes = (s) => s.replace(/^[ \t]*#include +<([\w\d./]+)>/gm, (all, name) => {
@@ -30,32 +42,52 @@ const includes = (s) => s.replace(/^[ \t]*#include +<([\w\d./]+)>/gm, (all, name
 const unroll = (s) => s.replace(/#pragma unroll_loop_start\s+for\s*\(\s*int\s+i\s*=\s*(\d+)\s*;\s*i\s*<\s*(\d+)\s*;\s*i\s*\+\+\s*\)\s*{([\s\S]+?)}\s+#pragma unroll_loop_end/g,
   (all, a, b, body) => Array.from({ length: Math.max(0, b - a) }, (_, k) => body.replace(/\[\s*i\s*\]/g, `[ ${+a + k} ]`).replace(/UNROLLED_LOOP_INDEX/g, +a + k)).join(''));
 
-const lightsOf = (lights) => ({
-  dir: lights.filter((l) => l.isDirectionalLight), hemi: lights.filter((l) => l.isHemisphereLight),
+const lightsOf = (lights, shadows) => ({
+  // (those that cast come first, as WebGLRenderer has them)
+  dir: lights.filter((l) => l.isDirectionalLight).sort((a, b) => b.castShadow - a.castShadow),
+  dirShadow: shadows ? lights.filter((l) => l.isDirectionalLight && l.castShadow) : [], hemi: lights.filter((l) => l.isHemisphereLight),
   point: lights.filter((l) => l.isPointLight), spot: lights.filter((l) => l.isSpotLight),
 });
 const countLights = (s, n) => s
-  .replace(/NUM_DIR_LIGHT_SHADOWS|NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS|NUM_SPOT_LIGHT_SHADOWS|NUM_POINT_LIGHT_SHADOWS|NUM_SUN_LIGHT_SHADOWS|NUM_SPOT_LIGHT_MAPS|NUM_SPOT_LIGHT_COORDS|NUM_RECT_AREA_LIGHTS|NUM_SUN_LIGHTS|NUM_CLIPPING_PLANES|UNION_CLIPPING_PLANES/g, 0)
+  .replace(/NUM_DIR_LIGHT_SHADOWS/g, n.dirShadow.length)
+  .replace(/NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS|NUM_SPOT_LIGHT_SHADOWS|NUM_POINT_LIGHT_SHADOWS|NUM_SUN_LIGHT_SHADOWS|NUM_SPOT_LIGHT_MAPS|NUM_SPOT_LIGHT_COORDS|NUM_RECT_AREA_LIGHTS|NUM_SUN_LIGHTS/g, 0).replace(/NUM_CLIPPING_PLANES|UNION_CLIPPING_PLANES/g, n.clip)
   .replace(/NUM_DIR_LIGHTS/g, n.dir.length).replace(/NUM_HEMI_LIGHTS/g, n.hemi.length)
   .replace(/NUM_POINT_LIGHTS/g, n.point.length).replace(/NUM_SPOT_LIGHTS/g, n.spot.length);
 
 /** The finished GLSL of a material, and the uniform objects it reads. */
-function source(material, lights) {
+function source(material, lights, { object, geometry, renderer }) {
   let shader;
   if (material.isShaderMaterial) shader = { uniforms: material.uniforms, vertexShader: material.vertexShader, fragmentShader: material.fragmentShader };
-  else if (material.isMeshLambertMaterial) shader = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
-  else return null;
+  else {
+    const lib = THREE.ShaderLib[material.isMeshLambertMaterial ? 'lambert' : material.isMeshBasicMaterial ? 'basic' : material.isMeshDepthMaterial ? 'depth' : ''];
+    if (!lib) return null;
+    shader = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+  }
   material.onBeforeCompile(shader, null);
   const defines = { ...(material.defines || {}) };
+  lights.clip = !material.isShaderMaterial || material.clipping ? renderer.clippingPlanes?.length || 0 : 0;
+  if (renderer.reversedDepthBuffer) defines.USE_REVERSED_DEPTH_BUFFER = '';
+  if (geometry?.attributes.normal) defines.HAS_NORMAL = '';
+  if (object?.isInstancedMesh) {
+    defines.USE_INSTANCING = '';
+    if (object.instanceColor) defines.USE_INSTANCING_COLOR = '';
+  }
   if (!material.isShaderMaterial) {
+    if (material.isMeshDepthMaterial) defines.DEPTH_PACKING = 3200;
+    if (material.map) Object.assign(defines, { USE_MAP: '', MAP_UV: 'uv' });
+    if (material.alphaMap) Object.assign(defines, { USE_ALPHAMAP: '', ALPHAMAP_UV: 'uv' });
+    if (material.bumpMap) Object.assign(defines, { USE_BUMPMAP: '', BUMPMAP_UV: 'uv' });
+    if (material.normalMap) Object.assign(defines, { USE_NORMALMAP: '', USE_NORMALMAP_TANGENTSPACE: '', NORMALMAP_UV: 'uv' });
+    if (material.alphaTest > 0) defines.USE_ALPHATEST = '';
+    if (material.isMeshLambertMaterial && lights.dirShadow.length) Object.assign(defines, { USE_SHADOWMAP: '', SHADOWMAP_TYPE_PCF: '' });
     if (!material.transparent && material.blending === THREE.NormalBlending) defines.OPAQUE = '';
     if (material.side === THREE.DoubleSide) defines.DOUBLE_SIDED = '';
     if (material.side === THREE.BackSide) defines.FLIP_SIDED = '';
     if (material.flatShading) defines.FLAT_SHADED = '';
     if (material.vertexColors) defines.USE_COLOR = '';
   }
-  const make = (head, body) => preprocess(unroll(countLights(includes(head + body), lights)), defines);
-  return { uniforms: shader.uniforms, vertex: make(VERTEX, shader.vertexShader), fragment: make(FRAGMENT, shader.fragmentShader) };
+  const make = (head, body, more) => preprocess(unroll(countLights(includes(head + body), lights)), { ...defines, ...more });
+  return { uniforms: shader.uniforms, vertex: make(VERTEX, shader.vertexShader), fragment: make(FRAGMENT, shader.fragmentShader, 'USE_INSTANCING_COLOR' in defines && !material.isShaderMaterial ? { USE_COLOR: '' } : null) };
 }
 
 const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3();
@@ -67,12 +99,17 @@ const BUILT_IN = {
   isOrthographic: ({ camera }) => (camera.isOrthographicCamera ? 1 : 0),
   modelMatrix: ({ object }) => object.matrixWorld,
   modelViewMatrix: ({ object, camera }, out) => out.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld),
+  receiveShadow: ({ object }) => (object.receiveShadow ? 1 : 0),
   normalMatrix: ({ object, camera }, out) => out.getNormalMatrix(m4.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld)),
 };
-const LAMBERT = {
+/** What a material's own properties set. */
+const slot = (t) => { if (t.matrixAutoUpdate) t.updateMatrix(); return t.matrix; };
+const PROPERTIES = {
   diffuse: (m) => m.color, opacity: (m) => m.opacity,
   emissive: (m, out) => out.setRGB(m.emissive.r, m.emissive.g, m.emissive.b).multiplyScalar(m.emissiveIntensity),
-  receiveShadow: () => 0, ambientLightColor: (m, out) => out.setRGB(0, 0, 0),
+  alphaTest: (m) => m.alphaTest, normalScale: (m, out) => { out.copy(m.normalScale); if (m.side === THREE.BackSide) out.negate(); },
+  bumpScale: (m) => m.bumpScale, bumpMapTransform: (m) => slot(m.bumpMap), mapTransform: (m) => slot(m.map), normalMapTransform: (m) => slot(m.normalMap), alphaMapTransform: (m) => slot(m.alphaMap),
+  ambientLightColor: (m, out) => out.setRGB(0, 0, 0),
 };
 const view = (l, camera, out) => out.setFromMatrixPosition(l.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
 const aim = (l, camera, out) => out.setFromMatrixPosition(l.matrixWorld).sub(v3.setFromMatrixPosition(l.target.matrixWorld)).transformDirection(camera.matrixWorldInverse);
@@ -80,6 +117,8 @@ const tint = (c, k, out) => out.set(c.r * k, c.g * k, c.b * k);
 /** The members of three's light structs, in view space as its shaders expect them. */
 const LIGHTS = {
   directionalLights: ['dir', { direction: aim, color: (l, c, o) => tint(l.color, l.intensity, o) }],
+  directionalLightShadows: ['dirShadow', { shadowIntensity: (l) => l.shadow.intensity, shadowBias: (l) => l.shadow.bias, shadowNormalBias: (l) => l.shadow.normalBias,
+    shadowRadius: (l) => l.shadow.radius, shadowMapSize: (l, c, o) => o.copy(l.shadow.mapSize) }],
   hemisphereLights: ['hemi', { direction: (l, c, o) => o.setFromMatrixPosition(l.matrixWorld).transformDirection(c.matrixWorldInverse),
     skyColor: (l, c, o) => tint(l.color, l.intensity, o), groundColor: (l, c, o) => tint(l.groundColor, l.intensity, o) }],
   pointLights: ['point', { position: view, color: (l, c, o) => tint(l.color, l.intensity, o), distance: (l) => l.distance, decay: (l) => l.decay }],
@@ -109,12 +148,12 @@ class StageNode extends GPU.Node {
         const v = n.value;
         textures[g.name] = { t, s: builder.isUnfilterable(v) ? null : `${t}_sampler`, depth: !!v.isDepthTexture, linear: v.magFilter === THREE.LinearFilter, repeat: v.wrapS === THREE.RepeatWrapping };
       } else if (n.members) {
-        // an array of structs: gathered from one plain array per member before main() runs
-        const [, type, count] = /^(\w+)\[(\d+)\]$/.exec(g.type), name = `g_${g.name}`;
+        // an array of structs: gathered from one plain array that holds every light (a stage may only have 12 of them) before main() runs
+        const [, type, count] = /^(\w+)\[(\d+)\]$/.exec(g.type), name = `g_${g.name}`, b = P.lightData.build(builder);
         extra.push(`var<private> ${name}: array<S_${type}, ${count}>;`);
         for (const [m, a] of Object.entries(n.members)) {
-          const b = `${a.build(builder)}`, w = { float: '.x', vec3: '.xyz' }[a.elementType] || '';
-          for (let i = 0; i < count; i++) before.push(`${name}[${i}].m_${m} = ${b}[${i}]${w};`);
+          const w = { float: '.x', vec2: '.xy', vec3: '.xyz' }[a.type];
+          for (let i = 0; i < count; i++) before.push(`${name}[${i}].m_${m} = ${b}[${a.at + i}]${w};`);
         }
         uniforms[g.name] = name;
       } else if (n.isArrayBufferNode) {
@@ -125,7 +164,8 @@ class StageNode extends GPU.Node {
       }
     }
     // an attribute the geometry lacks reads as zero, which is what GL gives
-    for (const g of io.attributes) if (builder.hasGeometryAttribute(g.name)) before.push(`g_${g.name} = ${P.nodes[g.name].build(builder, g.type)};`);
+    for (const g of io.attributes) if (P.nodes[g.name].columns) before.push(`g_${g.name} = mat4x4<f32>(${P.nodes[g.name].columns.map((c) => c.build(builder, 'vec4')).join(', ')});`);
+    else if (P.nodes[g.name].isInstance || builder.hasGeometryAttribute(g.name)) before.push(`g_${g.name} = ${P.nodes[g.name].build(builder, g.type)};`);
     // the fragment stage decides which varyings are worth sending
     const sent = P.fragment.io.varyings.map((v) => v.name);
     for (const g of io.varyings) {
@@ -140,8 +180,8 @@ class StageNode extends GPU.Node {
     }
     if (io.special.has('gl_FrontFacing')) before.push(`g_gl_FrontFacing = ${builder.getFrontFacing()} != ${flip};`);
 
-    const out = stage === 'vertex' ? 'gl_Position' : 'gl_FragColor';
-    if (!io.special.has(out)) extra.push(`var<private> g_${out}: vec4<f32>;`);
+    const out = stage === 'vertex' ? 'gl_Position' : io.outputs[0]?.name || 'gl_FragColor';
+    if (!io.outputs.length && !io.special.has(out)) extra.push(`var<private> g_${out}: vec4<f32>;`);
     for (const s of io.special) if (!SPECIAL[s]) throw new Error(`${s} is not supported`);
     const wgsl = emit(ast, io, { stage, uniforms, textures, flipY: !flip });
     builder.getCodeFromNode(this, 'void').code = `${extra.join('\n')}\n${wgsl}\n`;
@@ -151,38 +191,104 @@ class StageNode extends GPU.Node {
   }
 }
 
+const twins = new WeakMap(), packed = new WeakMap(), plane = new THREE.Plane();
+
+/** A further output of a fragment stage, which has run by the time this is asked for. */
+class NamedNode extends GPU.Node {
+  constructor(from) { super(from.type); this.from = from.name; }
+  generate() { return `g_${this.from}`; }
+}
+
 class Program {
   constructor(material, builder) {
-    const lights = lightsOf(builder.lightsNode?.getLights?.() || []);
-    const src = source(material, lights);
+    const lights = lightsOf(material.isShaderMaterial ? [] : builder.lightsNode?.getLights?.() || [], builder.renderer.shadowMap.enabled);
+    const src = source(material, lights, builder);
     if (!src) throw new Error(`${material.type} is not covered yet`);
     this.material = material;
+    this.renderer = builder.renderer;
     this.toCanvas = builder.renderer.getRenderTarget() === null;
     for (const stage of ['vertex', 'fragment']) {
       const ast = parse(src[stage]);
       this[stage] = { ast, io: reach(ast) };
     }
     this.nodes = {};
+    this.lights = [];     // every member of three's light structs, one vec4 each, and what fills them
+    this.fill = [];
+    this.lightData = uniformArray(this.lights, 'vec4').onUpdate(({ camera }) => { for (const f of this.fill) f(camera); }, 'render');
     this.varyings = {};
     for (const g of this.fragment.io.varyings) this.varyings[g.name] = varyingProperty(g.type, g.name);
+    if (builder.object.isInstancedMesh) this._pack(builder.geometry);
     for (const stage of ['vertex', 'fragment']) {
       const { io, ast } = this[stage];
       for (const g of io.uniforms) this.nodes[g.name] ||= this._uniform(g, src.uniforms[g.name], lights, ast);
-      for (const g of io.attributes) this.nodes[g.name] ||= attribute(g.name, g.type);
+      for (const g of io.attributes) this.nodes[g.name] ||= this._instanced(g.name, builder.object) || attribute(g.name, g.type);
     }
     this.nodes.canvasHeight = uniform(1).onObjectUpdate(({ renderer }) => renderer.domElement.height);
   }
 
   nodesFor(stage) {
     const { io } = this[stage], out = [];
-    for (const g of io.uniforms) { const n = this.nodes[g.name]; if (n.members) out.push(...Object.values(n.members)); else out.push(n); }
+    for (const g of io.uniforms) { const n = this.nodes[g.name]; out.push(n.members ? this.lightData : n); }
     for (const g of io.varyings) if (this.varyings[g.name]) out.push(this.varyings[g.name]);
     if (io.special.has('gl_FragCoord')) out.push(this.nodes.canvasHeight);
     return out;
   }
 
+  /** WebGPU promises eight vertex buffers, and an instanced plant can want more: the last few attributes share one. */
+  _pack(geometry) {
+    const all = this.vertex.io.attributes.map((g) => g.name), own = all.filter((n) => geometry.attributes[n] && !n.startsWith('instance'));
+    const over = all.filter((n) => own.includes(n) || n.startsWith('instance')).length - 8;
+    if (over <= 0) return;
+    const names = own.slice(-1 - over), key = names.join();
+    if (!packed.has(geometry)) packed.set(geometry, {});
+    const store = packed.get(geometry), from = names.map((n) => geometry.attributes[n]), stride = from.reduce((s, a) => s + a.itemSize, 0);
+    if (!store[key]) {
+      const data = new Float32Array(from[0].count * stride);
+      for (let i = 0, o = 0; i < from[0].count; i++) for (const a of from) for (let k = 0; k < a.itemSize; k++) data[o++] = a.getComponent(i, k);
+      store[key] = new THREE.InterleavedBuffer(data, stride);
+    }
+    let at = 0;
+    names.forEach((n, i) => { this.nodes[n] = bufferAttribute(store[key], from[i].itemSize === 1 ? 'float' : `vec${from[i].itemSize}`, stride, at); this.nodes[n].isInstance = true; at += from[i].itemSize; });
+  }
+
+  /** Per-instance matrices and colours, which live on the mesh rather than in its geometry. */
+  _instanced(name, mesh) {
+    const from = mesh.isInstancedMesh && (name === 'instanceMatrix' || name === 'instanceColor') && mesh[name];
+    if (!from) return null;
+    if (!twins.has(from)) twins.set(from, name === 'instanceMatrix' ? new THREE.InstancedInterleavedBuffer(from.array, 16, 1) : new THREE.InstancedBufferAttribute(from.array, 3));
+    const twin = twins.get(from);
+    twin.setUsage(from.usage);
+    const node = name === 'instanceMatrix' ? { columns: [0, 4, 8, 12].map((o) => instancedBufferAttribute(twin, 'vec4', 16, o)) } : instancedBufferAttribute(twin, 'vec3', 3, 0);
+    const first = node.columns ? node.columns[0] : node;
+    node.isInstance = true;
+    first.updateBeforeType = GPU.NodeUpdateType.OBJECT;    // before the buffers go up
+    first.updateBefore = () => {
+      if (twin.version === from.version) return;
+      twin.clearUpdateRanges();
+      twin.updateRanges.push(...from.updateRanges);
+      from.clearUpdateRanges();
+      twin.version = from.version;
+    };
+    return node;
+  }
+
   _uniform(g, own, lights, ast) {
-    const { material } = this, { name, type } = g;
+    const { material, renderer } = this, { name, type } = g;
+    if (name === 'clippingPlanes') {
+      const list = Array.from({ length: lights.clip }, () => new THREE.Vector4());
+      return uniformArray(list, 'vec4').onUpdate(({ camera }) => list.forEach((v, i) => {
+        const c = renderer.clippingPlanes?.[i];
+        if (!c) return;
+        plane.copy(c).applyMatrix4(camera.matrixWorldInverse);
+        v.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+      }), 'render');
+    }
+    const nth = /^directionalShadow(Map|Matrix)_(\d+)$/.exec(name);
+    if (nth) {
+      const l = lights.dirShadow[+nth[2]];
+      own = nth[1] === 'Map' ? { get value() { return mapOf(l, renderer).depthTexture; } } : { value: l.shadow.matrix };
+    }
+    if (!own && !material.isShaderMaterial && type.startsWith('sampler') && material[name]) own = { get value() { return material[name]; } };
     if (type.startsWith('sampler')) {
       if (!own) throw new Error(`no texture for ${name}`);
       const volume = type === 'sampler3D';
@@ -204,16 +310,19 @@ class Program {
     if (LIGHTS[name]) {
       const [kind, members] = LIGHTS[name], list = lights[kind], node = { members: {} };
       for (const m of ast.structs.get(type.replace(/\[.*/, ''))) {
-        const values = list.map(() => blank(m.type)), get = members[m.name];
-        const a = uniformArray(values, m.type);
-        a.onUpdate(({ camera }) => list.forEach((l, i) => { const v = get(l, camera, values[i]); if (m.type === 'float') values[i] = v; }), 'render');
-        node.members[m.name] = a;
+        const get = members[m.name], v = blank(m.type), at = this.lights.length;
+        list.forEach((l) => {
+          const to = new THREE.Vector4();
+          this.lights.push(to);
+          this.fill.push((camera) => { const x = get(l, camera, v); if (m.type === 'float') to.x = x; else to.set(v.x, v.y, v.z || 0, 0); });
+        });
+        node.members[m.name] = { at, type: m.type };
       }
       return node;
     }
-    const out = name in LAMBERT ? new THREE.Color() : blank(type), t = type === 'bool' ? 'uint' : type;
+    const out = type === 'vec3' && PROPERTIES[name] ? new THREE.Color() : blank(type), t = type === 'bool' ? 'uint' : type;
     if (BUILT_IN[name]) return uniform(out, t).onObjectUpdate((frame) => BUILT_IN[name](frame, out));
-    if (LAMBERT[name] && material.isMeshLambertMaterial) return uniform(type === 'vec3' ? out : 0, type === 'vec3' ? 'color' : t).onObjectUpdate(() => LAMBERT[name](material, out));
+    if (PROPERTIES[name] && !material.isShaderMaterial) return uniform(out, out.isColor ? 'color' : t).onObjectUpdate(() => PROPERTIES[name](material, out));
     throw new Error(`no value for uniform ${name}`);
   }
 }
@@ -231,7 +340,8 @@ class GLSLMaterial extends GPU.NodeMaterial {
     try {
       const p = new Program(this.from, builder);
       this.vertexNode = new StageNode(p, 'vertex');
-      this.fragmentNode = new StageNode(p, 'fragment');
+      const f = new StageNode(p, 'fragment'), more = p.fragment.io.outputs.slice(1);
+      this.fragmentNode = more.length ? outputStruct(f, ...more.map((g) => new NamedNode(g))) : f;
     } catch (e) {
       e.message = `${this.from.name || this.from.type}: ${e.message}`;
       throw e;
@@ -243,12 +353,12 @@ class GLSLMaterial extends GPU.NodeMaterial {
 /** Teach a WebGPURenderer (after init) to draw GLSL materials. */
 export function adopt(renderer) {
   const library = renderer.library, standard = library.fromMaterial.bind(library);
-  library.fromMaterial = (m) => (m.isShaderMaterial || m.isMeshLambertMaterial ? new GLSLMaterial(m) : standard(m));
+  library.fromMaterial = (m) => (m.isShaderMaterial || m.isMeshLambertMaterial || m.isMeshBasicMaterial || m.isMeshDepthMaterial ? new GLSLMaterial(m) : standard(m));
 
   // two materials with the same shader still have uniforms of their own, and a material drawn both
   // to the canvas and to a texture needs one of each
   const nodes = renderer._nodes, key = nodes.getForRenderCacheKey.bind(nodes);
-  nodes.getForRenderCacheKey = (o) => (o.material.isNodeMaterial ? key(o) : `${key(o)}:${o.material.id}:${o.context.renderTarget ? 't' : 'c'}`);
+  nodes.getForRenderCacheKey = (o) => (o.material.isNodeMaterial ? key(o) : `${key(o)}:${o.material.id}:${o.context.renderTarget ? 't' : 'c'}${renderer.clippingPlanes?.length || 0}${o.object.isInstancedMesh ? `:${o.object.id}:${o.geometry.id}` : ''}`);   // (instances are buffers of the mesh)
 
   // three checks a classic material's known properties for changes; ours are in its uniforms, so always look
   const create = nodes._createNodeBuilder.bind(nodes);
@@ -261,6 +371,11 @@ export function adopt(renderer) {
     if (renderer.getRenderTarget() !== null && !material.isNodeMaterial) d.frontFace = d.frontFace === 'ccw' ? 'cw' : 'ccw';
     return d;
   };
+  // how this renderer knows to draw into a volume's slices
+  const aim_ = renderer.setRenderTarget.bind(renderer);
+  renderer.setRenderTarget = (t, ...rest) => { if (t?.isWebGL3DRenderTarget) t.isRenderTarget3D = true; aim_(t, ...rest); };
+
+  shadowMaps(renderer);
   return renderer;
 }
 const MARK = { isNode: true };

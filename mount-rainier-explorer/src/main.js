@@ -86,7 +86,8 @@ async function boot() {
   const canvas = $('scene');
   const probe = document.createElement('canvas').getContext('webgl2');
   const clipControl = !!probe?.getExtension('EXT_clip_control');
-  const renderer = new THREE.WebGLRenderer({
+  const onGPU = params.get('webgpu') === 'game';
+  const renderer = onGPU ? await (await import('./gpu/renderer.js')).webgpu(canvas) : new THREE.WebGLRenderer({
     canvas,
     antialias: false,
     powerPreference: 'high-performance',
@@ -511,7 +512,7 @@ async function boot() {
   $('btn-map')?.addEventListener('click', () => { hud.togglePanel(null); map.toggle(); });
 
   const music = new MusicPlayer(audio);
-  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), renderer });
+  const viewmodel = new ViewModel({ getMapCanvas: () => map.ensureBase(), renderer: onGPU ? null : renderer });
   const game = new Game({
     controller, atmo, hf, audio, music, viewmodel, camp, stars, map, hud,
     fireLight, flashLight, places: PLACES, features,
@@ -607,7 +608,7 @@ async function boot() {
   resize();
   thrift(0);
   addEventListener('resize', resize);
-  const timer = new GpuTimer(renderer.getContext());
+  const timer = new GpuTimer(onGPU ? null : renderer.getContext());
   const benchMode = params.has('bench');
   if (benchMode) { post.mark = (n) => timer.mark(n); shadows.mark = post.mark; }
 
@@ -888,7 +889,7 @@ async function boot() {
 }
 
 // ?webgpu: the terrain and sky on the WebGPU renderer (see gpu/stage.js)
-(params.has('webgpu') ? import('./gpu/stage.js').then((m) => m.start(params)) : boot()).catch((e) => {
+(params.has('webgpu') && params.get('webgpu') !== 'game' ? import('./gpu/stage.js').then((m) => m.start(params)) : boot()).catch((e) => {
   console.error(e);
   $('load-label').textContent = `Something went wrong: ${e.message}`;
 });

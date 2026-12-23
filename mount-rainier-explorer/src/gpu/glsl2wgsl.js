@@ -96,6 +96,21 @@ export function preprocess(source, defines = {}) {
     }
   }
   flush();
+  return flatten(out);
+}
+
+/** WGSL has no arrays of textures or varyings. three only indexes them with constants, so each element becomes a name of its own. */
+function flatten(tokens) {
+  const flat = new Set(), out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const [q, type, name, open, n] = tokens.slice(i, i + 5);
+    if ((q === 'varying' || (q === 'uniform' && (type.startsWith('sampler') || type === 'mat4'))) && open === '[' && /^\d+$/.test(n)) {
+      flat.add(name);
+      for (let k = 0; k < +n; k++) out.push(q, type, `${name}_${k}`, ';');
+      i += 6;
+    } else if (flat.has(tokens[i]) && tokens[i + 1] === '[' && /^\d+$/.test(tokens[i + 2])) { out.push(`${tokens[i]}_${tokens[i + 2]}`); i += 3; }
+    else out.push(tokens[i]);
+  }
   return out;
 }
 
@@ -163,7 +178,7 @@ export function parse(tokens) {
     const t = peek();
     if (t === '-' || t === '!' || t === '~') { p++; return { k: 'un', op: t, a: unary() }; }
     if (t === '+') { p++; return unary(); }
-    if (t === '++' || t === '--') { p++; return { k: 'inc', op: t, a: unary() }; }
+    if (t === '++' || t === '--') { p++; return { k: 'inc', op: t, a: unary(), first: true }; }
     return postfix();
   }
   function binary(l) {
@@ -189,7 +204,7 @@ export function parse(tokens) {
   function qualifiers() {
     const q = new Set();
     for (;;) {
-      if (peek() === 'layout') { p++; eat('('); while (tokens[p++] !== ')'); continue; }
+      if (peek() === 'layout') { p++; eat('('); while (peek() !== ')') { if (tokens[p++] === 'location') q.location = +peek(1); } p++; continue; }
       if (!QUALIFIERS.has(peek())) return q;
       q.add(tokens[p++]);
     }
@@ -270,8 +285,8 @@ export function parse(tokens) {
       functions.get(name).push(f);
       continue;
     }
-    const kind = q.has('uniform') ? 'uniform' : q.has('varying') || ((q.has('in') || q.has('out'))) ? 'varying' : q.has('attribute') ? 'attribute' : q.has('const') ? 'const' : 'var';
-    for (const d of declarators(base, kind === 'const')) globals.set(d.name, { ...d, kind });
+    const kind = q.has('uniform') ? 'uniform' : q.has('out') && q.location !== undefined ? 'output' : q.has('varying') || ((q.has('in') || q.has('out'))) ? 'varying' : q.has('attribute') ? 'attribute' : q.has('const') ? 'const' : 'var';
+    for (const d of declarators(base, kind === 'const')) globals.set(d.name, { ...d, kind, location: q.location });
   }
   return { structs, globals, functions };
 }
@@ -304,7 +319,7 @@ export function reach(ast) {
   if (!main) throw new Error('glsl2wgsl: no main()');
   main.forEach(visit);
   const of = (kind) => [...globals.values()].filter((g) => g.kind === kind);
-  return { functions, globals, structs, special, uniforms: of('uniform'), varyings: of('varying'), attributes: of('attribute') };
+  return { functions, globals, structs, special, uniforms: of('uniform'), varyings: of('varying'), attributes: of('attribute'), outputs: of('output').sort((a, b) => a.location - b.location) };
 }
 
 // --- emitter ------------------------------------------------------------------------------------
@@ -323,7 +338,7 @@ export function wgslType(t) {
   const v = vecInfo(t);
   if (v) return `vec${v.n}<${SCALAR[v.el]}>`;
   if (isMat(t)) return `mat${t[3]}x${t[3]}<f32>`;
-  if (isSampler(t)) return 'texture_2d<f32>';
+  if (isSampler(t)) return t === 'sampler2DShadow' ? 'texture_depth_2d' : 'texture_2d<f32>';
   return `S_${t}`;
 }
 
@@ -481,7 +496,7 @@ export function emit(ast, io, { stage, uniforms = {}, textures = {}, flipY = fal
     if (!ast.functions.has(name) && /^(texture|texel)/.test(name)) return sample(name, e.args);
     if (ast.functions.has(name)) {
       const list = ast.functions.get(name);
-      const a = e.args.map((x, i) => (list.some((f) => f.params[i] && isSampler(f.params[i].type)) ? { tex: sampler(x), t: 'sampler2D' } : ex(x)));
+      const a = e.args.map((x, i) => (list.some((f) => f.params[i] && isSampler(f.params[i].type)) ? (() => { const T = sampler(x); return { tex: T, t: T.type }; })() : ex(x)));
       const f = list.length === 1 ? list[0] : list.find((g) => g.params.length === a.length && g.params.every((q, i) => q.type === a[i].t)) || err(`no ${name}(${a.map((x) => x.t)})`);
       const s = f.params.map((q, i) => {
         if (a[i].tex) return `${a[i].tex.t}, ${a[i].tex.s}`;
@@ -586,6 +601,11 @@ export function emit(ast, io, { stage, uniforms = {}, textures = {}, flipY = fal
         return { s: `select(${b.s}, ${a.s}, ${c.s})`, t: a.t };
       }
       case 'set': { sink.pre.push(...assign(e)); return ex(e.a); }
+      case 'inc': {
+        const a = ex(e.a), v = temp(), step = `${a.s} = ${a.s} ${e.op[0]} ${elem(a.t) === 'float' ? '1.0' : '1'};`;
+        sink.pre.push(...(e.first ? [step, `let ${v} = ${a.s};`] : [`let ${v} = ${a.s};`, step]));
+        return { s: v, t: a.t };
+      }
       default: return err(`cannot use ${e.k} as a value`);
     }
   }
@@ -675,7 +695,7 @@ export function emit(ast, io, { stage, uniforms = {}, textures = {}, flipY = fal
       const head = [];
       const params = f.params.map((q) => {
         const n = `v_${q.name}`, W = wgslType(q.type);
-        if (isSampler(q.type)) { scopes.at(-1).set(q.name, { s: n, t: q.type }); return `${n}: ${W}, ${n}_s: sampler`; }
+        if (isSampler(q.type)) { scopes.at(-1).set(q.name, { s: n, t: q.type }); return `${n}: ${W}, ${n}_s: sampler${q.type === 'sampler2DShadow' ? '_comparison' : ''}`; }
         if (q.out) { scopes.at(-1).set(q.name, { s: `(*${n})`, t: q.type, ptr: n }); return `${n}: ptr<function, ${W}>`; }
         scopes.at(-1).set(q.name, { s: n, t: q.type });
         if (!written(f.body, q.name)) return `${n}: ${W}`;
