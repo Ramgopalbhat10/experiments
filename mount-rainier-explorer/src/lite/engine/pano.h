@@ -28,7 +28,14 @@ struct Pano {
     wd->mos(X / 90 + wx * 0.12f, Y / 24 + wy * 0.12f, o); float f = o[2] * 0.5f; wd->mos(X / 34 + wx * 0.2f + 0.3f, Y / 8.5f + wy * 0.2f + 0.3f, o); f += o[3] * 0.32f; wd->mos(X / 13 + wx * 0.3f + 0.7f, Y / 3.1f + wy * 0.3f + 0.7f, o); f += o[0] * 0.18f;
     float a = smooth(0.42f, 0.95f, f) * st * smooth(0.015f, 0.16f, d.y); a *= a * 0.4f + 0.6f; float q = mx(dot(d, sky->sun), 0); q *= q; q *= q; q = q * q * q; f3 ice = (L->sunC * (0.42f + 1.6f * q) + L->up * 0.9f) * (1 / PI); return mix(col, f3{mx(col.x, ice.x), mx(col.y, ice.y), mx(col.z, ice.z)}, a * 0.36f * (1 - 0.75f * nightK));
   }
-  f3 skyAt(f3 d) const { f3 c = sky->sky(d) * sunE; if (nightK > 0) c += mix(night1, night0, sqf(sat(d.y))) * nightK; c = cirrus(c, d); float s = dot(d, sky->sun); if (s > 0.99995f && nightK < 1) c += sunDisk; return c; }
+  f3 galP = {0, 1, 0}, galC = {1, 0, 0}; float galK = 0;
+  OUTL f3 galaxy(f3 d) const { // sky.js: the Milky Way
+    float lat = dot(d, galP), l2 = lat * lat; if (l2 > 0.4f) return {0, 0, 0}; f3 e = norm({galP.y * galC.z - galP.z * galC.y, galP.z * galC.x - galP.x * galC.z, galP.x * galC.y - galP.y * galC.x}); float c = dot(d, galC), lon = atan2f_(dot(d, e), c), b = 0.5f + 0.5f * c; float b2 = b * b; b = b2 * b2 * b;
+    float glow = expf_(-l2 * (110 - 76 * b)) * (0.45f + 0.9f * b) + 0.32f * expf_(-l2 * 11), cl_ = fbm3(lon * 2.6f + 41.7f, lat * 6.5f + 40), fine = fbm3(lon * 11 + 47, lat * 21 + 47), rf = lat - 0.05f * (fbm3(lon * 2.2f + 40, 3) - 0.5f);
+    float dust = smooth(0.34f, 0.66f, fbm3(lon * 3.4f + 45, rf * 13 + 45) + 0.2f * (fine - 0.5f)) * expf_(-rf * rf * 170);
+    return mix(f3{0.021f, 0.026f, 0.040f}, f3{0.046f, 0.039f, 0.033f}, sat(b * 1.2f + 0.3f * cl_)) * (glow * (0.35f + 1.2f * cl_) * (0.75f + 0.5f * fine) * (1 - 0.8f * dust) * galK * smooth(-0.05f, 0.2f, d.y));
+  }
+  f3 skyAt(f3 d) const { f3 c = sky->sky(d) * sunE; if (nightK > 0) c += mix(night1, night0, sqf(sat(d.y))) * nightK; if (galK > 0.01f) c += galaxy(d); c = cirrus(c, d); float s = dot(d, sky->sun); if (s > 0.99995f && nightK < 1) c += sunDisk; return c; }
   // one column of the far view. b: the picture being drawn; its eye is eye[b]
   OUTL void column(int b, int col) {
     f3 E = eye[b]; float az = (col + 0.5f) / k, dx = cosf_(az), dz = sinf_(az), ex = expoAt[b], back = ex / L->expo; u32 *px = img[b] + col; int top = 0;

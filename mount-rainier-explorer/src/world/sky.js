@@ -71,13 +71,17 @@ export class Sky {
           // Milky Way along the real galactic plane (stars themselves are points)
           if (uStars > 0.0 && d.y > -0.05) {
             float lat = dot(d, uGalPole);
-            float band = exp(-lat * lat * 14.0) * (0.55 + 0.45 * max(dot(d, uGalCenter), 0.0));
+            float toCore = 0.5 + 0.5 * dot(d, uGalCenter), bulge = pow(toCore, 5.0);
             // galactic longitude, so the dust lanes run along the band (no seam overhead)
             vec3 gE = normalize(cross(uGalPole, uGalCenter));
             float lon = atan(dot(d, gE), dot(d, uGalCenter));
-            float dust = smoothstep(0.4, 0.75, fbm5(vec2(lon * 4.0, lat * 11.0)));
-            float clumps = vnoise3(d * 16.0) * 0.6 + vnoise3(d * 42.0 + 3.0) * 0.4;
-            vec3 mw = mix(vec3(0.10, 0.11, 0.18), vec3(0.22, 0.19, 0.16), clumps) * band * (0.45 + clumps) * (1.0 - 0.65 * dust * exp(-lat * lat * 60.0)) * 1.25;
+            // unresolved suns: a bright spine in a wide faint glow, a dark rift wandering down it, the finest stars just showing
+            float glow = exp(-lat * lat * mix(110.0, 34.0, bulge)) * (0.45 + 0.9 * bulge) + 0.32 * exp(-lat * lat * 11.0);
+            float clouds = fbm5(vec2(lon * 2.6 + 1.7, lat * 6.5)), fine = fbm3(vec2(lon * 11.0, lat * 21.0) + 7.0);
+            float rift = lat - 0.05 * (fbm3(vec2(lon * 2.2, 3.0)) - 0.5);
+            float dust = smoothstep(0.34, 0.66, fbm5(vec2(lon * 3.4, rift * 13.0) + 5.0) + 0.2 * (fine - 0.5)) * exp(-rift * rift * 170.0);
+            float suns = 0.8 + 0.4 * vnoise3(d * 420.0) * vnoise3(d * 230.0 + 9.0) * 2.0;
+            vec3 mw = mix(vec3(0.021, 0.026, 0.040), vec3(0.046, 0.039, 0.033), clamp(bulge * 1.2 + 0.3 * clouds, 0.0, 1.0)) * glow * (0.35 + 1.2 * clouds) * (0.75 + 0.5 * fine) * (1.0 - 0.8 * dust) * suns;
             col += mw * uStars * smoothstep(-0.05, 0.2, d.y);
           }
           // Firewatch clouds: flat, posterised shapes with a lit rim toward the sun

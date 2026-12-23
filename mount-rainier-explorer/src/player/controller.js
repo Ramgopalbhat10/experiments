@@ -172,6 +172,14 @@ export class Controller {
     };
   }
 
+  /** How steep the ground is over a stride, any direction (rise over run). Trails and bridges are never too steep. */
+  cliffAt(x, z) {
+    const h = this.hf, e = 0.9;
+    if (h.bridges?.deckAt(x, z) != null) return 0;
+    const s = Math.hypot(h.heightAt(x + e, z) - h.heightAt(x - e, z), h.heightAt(x, z + e) - h.heightAt(x, z - e)) / (2 * e);
+    return s > 1.35 && this.paths?.nearest(x, z, 1)?.dist < 0.3 ? 0 : s;
+  }
+
   /** What the hiker stands on: the ground, or a bridge deck unless they are wading underneath it. */
   floorAt(x, z) {
     const g = this.hf.heightAt(x, z), d = this.hf.bridges?.deckAt(x, z) ?? null;
@@ -230,7 +238,14 @@ export class Controller {
     if (!this.fast && this.grounded && this.speed > 0.1) {
       // no hiker strides off a cliff or straight up one: follow the edge instead, or stop
       const y0 = this.floorAt(this.pos.x, this.pos.z);
-      const steep = (x, z) => { const g = (this.floorAt(this.pos.x + x * 0.7, this.pos.z + z * 0.7) - y0) / 0.7; return g > 1.15 || g < -1.35; };
+      const here = this.cliffAt(this.pos.x, this.pos.z);
+      const steep = (x, z) => {
+        const g = (this.floorAt(this.pos.x + x * 0.7, this.pos.z + z * 0.7) - y0) / 0.7;
+        if (g > 1.15 || g < -1.35) return true;
+        // nor picks a way down a rock face from ledge to ledge; whoever is on one can still get off it
+        const c = this.cliffAt(this.pos.x + x * 0.7, this.pos.z + z * 0.7);
+        return c > 1.35 && c > here - 0.02;
+      };
       if (steep(moveDirX, moveDirZ)) {
         let ok = false;
         for (const a of [0.5, -0.5, 0.95, -0.95, 1.35, -1.35]) {

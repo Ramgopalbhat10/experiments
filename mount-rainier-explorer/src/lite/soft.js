@@ -282,7 +282,17 @@ export class SoftRenderer {
     this.puff ||= (x, y, z, rad, r, g, b, a) => { if (this.np >= 4096) return; this.pf.set([x, y, z, rad, r, g, b, a], this.np++ * 8); };
     if (!early) scene.updateMatrixWorld();
     const ss = atmo.uniforms.uSeason.value, sl = atmo.uniforms.uSnowline.value; if (ss !== this.season || sl !== this.snow) { this.season = ss; this.snow = sl; this.post({ do: 'season', s: ss, snow: sl }); }
-    this.mask?.classList.toggle('on', !!R.scope);
+    if (!!R.scope !== !!this.scoped) {   // the binoculars' two round edges lie over the picture
+      this.scoped = R.scope;
+      if (!this.mask) {
+        const c = (x) => `M${x - 41.5} 0a41.5 41.5 0 1 0 83 0a41.5 41.5 0 1 0 -83 0z`;
+        this.mask = document.createElement('div');
+        this.mask.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden';
+        this.mask.innerHTML = `<svg viewBox="-50 -50 100 100" style="width:100%;height:100%;overflow:visible;filter:blur(5px)"><defs><mask id="two-eyes"><rect x="-400" y="-60" width="800" height="120" fill="#fff"/><path d="${c(-20)}${c(20)}" fill="#000"/></mask></defs><rect x="-400" y="-60" width="800" height="120" mask="url(#two-eyes)"/></svg>`;
+        this.domElement.after(this.mask);
+      }
+      this.mask.hidden = !R.scope;
+    }
     const u = atmo.uniforms, ex = light.exposure; this.expo = ex; this.eye = camera.position; this.size = this._dims(); this.pxPerRad = this.size[1] / 2 / Math.tan(camera.fov * Math.PI / 360);
     for (const c of scene.children) this._walk(c, null);
     if (overlay) { // what the hiker holds is seen through a lens of its own
@@ -299,7 +309,7 @@ export class SoftRenderer {
     const q = params, s = this.size, E = camera.matrixWorld.elements, put = (i, v, k = 1) => { q[i] = v.x * k; q[i + 1] = v.y * k; q[i + 2] = v.z * k; }, rgb = (i, c, k = 1) => { q[i] = c.r * k; q[i + 1] = c.g * k; q[i + 2] = c.b * k; };
     put(0, camera.position); for (let i = 0; i < 3; i++) { q[3 + i] = E[i]; q[6 + i] = E[4 + i]; q[9 + i] = -E[8 + i]; }
     q[12] = s[1] / 2 / Math.tan(camera.fov * Math.PI / 360); q[13] = s[0]; q[14] = s[1]; q[15] = time; const n = u.uNight.value;
-    put(16, atmo.lightDir); rgb(19, sun.color, sun.intensity); rgb(22, hemi.color); rgb(25, hemi.groundColor); q[28] = ex; put(29, atmo.sunDir); q[32] = n;
+    put(16, atmo.lightDir); rgb(19, sun.color, sun.intensity); rgb(22, hemi.color); rgb(25, hemi.groundColor); q[28] = ex; put(29, atmo.sunDir); q[32] = n; if (R.stars) { put(160, R.stars.galPole); put(163, R.stars.galCenter); q[166] = u.uStars.value; }
     rgb(33, u.uNightZenith.value); rgb(36, u.uNightHorizon.value); rgb(39, u.uSunDisk.value); q[42] = SUN_E;
     q[43] = 0.05 * n; rgb(44, u.uNightHorizon.value, 0.8);
     if (clouds) { put(47, clouds.radiance); put(50, clouds.ambTop); put(53, clouds.ambBottom); }

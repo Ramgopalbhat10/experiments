@@ -235,6 +235,7 @@ export class Structures {
     // --- Trailhead signs --------------------------------------------------
     const sg = signGeometry();
     const signs = features.points.filter((p) => p.k === 'trailhead' || p.k === 'info');
+    this.signs = signs;
     if (signs.length) {
       const im = new THREE.InstancedMesh(sg, mat, signs.length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
@@ -504,6 +505,10 @@ export class Structures {
 
   /** Keep the player out of buildings and lookouts. */
   collide(pos, radius) {
+    for (const s of this.signs) {
+      const dx = pos.x - s.x, dz = pos.z - s.z, d = Math.hypot(dx, dz), r = radius + 0.08;
+      if (d < r && d > 1e-6) { pos.x = s.x + dx / d * r; pos.z = s.z + dz / d * r; }
+    }
     for (const b of this.boxes) {
       const dx = pos.x - b.x, dz = pos.z - b.z, r = b.r + radius;
       if (Math.abs(dx) < r && Math.abs(dz) < r) {

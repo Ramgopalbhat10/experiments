@@ -103,7 +103,7 @@ const SURFACE_LIGHT = /* glsl */ `
       float nh_ = max(dot(normal, H_), 0.0), lh_ = max(dot(L_, H_), 0.0), q_ = nh_ * nh_ * (sunA_ - 1.0) + 1.0;
       float D_ = sunA_ / (PI * q_ * q_);
       float G_ = 0.5 / (nl_ * sqrt(nv_ * nv_ * (1.0 - a2_) + a2_) + nv_ * sqrt(nl_ * nl_ * (1.0 - a2_) + a2_));
-      reflectedLight.directSpecular += directionalLights[0].color * (min(sunSeen, 1.0) * sunThru_ * nl_ * min(D_ * G_, LEAFY_ > 0.5 ? 0.7 : 60.0) * (0.04 + 0.96 * pow(1.0 - lh_, 5.0)) * gSheen);
+      reflectedLight.directSpecular += directionalLights[0].color * (min(sunSeen, 1.0) * sunThru_ * nl_ * min(D_ * G_, LEAFY_ > 0.5 ? 0.7 : 60.0) * (0.04 + 0.96 * pow(1.0 - lh_, 5.0)) * (LEAFY_ > 0.5 ? 0.25 : 1.0) * gSheen);
     }
     // the glancing gleam of a flat face is not what grass, needles or gravel show: seen low, they show their sides
     float ne_ = max(nv_, LEAFY_ > 0.5 ? 0.6 : 0.45 * smoothstep(0.55, 0.85, gRough));
