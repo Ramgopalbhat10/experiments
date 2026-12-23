@@ -213,7 +213,7 @@ async function boot() {
   const structures = new Structures(features, hf, atmo, geo, { assets: props ? ASSETS : null });
   scene.add(structures.group);
 
-  const camp = new Camp(atmo, hf, fireLight);
+  const camp = new Camp(atmo, hf, fireLight, props, paths);
   scene.add(camp.group);
 
   const hiker = new Character(atmo);
