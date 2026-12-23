@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { lite } from '../lite/stand.js';
 import { fallDrops, fallSpray } from '../lite/dress.js';
 import { work } from '../core/work.js';
+import { make, plan, record } from '../land/gorge/gorge.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lambert } from './materials.js';
 import { mosaicTexture } from './mosaic.js';
@@ -28,7 +29,6 @@ import { mulberry32, hash2, smoothstep, clamp, fbm, valueNoise } from '../core/n
 const _c = new THREE.Color(), _m4 = new THREE.Matrix4(), _im4 = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const NEAR = 1500, DROP_AT = 2400;
 const mix = (a, b, t) => a + (b - a) * t;
-const h3 = (x, y, z) => hash2(hash2(x, y) & 0x7fffffff, z) / 4294967296;
 // softened minimum, so side walls run round into the headwall
 const smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return mix(b, a, h) - k * h * (1 - h); };
 
@@ -409,14 +409,14 @@ export class Cascades {
       const [s, d] = project(x, z), ad = Math.abs(d);
       out.s = s; out.d = d; out.p = 0; out.y = b;
       if (s < -60 || s > exit + 6) return out;
-      const n1 = fbm(x * 0.11 + ox, z * 0.11 + oz, 3) - 0.45, n2 = fbm(x * 0.031 + oz, z * 0.031 + ox, 2) - 0.4;
       const f = floorLUT[clamp(Math.floor(Math.max(0, s) / 2), 0, 62)];
       const f1 = floorLUT[clamp(Math.floor(Math.max(0, s) / 2) + 1, 0, 63)];
       const fl = mix(f, f1, clamp(Math.max(0, s) / 2 % 1, 0, 1));
       const depth = b - fl;
-      if (s > -4 && depth > 0) {
-        const hw = W * 0.5 + clamp(s, 0, 40) * 0.2 + n2 * 9 * smoothstep(2, 14, s);
-        const side = hw + run0 * 0.3 - ad;
+      const half = W * 0.5 + clamp(s, 0, 40) * 0.2 + run0 * 0.3 - ad;
+      if (s > -4 && depth > 0 && half > -5.1) {   // (the noise can widen the cut by 5.1 m at most)
+        const n1 = fbm(x * 0.11 + ox, z * 0.11 + oz, 3) - 0.45, n2 = fbm(x * 0.031 + oz, z * 0.031 + ox, 2) - 0.4;
+        const side = half + n2 * 9 * smoothstep(2, 14, s);
         const keep = mix(60, trailAt(x, z) - 2.2 + n1 * 1.5, smoothstep(W * 0.3, W * 0.62, ad));
         const wall = smin(s + n1 * 3.2 * smoothstep(1.5, 5, ad) + (ad / W) * 1.5, side + n1 * 4.5, 4), q = smin(keep, wall, 3);
         // where a trail stops the cut, its flank falls away as a broken slope, not a sawn wall
@@ -456,6 +456,7 @@ export class Cascades {
         return e <= 0 ? b : mix(b, shape(x, z, b).y, e);
       },
     };
+    patch.cut = record({ x0, z0, x1, z1, sLip, exit, W, run0, batter, nLedge, ox, oz, poolS, poolR, tx0, tz0, tc, C, S, floor: floorLUT, trail });
     hf.patches.push(patch);
 
     const [bx, bz] = creek(poolS);
@@ -471,102 +472,58 @@ export class Cascades {
     return item;
   }
 
+  /** Have a gorge's ground made; waits (yielding 'wait') for the worker unless it is needed at once. */
+  * _carve(job) {
+    let got = null, bad = null;
+    if (!work.all) {
+      if (!this.smith) {
+        const w = this.smith = new Worker(new URL('../land/gorge/gorge-worker.js', import.meta.url), { type: 'module' }), wait = w.wait = new Map(); w.n = 0;
+        w.onmessage = ({ data: d }) => { const f = wait.get(d.id); wait.delete(d.id); f(d); };
+        w.onerror = () => { for (const f of wait.values()) f({ error: 'worker' }); wait.clear(); };
+      }
+      this.smith.wait.set(++this.smith.n, (d) => { got = d.made; bad = d.error; }); this.smith.postMessage({ id: this.smith.n, job });
+      while (!got && !bad && !work.all) yield 'wait';
+      if (bad) console.warn('gorge', bad);
+    }
+    return got || make(this.engine, job);
+  }
+
   /** Build an item's meshes a few milliseconds at a time. */
   * _build(it) {
     const { patch, shape, W, H, sc, project, creek, seed } = it, hf = this.hf;
     patch.grid = null;
     const rnd = mulberry32(seed ^ 0x51ab);
     const wx = patch.x1 - patch.x0, wz = patch.z1 - patch.z0, step = Math.max(0.46, Math.max(wx, wz) / 235);
-    const nx = Math.ceil(wx / step), nz = Math.ceil(wz / step), row = nx + 1, count = row * (nz + 1);
-    const P = new Float32Array(count * 3), wet = new Float32Array(count), inset = new Float32Array(count);
+    const nx = Math.ceil(wx / step), nz = Math.ceil(wz / step), row = nx + 1;
     // gorges that reach into this one: the ground is the deepest cut of them all, and each bit of it
     // is drawn by the gorge that made it (where none cuts, by the first in the list)
     const near = hf.patches.filter((p) => p !== patch && p.x0 < patch.x1 && patch.x0 < p.x1 && p.z0 < patch.z1 && patch.z0 < p.z1);
     const mine = hf.patches.indexOf(patch), early = near.map((p) => hf.patches.indexOf(p) < mine);
-    let owned = true;
-    const deepest = (x, z, b, y) => {
-      owned = true;
-      for (let i = 0; i < near.length; i++) {
-        const p = near[i];
-        if (x <= p.x0 || x >= p.x1 || z <= p.z0 || z >= p.z1) continue;
-        const h = p.height(x, z, b);
-        if (h < y - 0.02 || (early[i] && h < y + 0.02)) owned = false;
-        if (h < y) y = h;
-      }
-      return y;
-    };
-    const hAt = (x, z) => { if (patch.grid && x > patch.x0 && x < patch.x1 && z > patch.z0 && z < patch.z1) return sampleY(x, z); const b = hf.baseHeightAt(x, z), y = patch.height(x, z, b); return near.length ? deepest(x, z, b, y) : y; };
-    const own = near.length ? new Uint8Array(count) : null;
-    // a coarse height image steers the grid: rows and columns crowd onto the walls,
-    // where a plain grid would leave metres between vertices
-    const X = new Float32Array(count), Z = new Float32Array(count), Y = new Float32Array(count);
-    for (let j = 0; j <= nz; j++) {
-      for (let i = 0; i <= nx; i++) { const o = j * row + i; X[o] = patch.x0 + (i / nx) * wx; Z[o] = patch.z0 + (j / nz) * wz; Y[o] = hAt(X[o], Z[o]); }
-      if (j % 3 === 2) yield;
-    }
+    // the ground itself is worked out in Blood (land/gorge): in a worker while walking, at once on arrival
+    const fine = lite.on ? 1 : 2;
+    const { image: Y, pos, normal, wet: damp, index } = yield* this._carve(plan(hf, [patch, ...near].map((p) => p.cut), [false, ...early], { nx, nz, fine, bare: lite.on }));
+    const fx1 = nx * fine, fz1 = nz * fine, frow = fx1 + 1;
     const sampleY = (x, z) => {
-      const fx = clamp((x - patch.x0) / wx * nx, 0, nx - 1e-3), fz = clamp((z - patch.z0) / wz * nz, 0, nz - 1e-3), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * row + i;
-      return mix(mix(Y[o], Y[o + 1], a), mix(Y[o + row], Y[o + row + 1], a), b);
+      const fx = clamp((x - patch.x0) / wx * fx1, 0, fx1 - 1e-3), fz = clamp((z - patch.z0) / wz * fz1, 0, fz1 - 1e-3), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, o = j * frow + i;
+      return mix(mix(Y[o], Y[o + 1], a), mix(Y[o + frow], Y[o + frow + 1], a), b);
+    };
+    const hAt = (x, z) => {
+      if (x > patch.x0 && x < patch.x1 && z > patch.z0 && z < patch.z1) return sampleY(x, z);
+      let y = hf.baseHeightAt(x, z); const b = y;
+      for (const p of near) if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) y = Math.min(y, p.height(x, z, b));
+      return y;
     };
     let g = null;
     if (lite.on) {
       // drawn as ground: only its heights are wanted
       patch.grid = { x0: patch.x0, z0: patch.z0, x1: patch.x1, z1: patch.z1, nx: row, nz: nz + 1, sx: wx / nx, sz: wz / nz, h: Y }; patch.made = (patch.made || 0) + 1;
     } else {
-    const cur = Y.slice(), hx = wx / nx, hz = wz / nz;
-    for (let pass = 0; pass < 36; pass++) {
-      for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) {
-        const o = j * row + i, y = cur[o];
-        const w1 = 0.35 + Math.abs(cur[o - 1] - y), w2 = 0.35 + Math.abs(cur[o + 1] - y), w3 = 0.35 + Math.abs(cur[o - row] - y), w4 = 0.35 + Math.abs(cur[o + row] - y), w = w1 + w2 + w3 + w4;
-        X[o] += 0.85 * ((X[o - 1] * w1 + X[o + 1] * w2 + X[o - row] * w3 + X[o + row] * w4) / w - X[o]);
-        Z[o] += 0.85 * ((Z[o - 1] * w1 + Z[o + 1] * w2 + Z[o - row] * w3 + Z[o + row] * w4) / w - Z[o]);
-        cur[o] = sampleY(X[o], Z[o]);
-      }
-      yield;
-    }
-    for (let o = 0; o < count; o++) {
-      const x = X[o], z = Z[o], b = hf.baseHeightAt(x, z), e = smoothstep(0, 9, Math.min(x - patch.x0, patch.x1 - x, z - patch.z0, patch.z1 - z));
-      const q = shape(x, z, b), ad = Math.abs(q.d);
-      let y = mix(b, q.y, e);
-      if (own) { y = deepest(x, z, b, y); own[o] = owned ? 1 : 0; }
-      P[o * 3] = x; P[o * 3 + 1] = y; P[o * 3 + 2] = z;
-      inset[o] = e;
-      wet[o] = e * Math.max(
-        (1 - smoothstep(W * 0.2, W * 0.42, ad + (valueNoise(x * 0.4, z * 0.4) - 0.5) * 3)) * smoothstep(-6, 0, q.s) * (1 - smoothstep(it.poolS + it.poolR, it.poolS + it.poolR + 9, q.s)),
-        (1 - smoothstep(1.5, 3.4, ad)) * smoothstep(-50, -30, q.s) * 0.9);
-      if (o % 1024 === 1023) yield;
-    }
-    // loose stones roughen the bed and the wet lip; the walls get real rock below
-    const Q = P.slice();
-    for (let o = 0; o < count; o++) if (inset[o] >= 0.5) Q[o * 3 + 1] += (h3(Math.floor(P[o * 3] / 0.8), 7, Math.floor(P[o * 3 + 2] / 0.8)) - 0.5) * 0.24 * wet[o];
-    const idx = new Uint32Array(nx * nz * 6);
-    let t = 0;
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-      if (own && !(own[a] || own[b] || own[c] || own[d])) continue;
-      // split each quad along its flatter diagonal, so ledges keep a clean edge
-      if (Math.abs(Q[a * 3 + 1] - Q[d * 3 + 1]) < Math.abs(Q[b * 3 + 1] - Q[c * 3 + 1])) { idx[t++] = a; idx[t++] = c; idx[t++] = d; idx[t++] = a; idx[t++] = d; idx[t++] = b; }
-      else { idx[t++] = a; idx[t++] = c; idx[t++] = b; idx[t++] = b; idx[t++] = c; idx[t++] = d; }
-    }
-    // a small lip below the border hides hairline cracks against the terrain grid
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) if (i === 0 || j === 0 || i === nx || j === nz) Q[(j * row + i) * 3 + 1] -= 1.2;
-    yield;
-    g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(Q, 3));
-    g.setAttribute('aWet', new THREE.BufferAttribute(wet, 1));
-    g.setIndex(new THREE.BufferAttribute(own ? idx.slice(0, t) : idx, 1));
-    // (three's computeVertexNormals, a few thousand triangles at a time)
-    const N = new Float32Array(count * 3), tris = g.index.array;
-    for (let i = 0; i < tris.length; i += 3) {
-      const a = tris[i] * 3, b = tris[i + 1] * 3, c = tris[i + 2] * 3;
-      const px = Q[c] - Q[b], py = Q[c + 1] - Q[b + 1], pz = Q[c + 2] - Q[b + 2], qx = Q[a] - Q[b], qy = Q[a + 1] - Q[b + 1], qz = Q[a + 2] - Q[b + 2];
-      const mx = py * qz - pz * qy, my = pz * qx - px * qz, mz = px * qy - py * qx;
-      N[a] += mx; N[a + 1] += my; N[a + 2] += mz; N[b] += mx; N[b + 1] += my; N[b + 2] += mz; N[c] += mx; N[c + 1] += my; N[c + 2] += mz;
-      if (i % 24576 === 24573) yield;
-    }
-    for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
-    g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-    g.computeBoundingSphere();
+      g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+      g.setAttribute('aWet', new THREE.BufferAttribute(damp, 1));
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      g.computeBoundingSphere();
     }
     yield;
     const root = new THREE.Group();
@@ -1239,7 +1196,7 @@ export class Cascades {
       if (d < NEAR && !it.root) {
         it.job ||= this._build(it);
         // standing right at it (just arrived): finish now; otherwise a few milliseconds a frame
-        while (work.more()) if (it.job.next().done) { it.job = null; break; }
+        while (work.more()) { const { done, value } = it.job.next(); if (done) it.job = null; if (done || value === 'wait') break; }
       } else if (d > DROP_AT && it.root) {
         this.group.remove(it.root);
         it.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); if (o.userData.tex) { o.userData.tex.dispose(); o.material.dispose(); } });

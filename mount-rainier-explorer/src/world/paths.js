@@ -2,6 +2,7 @@ import { work } from '../core/work.js';
 import { WET_PARS, WET_LIGHT } from '../shaders/wet.glsl.js';
 import { MIRROR_GLSL } from '../shaders/mirror.glsl.js';
 import * as THREE from 'three';
+import { lite } from '../lite/stand.js';
 import { lambert } from './materials.js';
 import { ROCK_GLSL } from '../shaders/common.glsl.js';
 import { boulderGeometry } from './foliage.js';
@@ -384,6 +385,26 @@ export class PathNetwork {
     return best ? { line: best, dist: Math.max(0, bd) } : null;
   }
 
+  /** What feet stand on where the ground is at y: the trail or road drawn over it, if there is one. */
+  surfaceAt(x, z, y) {
+    const a = lite.on ? null : this.grid.get(key(Math.floor(x / GRID), Math.floor(z / GRID))), hf = this.hf;   // (without a graphics card they are painted on the ground)
+    if (!a) return y;
+    let top = y;
+    for (let i = 0; i < a.length; i += 2) {
+      const ln = this.lines[a[i]], p = ln.pts, s = a[i + 1] * 2, hw = ln.w / 2;
+      if (ln.type === 'stream' || (ln.type === 'road' && ln.kind < 1.5 && y > 700 && this.atmo.season === 'winter')) continue;
+      const ax = p[s], az = p[s + 1], ex = p[s + 2] - ax, ez = p[s + 3] - az, l = Math.hypot(ex, ez) || 1, tx = ex / l, tz = ez / l;
+      const t = Math.max(0, Math.min(l, (x - ax) * tx + (z - az) * tz)), cx = ax + tx * t, cz = az + tz * t, edge = hw - Math.hypot(x - cx, z - cz);
+      if (edge <= 0) continue;
+      const lx = cx - tz * hw, lz = cz + tx * hw, rx = cx + tz * hw, rz = cz - tx * hw, road = ln.type === 'road';
+      if (road && hf.baseHeightAt(cx, cz) - hf.heightAt(cx, cz) > 2) continue;   // (a bridge has its own deck)
+      const [hl, hr] = road ? graded(hf, cx, cz, lx, lz, rx, rz) : [hf.heightAt(lx, lz), hf.heightAt(rx, rz)];
+      const u = Math.max(0, Math.min(1, 0.5 + ((x - cx) * tz - (z - cz) * tx) / ln.w)), k = Math.min(1, edge / (road ? 0.45 : ln.w * 0.25));
+      top = Math.max(top, y + (hl + (hr - hl) * u + LIFT - y) * k);
+    }
+    return Math.min(top, y + 0.7);
+  }
+
   /** Distance to the nearest trail/road/stream edge (for vegetation placement). */
   clearance(x, z) {
     const r = this.nearest(x, z, 12);
@@ -660,6 +681,17 @@ const _n = new THREE.Vector3();
 // a stream's ribbon carries its gravel margins as well as the water
 const BANKS = 1.9;
 
+// how far trails and roads lie over the surveyed ground, clear of the bumps the terrain's own triangles make
+const LIFT = 0.12;
+
+/** A road's two edges: graded nearly level, on fill where a gorge has been cut under it, and never under the bank. */
+function graded(hf, x, z, lx, lz, rx, rz) {
+  const hl = hf.baseHeightAt(lx, lz), hr = hf.baseHeightAt(rx, rz), m = (hl + hr + 2 * hf.baseHeightAt(x, z)) / 4;
+  // (a taller bank is a cutting: following it up would tip the road over)
+  const lip = (h) => (h > m && h - m < 0.9 ? h : m);
+  return [lip(hl), lip(hr)];
+}
+
 class RibbonBuilder {
   constructor() {
     this.pos = [];
@@ -698,7 +730,7 @@ class RibbonBuilder {
     if (count < 2) return;
     const base = this.pos.length / 3;
     let along = 0;
-    const lift = type === 'stream' ? 0.15 : 0.12;
+    const lift = type === 'stream' ? 0.15 : LIFT;
     for (let i = 0; i < count; i++) {
       const ip = Math.max(i - 1, 0), inx = Math.min(i + 1, count - 1);
       let tx = rs[inx * 2] - rs[ip * 2], tz = rs[inx * 2 + 1] - rs[ip * 2 + 1];
@@ -710,14 +742,7 @@ class RibbonBuilder {
       const lx = x - tz * hw, lz = z + tx * hw, rx = x + tz * hw, rz = z - tx * hw;
       let hl = hf.heightAt(lx, lz), hr = hf.heightAt(rx, rz);
       if (type === 'stream') { const hc = hf.heightAt(x, z); hl = Math.min(hl, hc + 0.3); hr = Math.min(hr, hc + 0.3); }
-      if (type === 'road') {
-        // graded nearly level, on fill where a gorge has been cut under its edge, and never under the bank
-        hl = hf.baseHeightAt(lx, lz); hr = hf.baseHeightAt(rx, rz);
-        const m = (hl + hr + 2 * hf.baseHeightAt(x, z)) / 4;
-        // (a taller bank is a cutting: following it up would tip the road over)
-        const lip = (h) => (h > m && h - m < 0.9 ? h : m);
-        hl = lip(hl); hr = lip(hr);
-      }
+      if (type === 'road') [hl, hr] = graded(hf, x, z, lx, lz, rx, rz);
       this.pos.push(lx, hl + lift, lz, rx, hr + lift, rz);
       hf.normalAt(x, z, _n);
       this.nrm.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);

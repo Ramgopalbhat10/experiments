@@ -22,6 +22,7 @@ Any static file server works. Options go in the URL:
 | `season` | `?season=summer` | `summer`, `autumn` (default) or `winter` |
 | `q` | `?q=high` | Graphics: `low`, `medium`, `high` |
 | `lite` | `?lite`, `?lite=0` | Draw with the processor instead of the graphics card (chosen by itself where there is no graphics card), or never do; `?lite=small` also uses less memory |
+| `lens` | `?lens=0` | No lens blur when framing a photo, using the binoculars or looking at something close |
 | `plain` | `?plain` | Leave textures uncompressed, at half size (what graphics cards without BC formats get) |
 | `stats` | `?stats` | Show fps / draw calls |
 | `bench` | `?bench` | Run the benchmark (below); `?bench=0.3` runs a shorter one |
@@ -54,6 +55,7 @@ Measured in Chromium on a 4-core machine without a graphics card:
 | Memory, whole browser | about 1.1 GB; 0.85 GB with `?lite=small` | not measured on a real card |
 
 - **Textures** ship as WebP and are packed into the graphics card's own BC formats while the game loads, by a small C++ encoder compiled to WebAssembly (`src/tex/squeeze.cpp`, `sh src/tex/build.sh`). They stay packed in memory.
+- **Waterfall gorges** are shaped by a small [Blood](https://blood-lang.org/) module (`src/land/gorge/gorge.blood`, 28 KB of WebAssembly) in a worker as you walk. Building the eight largest took 3.6 s of the page's own time in JavaScript and takes 1.4 s now. Blood is young and promises no compatibility yet, so the built file is kept here and the game never needs the compiler; `build.sh` beside it says what a rebuild needs.
 - **The land** is a lossless height file with its own coder (`src/land`), written by `tools/pack_land.py`.
 - **`sw.js`** keeps the game's files after the first visit and fetches a new release quietly in the background. On localhost it always serves the latest; add `?store` to try it there.
 
@@ -195,6 +197,7 @@ src/perf.js           GPU timer, resolution governor, benchmark
 src/shadows.js        cached sun shadow maps; src/core/work.js: per-frame building budget
 src/gpu/              the WebGPU renderer (see below)
 src/lite/             the renderer for machines without a graphics card: C++ in engine/, compiled to WebAssembly
+src/land/gorge/       the ground of a waterfall's gorge, written in Blood and compiled to WebAssembly
 src/tex/              texture packing in WebAssembly
 src/land/             the height file's coder
 sw.js                 keeps the game after the first visit; adds the headers threads need
@@ -245,6 +248,7 @@ Every object goes through one pipeline. World materials share `lambert()` / `sty
 5. **Air.** Physically based scattering, valley mist, light shafts, volumetric clouds.
 6. **Temporal anti-aliasing** that also upscales: the scene is drawn at 60–100% size, as the governor sees fit, and resolved at full size.
 7. **Motion blur** along each pixel's velocity (camera and the hiker's limbs), a six-level bloom, exposure adaptation, AgX tone mapping, a light sharpen and grain.
+8. **A camera's lens**: with the camera raised (`5`) the picture focuses by itself on what is in the middle and blurs by real optics (f/1.8, 40° view); the binoculars and first-person close-ups do so more gently. Not in the renderer for machines without a graphics card.
 
 Swaying plants and falling water have no motion vectors of their own, and screen-space reflections only know what was on screen.
 

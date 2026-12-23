@@ -11,6 +11,7 @@ import * as THREE from 'three';
  *   motion      how far each pixel moved on screen: the camera's move, then the hiker's own limbs
  *   temporal    this frame woven into the ones before it: anti-aliasing, and detail beyond the size drawn
  *   blur        along each pixel's own motion, as long as a film shutter would be open
+ *   lens        out of focus as a real lens has it, when something is close or a photo is being framed
  *   gear        what the hiker holds, always sharp
  *   bloom       light scattered in the lens, over six sizes; it moves light about and adds none
  *   grade       white balance, exposure, AgX tone curve, contrast, vignette, grain
@@ -48,6 +49,10 @@ export class Post {
     this.tileRT = target({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.nearRT = target({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.overRT = null;                                    // the hiker's gear, made when it first comes out
+    this.focusRT = [0, 1].map(() => target({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));   // one pixel: what the lens is focused on, in dioptres
+    for (const rt of this.focusRT) rt.setSize(1, 1);
+    this.lensRT = null;                                    // the picture through the lens, and two halves on the way there
+    this.lensAmount = 0;
     this.bloomRT = Array.from({ length: 6 }, () => target());
     this.raysRT = target({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
     this.shaftRT = target({ format: THREE.RedFormat });
@@ -460,6 +465,57 @@ export class Post {
         gl_FragColor = vec4(s / w, 1.0);
       }`);
 
+    // --- the lens ------------------------------------------------------------------
+    // In dioptres (one over metres) blur is a straight line: so many pixels for each dioptre a thing is off the focus.
+    // Focus: what stands in the middle of the picture, nearer things counting for more, followed as an eye would.
+    this.focusMat = pass({ tZ: tex(this.zRT.texture), tPast: tex(), uKeep: num(0), uAspect: num(1) }, /* glsl */ `
+      uniform sampler2D tZ, tPast; uniform float uKeep, uAspect; varying vec2 vUv;
+      void main() {
+        float s = 0.0, w = 0.0;
+        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+          float q = 1.0 / max(texture2D(tZ, vec2(0.5) + vec2(float(x) / uAspect, float(y)) * 0.014).r, 0.15);
+          s += q * q; w += q;
+        }
+        gl_FragColor = vec4(mix(s / max(w, 1e-6), texture2D(tPast, vec2(0.5)).r, uKeep), 0.0, 0.0, 1.0);
+      }`);
+    // half size: colour, and how far each pixel spreads (a radius in these pixels; below zero nearer than the focus)
+    this.spreadMat = pass({ tDiffuse: tex(), tZ: tex(this.zRT.texture), tFocus: tex(), uTexel: v2(), uK: num(0), uMost: num(10), uCap: num(10) }, /* glsl */ `
+      uniform sampler2D tDiffuse, tZ, tFocus; uniform vec2 uTexel; uniform float uK, uMost, uCap; varying vec2 vUv;
+      void main() {
+        vec3 c = (texture2D(tDiffuse, vUv + uTexel * vec2(-0.5, -0.5)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(0.5, -0.5)).rgb
+                + texture2D(tDiffuse, vUv + uTexel * vec2(-0.5, 0.5)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(0.5, 0.5)).rgb) * 0.25;
+        float z = max(texture2D(tZ, vUv).r, 0.1);
+        gl_FragColor = vec4(min(c, vec3(uCap)), clamp((texture2D(tFocus, vec2(0.5)).r - 1.0 / z) * uK, -uMost, uMost));
+      }`);
+    // each pixel gathers those that spread as far as itself; what lies behind it cannot spread over it
+    this.gatherMat = pass({ tDiffuse: tex(), uTexel: v2(), uMost: num(10) }, /* glsl */ `
+      uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uMost; varying vec2 vUv;
+      ${IGN}
+      void main() {
+        vec4 me = texture2D(tDiffuse, vUv);
+        float mine = abs(me.a), turn = ign(gl_FragCoord.xy) * 6.2832;
+        vec4 s = vec4(me.rgb, mine); float n = 1.0;
+        const int N = 44;
+        for (int i = 0; i < N; i++) {
+          float r = sqrt((float(i) + 0.5) / float(N)) * uMost, a = float(i) * 2.39996323 + turn;
+          vec4 q = texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * r * uTexel);
+          float far = abs(q.a);
+          if (q.a > me.a) far = min(far, mine * 2.0);
+          float k = smoothstep(r - 0.75, r + 0.75, far);
+          s += mix(s / n, vec4(q.rgb, far), k); n += 1.0;
+        }
+        gl_FragColor = s / n;
+      }`);
+    // the turned pattern leaves a grain: a small tent smooths it, and only what is out of focus is replaced
+    this.lensMat = pass({ tDiffuse: tex(), tSoft: tex(), uTexel: v2() }, /* glsl */ `
+      uniform sampler2D tDiffuse, tSoft; uniform vec2 uTexel; varying vec2 vUv;
+      void main() {
+        vec4 b = vec4(0.0);
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) b += texture2D(tSoft, vUv + vec2(float(x), float(y)) * uTexel) * (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
+        b /= 16.0;
+        gl_FragColor = vec4(mix(texture2D(tDiffuse, vUv).rgb, b.rgb, smoothstep(0.3, 0.95, b.a)), 1.0);
+      }`);
+
     // --- bloom ---------------------------------------------------------------------
     this.downMat = pass({ tDiffuse: tex(), uTexel: v2(), uFirst: num(0), uExp: num(1) }, /* glsl */ `
       uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uFirst, uExp; varying vec2 vUv;
@@ -611,6 +667,7 @@ export class Post {
     for (const rt of [this.tileRT, this.nearRT]) size(rt, W, H, 24);
     for (const rt of [...this.history, this.outRT]) size(rt, FW, FH, 1);
     if (this.overRT) size(this.overRT, FW, FH, 1);
+    if (this.lensRT) this.lensRT.forEach((rt, i) => size(rt, FW, FH, i ? 2 : 1));
     this.bloomRT.forEach((rt, i) => size(rt, FW, FH, 2 ** (i + 1)));
     size(this.raysRT, FW, FH, 4);
     this.grade.uniforms.uSrc.value.set(FW, FH, FW < w * 0.985 ? 1 : 0);
@@ -636,6 +693,28 @@ export class Post {
     this.quad.material = mat;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.scene, this.quadCam);
+  }
+
+  /** What a lens of f-number `N` does to things off its focus; nothing at all while everything is far away. */
+  _lens(picture, camera, dt, N, exposure) {
+    this.lensAmount = Math.max(0, Math.min(1, this.lensAmount + (N ? dt : -dt) * 5)); if (N) this.lensN = N;
+    const F = this.focusMat.uniforms, now = this.focusRT[this.frame & 1];
+    F.tPast.value = this.focusRT[(this.frame + 1) & 1].texture; F.uKeep.value = this.stale ? 0 : Math.exp(-dt * 7); F.uAspect.value = picture.width / picture.height;
+    this._pass(this.focusMat, now);
+    if (!this.lensAmount) return picture;
+    this.mark('lens');
+    const w = picture.width, h = picture.height, half = [Math.ceil(w / 2), Math.ceil(h / 2)];
+    this.lensRT ||= [0, 1, 2].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
+    this.lensRT.forEach((rt, i) => { const [a, b] = i ? half : [w, h]; if (rt.width !== a || rt.height !== b) rt.setSize(a, b); });
+    // a 24 mm high frame: its focal length follows from the angle of view
+    const f = 0.012 / Math.tan(camera.fov * Math.PI / 360), most = half[1] * 0.022, S = this.spreadMat.uniforms, G = this.gatherMat.uniforms, L = this.lensMat.uniforms;
+    S.tDiffuse.value = picture.texture; S.tFocus.value = now.texture; S.uTexel.value.set(1 / w, 1 / h); S.uK.value = f * f / this.lensN / 0.024 * half[1] / 2 * this.lensAmount; S.uMost.value = most; S.uCap.value = 14 / exposure;
+    this._pass(this.spreadMat, this.lensRT[1]);
+    G.tDiffuse.value = this.lensRT[1].texture; G.uTexel.value.set(1 / half[0], 1 / half[1]); G.uMost.value = most;
+    this._pass(this.gatherMat, this.lensRT[2]);
+    L.tDiffuse.value = picture.texture; L.tSoft.value = this.lensRT[2].texture; L.uTexel.value.set(1 / half[0], 1 / half[1]);
+    this._pass(this.lensMat, this.lensRT[0]);
+    return this.lensRT[0];
   }
 
   /** Blend a pass over what a target already holds. */
@@ -717,6 +796,7 @@ export class Post {
       this._pass(this.blurMat, this.outRT);
       picture = this.outRT;
     }
+    picture = this._lens(picture, camera, dt, opts.lens, exposure);
     this.stale = false;
 
     if (opts.overlay) {
@@ -729,7 +809,7 @@ export class Post {
       r.render(opts.overlay.scene, opts.overlay.camera);
       r.setClearAlpha(a);
       // laid over a copy: it has no business in the frames to come
-      if (picture !== this.outRT) { this.copy.uniforms.tDiffuse.value = picture.texture; this._pass(this.copy, this.outRT); picture = this.outRT; }
+      if (picture !== this.outRT && picture !== this.lensRT?.[0]) { this.copy.uniforms.tDiffuse.value = picture.texture; this._pass(this.copy, this.outRT); picture = this.outRT; }
       this.over.uniforms.tDiffuse.value = this.overRT.texture;
       this._blend(this.over, picture);
     }

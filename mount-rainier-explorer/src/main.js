@@ -16,6 +16,7 @@ import { Vegetation } from './world/vegetation.js';
 import { Lakes } from './world/water.js';
 import { Waterfalls } from './world/waterfalls.js';
 import { Cascades } from './world/cascades.js';
+import { load as loadGorges } from './land/gorge/gorge.js';
 import { MeadowCarpet } from './world/meadow.js';
 import { Understory } from './world/oldgrowth.js';
 import { Wildflowers } from './world/flowers.js';
@@ -93,6 +94,7 @@ async function boot() {
 
   setProgress(0.02, 'Reading the map…');
   const soft = lite.on ? new SoftRenderer($('scene'), { url: new URL('./lite/', import.meta.url).href, assets: `${ASSETS}/lite` }) : null;
+  const gorgeEngine = loadGorges();
   const features = await mapData;
   const meta = features.meta;
   const geo = new Geo(meta);
@@ -235,6 +237,7 @@ async function boot() {
   if (understory) understory.lakes = lakes;
   scene.add(lakes.mesh);
   const falls = new Waterfalls(features, hf, paths, atmo, new Cascades(hf, paths, atmo, rocks));
+  falls.cascades.engine = await gorgeEngine;
   falls.cascades.terrain = terrain;
   const bridges = new Footbridges(hf, paths, atmo, lakes);
   hf.bridges = bridges;
@@ -745,6 +748,17 @@ async function boot() {
   const cineMode = params.has('cine');
   let trailerMode = params.has('trailer') && !cineMode;
   const cine = { cam: null, focus: null };
+  /** The f-number to look through, or 0 for all sharp: open wide in the camera, slight for the eye when what it looks at is close. */
+  const lens = () => {
+    if (params.get('lens') === '0') return 0;
+    if (cine.lens !== undefined) return cine.lens;
+    if (trailerMode) return 2.8;
+    if (game.framing) return 1.8;
+    if (game.scope) return 8;
+    if (controller.mode !== 'first') return 0;
+    for (let d = 0.6; d < 3.6; d += 0.5) if (camera.position.y + camDir.y * d < hf.heightAt(camera.position.x + camDir.x * d, camera.position.z + camDir.z * d)) return 4;
+    return 0;
+  };
   const cineCam = () => {
     const c = cine.cam;
     if (!c) return;
@@ -837,7 +851,7 @@ async function boot() {
     const um = atmo.uniforms.uMist.value, damp = atmo.moon ? 0 : THREE.MathUtils.smoothstep(atmo.sunElevation, -1, 5) * (0.05 + 0.34 * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 10, 34)) + 0.7 * um) * SHAFTS * LOOK.shafts * expRef;
     if (soft) soft.frame(scene, camera, { stars, rays: damp, grade: light.grade(), cirrus: sky.material.uniforms.uShift.value, atmo, light, sun, hemi, time: t, overlay: view.overlay, scope: view.scope, clouds: vclouds && cloudLight, fire: fireLight, torch: flashLight });
     else post.render(scene, camera, t, {
-      overlay: view.overlay, scope: view.scope,
+      overlay: view.overlay, scope: view.scope, lens: lens(),
       sun: { uv: sunScreen.set(sunUV.x * 0.5 + 0.5, sunUV.y * 0.5 + 0.5), strength: rays * Math.sqrt(expRef), color: atmo.sunColor },
       grade: light.grade(),
       sunDir: L,

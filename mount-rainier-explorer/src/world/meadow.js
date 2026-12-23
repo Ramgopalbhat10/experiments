@@ -25,11 +25,12 @@ const SHRUB = 0, HEATH = 1, GRASS = 2;
 // as a ratio to it, so the plants average exactly to the mosaic's colour
 const MEAN = { shrub_side: 0.08, shrub_top: 0.084, heath_side: 0.024, heath_top: 0.031, grass: 0.058, maple: 0.084 };
 
+const mixed = (a, b, t) => a + (b - a) * t;
 /**
  * Crossed cards standing on the ground plus tilted ones laid over the top.
  * Unit footprint (about 1 m across) and unit height; aInfo = (gain, height).
  */
-export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, splay = 0.06, seed = 5 }) {
+export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0.55, topW = 0.36, spread = 0.14, width = 1, splay = 0.06, root = 1, seed = 5 }) {
   const P = [], NR = [], U = [], I = [], idx = [];
   const r = mulberry32(seed);
   const quad = (pts, uv, gain) => {
@@ -53,7 +54,16 @@ export function plantGeometry(cards, side, top, { sides = 3, tops = 2, topAt = 0
     const ca = Math.cos(a), sa = Math.sin(a), off = sides > 1 ? (r() - 0.5) * 2 * spread : 0;
     const w = 0.5 * width * (0.9 + r() * 0.2), h = 0.9 + r() * 0.2, lean = splay > 0.1 ? splay * (0.5 + r()) * (off > 0 ? 1 : -1) : (r() - 0.5) * splay * 2;
     const at = (u, y) => [ca * u - sa * (off + lean * y), y, sa * u + ca * (off + lean * y)];
-    quad([at(-w, 0), at(w, 0), at(w, h), at(-w, h)], inset(c.uv), gainOf(c));
+    const uv = inset(c.uv), gain = gainOf(c);
+    if (root === 1) quad([at(-w, 0), at(w, 0), at(w, h), at(-w, h)], uv, gain);
+    else {
+      // a tuft: its blades come up close together and fan out
+      const K = [[0, root], [0.16, mixed(root, 1, 0.5)], [0.42, mixed(root, 1, 0.86)], [1, 1.06]];
+      for (let k = 0; k < 3; k++) {
+        const [a0, w0] = K[k], [a1, w1] = K[k + 1];
+        quad([at(-w * w0, h * a0), at(w * w0, h * a0), at(w * w1, h * a1), at(-w * w1, h * a1)], [uv[0], uv[1] + uv[3] * a0, uv[2], uv[3] * (a1 - a0)], gain);
+      }
+    }
   }
   for (let i = 0; i < tops; i++) {
     const c = tc[i % tc.length], a = r() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
@@ -133,6 +143,8 @@ export function plantMaterial(atmo, map, key, stem, sway, foot, inner = 0, reach
         diffuseColor.rgb = mix(stem, tint, leaf) * foot;
         // hold the cut-out's coverage as it shrinks into the mip chain
         diffuseColor.a *= 1.0 + mip * ${key === 'grass' ? '0.3' : '0.16'};
+        ${key === 'grass' ? `// blades leave the ground here and there, not along a ruled line
+        diffuseColor.a *= smoothstep(0.0, 0.05, vInfo.y - 0.2 * vnoise(vec2(vMapUv.x * ${(map.image.width / 7).toFixed(1)}, 3.0)) * (1.0 - smoothstep(8.0, 16.0, length(vWorldPos - cameraPosition))) + 0.012);` : ''}
         ${key.startsWith('spray') ? `// a flat spray seen along its own plane is a smear, not leaves
         diffuseColor.a *= smoothstep(0.1, 0.32, abs(dot(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))), normalize(cameraPosition - vWorldPos))));` : ''}
         ${key === 'grass' ? '' : `// one bush is never one colour: sprays of lighter, redder and greener leaves run through it
@@ -202,7 +214,7 @@ export class MeadowCarpet {
     this.near = this._tiles(NEAR_CELL, 2, [[1.22, 0.84], [0.95, 0.46], [0.95, 0.42]], [
       { geo: G('shrub_side', 'shrub_top', { sides: 3, tops: 7, topAt: 0.56, topW: 0.25, seed: 3 }), mat: material('shrub', twig, 0.05, 0.5, 0.2, N) },
       { geo: G('heath_side', 'heath_top', { ...heathCards, seed: 8 }), mat: material('heath', 'vTint', 0.015, 0.55, 0.14, N) },
-      { geo: G('grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, seed: 11 }), mat: material('grass', straw, 0.13, 0.5, 0, N) },
+      { geo: G('grass', null, { sides: 5, tops: 0, spread: 0.36, width: 0.72, splay: 0.27, root: 0.42, seed: 11 }), mat: material('grass', straw, 0.13, 0.5, 0, N) },
     ]);
     // past 70 m or so a bush is a few dozen pixels: fewer, larger sprays
     this.mid = this._tiles(MID_CELL, 2, [[2.3, 0.82], [2.1, 0.5], [2.0, 0.5]], [

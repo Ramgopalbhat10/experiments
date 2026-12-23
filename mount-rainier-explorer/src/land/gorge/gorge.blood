@@ -1,0 +1,432 @@
+/// The ground of a waterfall's gorge: cut from the surveyed surface, then meshed with its vertices crowded onto
+/// the walls. Written in Blood (https://blood-lang.org), built by build.sh, called through gorge.js.
+///
+/// `at` is one array of numbers: what the mesh should be, the piece of the survey it stands on, then one record
+/// for each gorge that reaches in, the one being built first. gorge.js lays it out; the names below read it.
+namespace gorge
+
+const EDGE: f64 = 9.0
+/// Numbers before the first gorge's record, and before its creek line.
+const HEAD: u64 = 16
+const RECORD: u64 = 20
+/// Rows of the trail-distance image, and steps of the floor's fall.
+const TRAIL: u64 = 64
+const FLOOR: u64 = 64
+
+// ---- noise, as core/noise.js has it: the same ground to the last digit
+
+@overflow(wrap)
+@inline
+priv fn hash(x: i32, z: i32) -> u32 {
+    let h: u32 = x.to_u32() * 0x27d4eb2d ^ z.to_u32() * 0x165667b1
+    h = (h ^ h >> 15) * 0x85ebca6b
+    h = (h ^ h >> 13) * 0xc2b2ae35
+    h ^ h >> 16
+}
+
+@inline priv fn unit(h: u32) -> f64 { h.to_f64() / 4294967296.0 }
+@inline priv fn clamp(v: f64, a: f64, b: f64) -> f64 { if v < a { a } else if v > b { b } else { v } }
+@inline priv fn least(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+@inline priv fn most(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+@inline priv fn size(a: f64) -> f64 { if a < 0.0 { -a } else { a } }
+@inline priv fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+@inline priv fn ease(a: f64, b: f64, v: f64) -> f64 { let t: f64 = clamp((v - a) / (b - a), 0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+/// Softened minimum, so side walls run round into the headwall.
+@inline priv fn soft_least(a: f64, b: f64, k: f64) -> f64 { let h: f64 = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); mix(b, a, h) - k * h * (1.0 - h) }
+
+@overflow(wrap)
+priv fn noise(x: f64, z: f64) -> f64 {
+    let ix: f64 = std.f64.floor(x)
+    let iz: f64 = std.f64.floor(z)
+    let fx: f64 = x - ix
+    let fz: f64 = z - iz
+    let ux: f64 = fx * fx * (3.0 - 2.0 * fx)
+    let uz: f64 = fz * fz * (3.0 - 2.0 * fz)
+    let i: i32 = ix.to_i32()
+    let j: i32 = iz.to_i32()
+    let a: f64 = unit(hash(i, j))
+    let b: f64 = unit(hash(i + 1, j))
+    let c: f64 = unit(hash(i, j + 1))
+    let d: f64 = unit(hash(i + 1, j + 1))
+    (a + (b - a) * ux) * (1.0 - uz) + (c + (d - c) * ux) * uz
+}
+
+priv fn layers(x0: f64, z0: f64, n: u64) -> f64 {
+    let x: f64 = x0
+    let z: f64 = z0
+    let s: f64 = 0.0
+    let a: f64 = 0.5
+    for i: u64 in 0..n {
+        s += a * noise(x, z)
+        x = x * 2.03 + 17.1
+        z = z * 2.03 + 5.3
+        a *= 0.5
+    }
+    s
+}
+
+// ---- the survey
+
+/// The piece of the survey the gorge stands on: 20 m heights, and the finer relief added to them.
+@derive(Copy)
+struct Survey { half: f64, cell: f64, x: f64, z: f64, w: u64, dcell: f64, dres: f64, dx: f64, dz: f64, dw: u64 }
+
+/// Weight of the four neighbours in a curve through them all (Catmull-Rom).
+@inline
+priv fn curve(t: f64) -> [f64; 4] {
+    let t2: f64 = t * t
+    let t3: f64 = t2 * t
+    [-0.5 * t + t2 - 0.5 * t3, 1.0 - 2.5 * t2 + 1.5 * t3, 0.5 * t + 2.0 * t2 - 1.5 * t3, -0.5 * t2 + 0.5 * t3]
+}
+
+/// The surveyed surface alone.
+priv fn survey(s: Survey, heights: [f32], relief: [u8], x: f64, z: f64) -> f64 {
+    let gx: f64 = (x + s.half) / s.cell - 0.5
+    let gz: f64 = (z + s.half) / s.cell - 0.5
+    let ix: f64 = std.f64.floor(gx)
+    let iz: f64 = std.f64.floor(gz)
+    let a: [f64; 4] = curve(gx - ix)
+    let b: [f64; 4] = curve(gz - iz)
+    let i: u64 = (ix - 1.0 - s.x).to_u64()
+    let j: u64 = (iz - 1.0 - s.z).to_u64()
+    let h: f64 = 0.0
+    for k: u64 in 0..4 {
+        let o: u64 = (j + k) * s.w + i
+        h += b[k] * (heights[o].to_f64() * a[0] + heights[o + 1].to_f64() * a[1] + heights[o + 2].to_f64() * a[2] + heights[o + 3].to_f64() * a[3])
+    }
+    if s.dw == 0 { return h }
+    let ex: f64 = clamp((x + s.half) / s.dcell - 0.5, 0.0, s.dres - 1.001)
+    let ez: f64 = clamp((z + s.half) / s.dcell - 0.5, 0.0, s.dres - 1.001)
+    let fx: f64 = ex - std.f64.floor(ex)
+    let fz: f64 = ez - std.f64.floor(ez)
+    let o: u64 = (std.f64.floor(ez) - s.dz).to_u64() * s.dw + (std.f64.floor(ex) - s.dx).to_u64()
+    let p: f64 = relief[o].to_f64()
+    let q: f64 = relief[o + 1].to_f64()
+    let r: f64 = relief[o + s.dw].to_f64()
+    let t: f64 = relief[o + s.dw + 1].to_f64()
+    h + (((p + (q - p) * fx) * (1.0 - fz) + (r + (t - r) * fx) * fz) - 128.0) * 0.1
+}
+
+// ---- the cut
+
+@derive(Copy)
+struct Cut {
+    x0: f64, z0: f64, x1: f64, z1: f64, lip: f64, exit: f64, wide: f64, run0: f64, batter: f64, ledges: f64,
+    ox: f64, oz: f64, pool_s: f64, pool_r: f64, tx: f64, tz: f64, tc: f64, early: bool, n: u64, quads: u64
+    /// Where its creek line, the distances along it, its floor and the trails near it start in `at`.
+    creek: u64, along: u64, floor: u64, trail: u64
+}
+
+priv fn cut_at(at: [f64], o: u64) -> Cut {
+    let n: u64 = at[o + 18].to_u64()
+    let c: u64 = o + RECORD
+    Cut {
+        x0: at[o], z0: at[o + 1], x1: at[o + 2], z1: at[o + 3], lip: at[o + 4], exit: at[o + 5], wide: at[o + 6], run0: at[o + 7], batter: at[o + 8], ledges: at[o + 9],
+        ox: at[o + 10], oz: at[o + 11], pool_s: at[o + 12], pool_r: at[o + 13], tx: at[o + 14], tz: at[o + 15], tc: at[o + 16], early: at[o + 17] != 0.0, n: n, quads: ((n + 2) / 3 + 3) / 4
+        creek: c, along: c + n * 2, floor: c + n * 3, trail: c + n * 3 + FLOOR
+    }
+}
+@inline priv fn cut_end(c: Cut) -> u64 { c.trail + (TRAIL + 1) * (TRAIL + 1) }
+
+/// Every third point of a creek line, from its first, in fours; beyond the end, far away.
+struct Creek { x: Vec<simd<f32, 4>>, z: Vec<simd<f32, 4>> }
+priv fn creek(at: [f64], c: Cut) -> Creek {
+    let q: Creek = Creek { x: Vec.with_capacity<simd<f32, 4>>(c.quads), z: Vec.with_capacity<simd<f32, 4>>(c.quads) }
+    for i: u64 in 0..c.quads {
+        let x: [f32; 4] = [1000000.0; 4]
+        let z: [f32; 4] = [1000000.0; 4]
+        for k: u64 in 0..4 {
+            let j: u64 = (i * 4 + k) * 3
+            if j < c.n { x[k] = (at[c.creek + j * 2] - at[c.creek]).to_f32(); z[k] = (at[c.creek + j * 2 + 1] - at[c.creek + 1]).to_f32() }
+        }
+        q.x.push(std.simd.f32x4.from_array(x))
+        q.z.push(std.simd.f32x4.from_array(z))
+    }
+    q
+}
+
+/// Metres past the lip, and to the side, of the nearest point on the creek.
+priv fn project(at: [f64], c: Cut, q: Creek, x: f64, z: f64) -> (f64, f64) {
+    let line: [f64] = at[c.creek..c.creek + c.n * 2]
+    let along: [f64] = at[c.along..c.along + c.n]
+    // every third point, four at a time: which is nearest
+    let px4: simd<f32, 4> = std.simd.f32x4.splat((x - line[0]).to_f32())
+    let pz4: simd<f32, 4> = std.simd.f32x4.splat((z - line[1]).to_f32())
+    let near: simd<f32, 4> = std.simd.f32x4.splat(1000000000000.0)
+    let which: simd<i32, 4> = std.simd.i32x4.splat(0)
+    let step: simd<i32, 4> = std.simd.i32x4.from_array([0, 1, 2, 3])
+    for i: u64 in 0..c.quads {
+        let ex: simd<f32, 4> = px4 - q.x[i]
+        let ez: simd<f32, 4> = pz4 - q.z[i]
+        let d: simd<f32, 4> = ex * ex + ez * ez
+        let m: simd<bool, 4> = d < near
+        near = std.simd.f32x4.select(m, d, near)
+        which = std.simd.i32x4.select(m, step, which)
+        step = step + std.simd.i32x4.splat(4)
+    }
+    let ds: [f32; 4] = std.simd.f32x4.to_array(near)
+    let ks: [i32; 4] = std.simd.i32x4.to_array(which)
+    let l: u64 = 0
+    for i: u64 in 1..4 { if ds[i] < ds[l] || ds[i] == ds[l] && ks[i] < ks[l] { l = i } }
+    let k: u64 = ks[l].to_u64() * 3
+    let best: f64 = 1000000000000.0
+    let s: f64 = 0.0
+    let side: f64 = 1.0
+    let from: u64 = if k > 4 { k - 4 } else { 0 }
+    let to: u64 = if k + 4 < c.n - 1 { k + 4 } else { c.n - 1 }
+    for j: u64 in from..to {
+        let ax: f64 = line[j * 2]
+        let az: f64 = line[j * 2 + 1]
+        let ex: f64 = line[j * 2 + 2] - ax
+        let ez: f64 = line[j * 2 + 3] - az
+        let l2: f64 = ex * ex + ez * ez
+        if l2 == 0.0 { l2 = 1.0 }
+        let t: f64 = clamp(((x - ax) * ex + (z - az) * ez) / l2, if j == 0 { -20.0 } else { 0.0 }, if j == c.n - 2 { 20.0 } else { 1.0 })
+        let px: f64 = x - ax - ex * t
+        let pz: f64 = z - az - ez * t
+        let d: f64 = px * px + pz * pz
+        if d < best { best = d; s = along[j] + t * std.f64.sqrt(l2); side = if ex * pz - ez * px > 0.0 { 1.0 } else { -1.0 } }
+    }
+    (s - c.lip, std.f64.sqrt(best) * side)
+}
+
+/// How far the nearest trail is.
+priv fn to_trail(at: [f64], c: Cut, x: f64, z: f64) -> f64 {
+    let fx: f64 = clamp((x - c.tx) / c.tc, 0.0, TRAIL.to_f64() - 0.001)
+    let fz: f64 = clamp((z - c.tz) / c.tc, 0.0, TRAIL.to_f64() - 0.001)
+    let a: f64 = fx - std.f64.floor(fx)
+    let b: f64 = fz - std.f64.floor(fz)
+    let o: u64 = c.trail + std.f64.floor(fz).to_u64() * (TRAIL + 1) + std.f64.floor(fx).to_u64()
+    mix(mix(at[o], at[o + 1], a), mix(at[o + TRAIL + 1], at[o + TRAIL + 2], a), b)
+}
+
+@derive(Copy)
+struct Spot { y: f64, s: f64, d: f64 }
+
+/// The ground the gorge leaves of a surface at height b; and where that is along and across the creek.
+priv fn shape(at: [f64], c: Cut, line: Creek, x: f64, z: f64, b: f64) -> Spot {
+    let (s, d) = project(at, c, line, x, z)
+    let ad: f64 = size(d)
+    let o: Spot = Spot { y: b, s, d }
+    if s < -60.0 || s > c.exit + 6.0 { return o }
+    let past: f64 = most(0.0, s) / 2.0
+    let fi: u64 = clamp(std.f64.floor(past), 0.0, 62.0).to_u64()
+    let depth: f64 = b - mix(at[c.floor + fi], at[c.floor + fi + 1], if past >= 63.0 { 1.0 } else { past - std.f64.floor(past) })
+    let w: f64 = c.wide
+    let half: f64 = w * 0.5 + clamp(s, 0.0, 40.0) * 0.2 + c.run0 * 0.3 - ad
+    // (the noise can widen the cut by 5.1 m at most: further out there is none, whatever it says)
+    if s > -4.0 && depth > 0.0 && half > -5.1 {
+        let n1: f64 = layers(x * 0.11 + c.ox, z * 0.11 + c.oz, 3) - 0.45
+        let n2: f64 = layers(x * 0.031 + c.oz, z * 0.031 + c.ox, 2) - 0.4
+        let side: f64 = half + n2 * 9.0 * ease(2.0, 14.0, s)
+        let keep: f64 = mix(60.0, to_trail(at, c, x, z) - 2.2 + n1 * 1.5, ease(w * 0.3, w * 0.62, ad))
+        let wall: f64 = soft_least(s + n1 * 3.2 * ease(1.5, 5.0, ad) + ad / w * 1.5, side + n1 * 4.5, 4.0)
+        let q: f64 = soft_least(keep, wall, 3.0)
+        // where a trail stops the cut, its flank falls away as a broken slope, not a sawn wall
+        let flank: f64 = ease(0.0, 7.0, wall - keep)
+        // the side walls lie back a little more than the headwall
+        let run: f64 = most(2.2, depth * mix(c.batter, c.batter * 1.1 + 0.3, ease(2.0, 14.0, s) * ease(w * 0.3, w * 0.6, ad)) * (1.0 + 2.1 * flank))
+        let t: f64 = clamp(q / run, 0.0, 1.0)
+        if t > 0.0 {
+            let lt: f64 = t * c.ledges + (n1 * 1.3 + 0.25 * n2)
+            let li: f64 = std.f64.floor(lt)
+            let stepped: f64 = clamp((li + ease(0.3, 0.92, lt - li)) / c.ledges, 0.0, 1.0)
+            let p: f64 = clamp(mix(t, stepped, 0.62 * ease(0.0, 0.12, t) * (1.0 - ease(0.93, 1.0, t))), 0.0, 1.0)
+            // blocks and rubble banked against the foot of the side walls
+            let bank: f64 = (1.0 - ease(0.0, w * 0.42, most(0.0, side - run * 0.8))) * ease(w * 0.28, w * 0.5, ad) * p
+            o.y = b - depth * p + bank * least(depth * 0.16, 4.0) * (0.6 + n1)
+        }
+    }
+    // the creek's own channel above the lip, and the plunge pool below
+    o.y -= (1.0 - ease(c.wide * 0.16, c.wide * 0.16 + 2.6, ad)) * ease(-55.0, -30.0, s) * (1.0 - ease(0.5, 3.0, s)) * 0.75
+    let px: f64 = (s - c.pool_s) / (c.pool_r * 0.95)
+    let pz: f64 = d / (c.pool_r * 1.15)
+    o.y -= (1.0 - ease(0.55, 1.05, std.f64.sqrt(px * px + pz * pz))) * 1.3
+    o
+}
+
+/// How much a gorge has its way here: fading out to its border.
+@inline priv fn inset(c: Cut, x: f64, z: f64) -> f64 { ease(0.0, EDGE, least(least(x - c.x0, c.x1 - x), least(z - c.z0, c.z1 - z))) }
+
+/// The deepest cut of them all, and whether it is this gorge's own.
+priv fn deepest(at: [f64], c: Cut, creeks: Vec<Creek>, x: f64, z: f64, b: f64, own: f64) -> (f64, bool) {
+    let y: f64 = own
+    let mine: bool = true
+    let o: u64 = cut_end(c)
+    for i: u64 in 1..creeks.len() {
+        let p: Cut = cut_at(at, o)
+        o = cut_end(p)
+        if x <= p.x0 || x >= p.x1 || z <= p.z0 || z >= p.z1 { continue }
+        let e: f64 = inset(p, x, z)
+        let h: f64 = if e <= 0.0 { b } else { mix(b, shape(at, p, creeks[i], x, z, b).y, e) }
+        if h < y - 0.02 || p.early && h < y + 0.02 { mine = false }
+        if h < y { y = h }
+    }
+    (y, mine)
+}
+
+// ---- the mesh
+
+/// Reads the height image between its points.
+@derive(Copy)
+struct Image { x0: f64, z0: f64, sx: f64, sz: f64, nx: f64, nz: f64, row: u64 }
+@inline
+priv fn read(m: Image, h: [f32], x: f64, z: f64) -> f64 {
+    let fx: f64 = clamp((x - m.x0) * m.sx, 0.0, m.nx - 0.001)
+    let fz: f64 = clamp((z - m.z0) * m.sz, 0.0, m.nz - 0.001)
+    let i: u64 = fx.to_u64()
+    let j: u64 = fz.to_u64()
+    let a: f64 = fx - i.to_f64()
+    let b: f64 = fz - j.to_f64()
+    let r: [f32] = h[j * m.row + i..j * m.row + i + m.row + 2]
+    mix(mix(r[0].to_f64(), r[1].to_f64(), a), mix(r[m.row].to_f64(), r[m.row + 1].to_f64(), a), b)
+}
+
+/// Fills `image` (heights, `fine` points to a cell each way) and, unless `at[4]` says that is all, the mesh.
+/// Returns how many numbers of `index` are used.
+@export("gorge_make")
+pub fn gorge_make(at: [f64], heights: [f32], relief: [u8], mut image: [f32], mut pos: [f32], mut normal: [f32], mut wet: [f32], mut index: [u32]) -> u32 {
+    let cuts: u64 = at[0].to_u64()
+    let nx: u64 = at[1].to_u64()
+    let nz: u64 = at[2].to_u64()
+    let fine: u64 = at[3].to_u64()
+    let sv: Survey = Survey { half: at[5], cell: at[6], x: at[7], z: at[8], w: at[9].to_u64(), dcell: at[10], dres: at[11], dx: at[12], dz: at[13], dw: at[14].to_u64() }
+    let c: Cut = cut_at(at, HEAD)
+    let creeks: Vec<Creek> = Vec.with_capacity<Creek>(cuts)
+    let o0: u64 = HEAD
+    for i: u64 in 0..cuts { let p: Cut = cut_at(at, o0); creeks.push(creek(at, p)); o0 = cut_end(p) }
+    let wx: f64 = c.x1 - c.x0
+    let wz: f64 = c.z1 - c.z0
+    let ix: u64 = nx * fine
+    let iz: u64 = nz * fine
+    for j: u64 in 0..iz + 1 {
+        let z: f64 = c.z0 + j.to_f64() / iz.to_f64() * wz
+        for i: u64 in 0..ix + 1 {
+            let x: f64 = c.x0 + i.to_f64() / ix.to_f64() * wx
+            let b: f64 = survey(sv, heights, relief, x, z)
+            let e: f64 = inset(c, x, z)
+            let y: f64 = if e <= 0.0 { b } else { mix(b, shape(at, c, creeks[0], x, z, b).y, e) }
+            image[j * (ix + 1) + i] = (if cuts > 1 { deepest(at, c, creeks, x, z, b, y).0 } else { y }).to_f32()
+        }
+    }
+    if at[4] != 0.0 { return 0 }
+
+    // rows and columns crowd onto the walls, where a plain grid would leave metres between vertices
+    let m: Image = Image { x0: c.x0, z0: c.z0, sx: ix.to_f64() / wx, sz: iz.to_f64() / wz, nx: ix.to_f64(), nz: iz.to_f64(), row: ix + 1 }
+    let row: u64 = nx + 1
+    let count: u64 = row * (nz + 1)
+    for j: u64 in 0..nz + 1 {
+        for i: u64 in 0..row {
+            let o: u64 = (j * row + i) * 3
+            pos[o] = (c.x0 + i.to_f64() / nx.to_f64() * wx).to_f32()
+            pos[o + 1] = image[j * fine * (ix + 1) + i * fine]
+            pos[o + 2] = (c.z0 + j.to_f64() / nz.to_f64() * wz).to_f32()
+        }
+    }
+    for pass: u64 in 0..36 { settle(m, image, mut pos, row, nz) }
+
+    let own: Vec<bool> = Vec.with_capacity<bool>(count)
+    for o: u64 in 0..count {
+        let x: f64 = pos[o * 3].to_f64()
+        let z: f64 = pos[o * 3 + 2].to_f64()
+        let b: f64 = survey(sv, heights, relief, x, z)
+        let e: f64 = inset(c, x, z)
+        let q: Spot = shape(at, c, creeks[0], x, z, b)
+        let ad: f64 = size(q.d)
+        let y: f64 = mix(b, q.y, e)
+        let mine: bool = true
+        if cuts > 1 { let (h, k) = deepest(at, c, creeks, x, z, b, y); y = h; mine = k }
+        own.push(mine)
+        let foot: f64 = c.pool_s + c.pool_r
+        let spray: f64 = (1.0 - ease(c.wide * 0.2, c.wide * 0.42, ad + (noise(x * 0.4, z * 0.4) - 0.5) * 3.0)) * ease(-6.0, 0.0, q.s) * (1.0 - ease(foot, foot + 9.0, q.s))
+        let bed: f64 = (1.0 - ease(1.5, 3.4, ad)) * ease(-50.0, -30.0, q.s) * 0.9
+        let w: f64 = e * most(spray, bed)
+        wet[o] = w.to_f32()
+        // loose stones roughen the bed and the wet lip; the walls get real rock
+        if e >= 0.5 { y += (stone(x, z) - 0.5) * 0.24 * w }
+        pos[o * 3 + 1] = y.to_f32()
+    }
+
+    let t: u64 = 0
+    for j: u64 in 0..nz {
+        for i: u64 in 0..nx {
+            let a: u64 = j * row + i
+            let d: u64 = a + row + 1
+            if cuts > 1 && !(own[a] || own[a + 1] || own[d - 1] || own[d]) { continue }
+            // split each quad along its flatter diagonal, so ledges keep a clean edge
+            let down: bool = std.f32.abs(pos[a * 3 + 1] - pos[d * 3 + 1]) < std.f32.abs(pos[a * 3 + 4] - pos[d * 3 - 2])
+            let six: [u64; 6] = if down { [a, d - 1, d, a, d, a + 1] } else { [a, d - 1, a + 1, a + 1, d - 1, d] }
+            for k: u64 in 0..6 { index[t + k] = six[k].to_u32() }
+            t += 6
+        }
+    }
+    // a small lip below the border hides hairline cracks against the terrain grid
+    for j: u64 in 0..nz + 1 { for i: u64 in 0..row { if i == 0 || j == 0 || i == nx || j == nz { pos[(j * row + i) * 3 + 1] -= 1.2 } } }
+    face(pos, index[0..t], mut normal)
+    t.to_u32()
+}
+
+@overflow(wrap)
+@inline
+priv fn stone(x: f64, z: f64) -> f64 { unit(hash((hash(std.f64.floor(x / 0.8).to_i32(), 7) & 0x7fffffff).to_i32(), std.f64.floor(z / 0.8).to_i32())) }
+
+/// One round of letting every vertex drift toward the neighbours it differs from most.
+priv fn settle(m: Image, image: [f32], mut pos: [f32], row: u64, nz: u64) {
+    for j: u64 in 1..nz {
+        for i: u64 in 1..row - 1 {
+            let o: u64 = (j * row + i) * 3
+            let up: u64 = o - row * 3
+            let dn: u64 = o + row * 3
+            let y: f32 = pos[o + 1]
+            let a: f32 = 0.35 + std.f32.abs(pos[o - 2] - y)
+            let b: f32 = 0.35 + std.f32.abs(pos[o + 4] - y)
+            let c: f32 = 0.35 + std.f32.abs(pos[up + 1] - y)
+            let d: f32 = 0.35 + std.f32.abs(pos[dn + 1] - y)
+            let k: f32 = 1.0 / (a + b + c + d)
+            let x: f32 = pos[o]
+            let z: f32 = pos[o + 2]
+            x += 0.85 * ((pos[o - 3] * a + pos[o + 3] * b + pos[up] * c + pos[dn] * d) * k - x)
+            z += 0.85 * ((pos[o - 1] * a + pos[o + 5] * b + pos[up + 2] * c + pos[dn + 2] * d) * k - z)
+            pos[o] = x
+            pos[o + 1] = read(m, image, x.to_f64(), z.to_f64()).to_f32()
+            pos[o + 2] = z
+        }
+    }
+}
+
+/// Which way each vertex faces: the sum of its triangles, larger ones counting for more.
+priv fn face(pos: [f32], index: [u32], mut normal: [f32]) {
+    for i: u64 in 0..normal.len() { normal[i] = 0.0 }
+    let i: u64 = 0
+    while i < index.len() {
+        let a: u64 = index[i].to_u64() * 3
+        let b: u64 = index[i + 1].to_u64() * 3
+        let c: u64 = index[i + 2].to_u64() * 3
+        let px: f32 = pos[c] - pos[b]
+        let py: f32 = pos[c + 1] - pos[b + 1]
+        let pz: f32 = pos[c + 2] - pos[b + 2]
+        let qx: f32 = pos[a] - pos[b]
+        let qy: f32 = pos[a + 1] - pos[b + 1]
+        let qz: f32 = pos[a + 2] - pos[b + 2]
+        let x: f32 = py * qz - pz * qy
+        let y: f32 = pz * qx - px * qz
+        let z: f32 = px * qy - py * qx
+        for v: u64 in [a, b, c] { normal[v] += x; normal[v + 1] += y; normal[v + 2] += z }
+        i += 3
+    }
+    let k: u64 = 0
+    while k < normal.len() {
+        let l: f32 = std.f32.sqrt(normal[k] * normal[k] + normal[k + 1] * normal[k + 1] + normal[k + 2] * normal[k + 2])
+        if l > 0.0 { normal[k] /= l; normal[k + 1] /= l; normal[k + 2] /= l }
+        k += 3
+    }
+}
+
+test "noise repeats what the page's own noise gives" {
+    assert hash(3, -7) == 3611420195
+    assert size(noise(12.3, -4.56) - 0.3449459553027139) < 0.000000000001
+}
+test "the curve's weights add up to one" {
+    let w: [f64; 4] = curve(0.37)
+    assert size(w[0] + w[1] + w[2] + w[3] - 1.0) < 0.000000000001
+}

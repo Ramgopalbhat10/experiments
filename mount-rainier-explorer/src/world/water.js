@@ -9,6 +9,7 @@ import { SKYLIGHT_GLSL } from './skylight.js';
  * nearest lake gets a real planar reflection (Reflection Lakes, Mirror Lakes
  * and Tipsoo are all about the mirrored mountain); the rest reflect the sky.
  */
+const NONE = [];
 export class Lakes {
   constructor(features, hf, atmo, renderer) {
     this.hf = hf;
@@ -232,9 +233,23 @@ export class Lakes {
     return null;
   }
 
+  /** Lakes within 40 m of the 250 m square around a point. */
+  _nearby(x, z) {
+    const C = 250, key = (i, j) => i * 4096 + j;
+    if (!this._squares) {
+      this._squares = new Map();
+      for (const L of this.lakes) {
+        const m = 40 + Math.sqrt(L.area) * 0.1;
+        for (let i = Math.floor((L.minX - m) / C); i <= Math.floor((L.maxX + m) / C); i++) for (let j = Math.floor((L.minZ - m) / C); j <= Math.floor((L.maxZ + m) / C); j++) { const k = key(i, j); if (!this._squares.has(k)) this._squares.set(k, []); this._squares.get(k).push(L); }
+      }
+    }
+    return this._squares.get(key(Math.floor(x / C), Math.floor(z / C))) || NONE;
+  }
+
   nearestLake(x, z, maxD = 2500) {
     let best = null, bd = maxD;
-    for (const L of this.lakes) {
+    // (the meadows ask this for every tuft, about the next 40 m: a map of which lakes are near saves asking them all)
+    for (const L of maxD <= 40 ? this._nearby(x, z) : this.lakes) {
       const dx = Math.max(L.minX - x, 0, x - L.maxX), dz = Math.max(L.minZ - z, 0, z - L.maxZ);
       const d = Math.hypot(dx, dz) - Math.sqrt(L.area) * 0.1;
       if (d < bd) { bd = d; best = L; }

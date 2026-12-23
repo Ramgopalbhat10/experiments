@@ -97,12 +97,19 @@ export class Game {
     const g = GEAR.find((x) => x.id === id);
     if (!silent) this.toast(g.name);
     $('hint').textContent = g.hint || 'V: first/third person · C: make camp · G: stargaze · H: help';
-    document.body.classList.toggle('viewfinder', id === 'camera' && this.controller.mode === 'first');
+    this._frame();
+  }
+
+  /** Looking through the camera: its marks, and its narrower view (a 33 mm lens). */
+  get framing() { return this.item === 'camera' && this.controller.mode === 'first' && !this.controller.stargaze; }
+  _frame() {
+    document.body.classList.toggle('viewfinder', this.framing);
+    this.controller.fovTarget = this.scope ? 11 : this.controller.stargaze ? 75 : this.framing ? 40 : 55;
   }
 
   setScope(on) {
     this.scope = on;
-    this.controller.fovTarget = on ? 11 : this.controller.stargaze ? 75 : 55;
+    this._frame();
     $('rangefinder').classList.toggle('show', on);
   }
 
@@ -154,7 +161,7 @@ export class Game {
   setView(first, quiet = false) {
     this.controller.setMode(first ? 'first' : 'third');
     document.body.classList.toggle('fp', first);
-    document.body.classList.toggle('viewfinder', first && this.item === 'camera');
+    this._frame();
     if (!quiet) this.toast(first ? 'First person' : 'Third person');
   }
 
@@ -273,7 +280,7 @@ export class Game {
     const c = this.controller;
     if (!c.stargaze) return;
     c.stargaze = false;
-    c.fovTarget = 55;
+    this._frame();
     c.look = 0;
     this.stars.showLines = false;
     this.stars.uniforms.uBoost.value = 1;

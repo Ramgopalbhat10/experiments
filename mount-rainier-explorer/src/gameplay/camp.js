@@ -127,7 +127,7 @@ export class Camp {
     this.group.position.set(cx, y, cz);
     this.group.rotation.y = heading + Math.PI;
     // settle each piece on the ground as it is drawn (a trail lies a little above the land), and lean it with the slope
-    const ground = (wx, wz) => { const t = this.paths?.nearest(wx, wz, 3); return hf.heightAt(wx, wz) + (t && t.dist <= 0 ? 0.12 : 0) - y; };
+    const ground = (wx, wz) => { const h = hf.heightAt(wx, wz); return (this.paths?.surfaceAt(wx, wz, h) ?? h) - y; };
     const c = Math.cos(this.group.rotation.y), s = Math.sin(this.group.rotation.y), n = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), yaw = new THREE.Quaternion();
     const at = (lx, lz) => ground(cx + lx * c + lz * s, cz - lx * s + lz * c);
     for (const o of this.things) {

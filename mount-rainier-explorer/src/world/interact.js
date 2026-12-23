@@ -221,7 +221,7 @@ export class Interactions {
     _x.crossVectors(_n, _v).normalize();
     _z.crossVectors(_x, _n).normalize();
     _m.makeBasis(_x.negate(), _n, _z.negate());
-    _m.setPosition(x, hf.heightAt(x, z) + (kind === 'trail' && !lite.on ? 0.135 : 0.015), z);
+    _m.setPosition(x, this.ground(x, z) + 0.015, z);
     m.setMatrixAt(i, _m);
     m.setColorAt(i, kind === 'snow' ? _c.setRGB(0.6, 0.68, 0.82) : _c.setRGB(0.15, 0.115, 0.082));
     m.count = Math.min(N_PRINT, this.printN);
@@ -284,8 +284,7 @@ export class Interactions {
   }
 
   ground(x, z) {
-    const t = this.paths.nearest(x, z, 0.3, ['trail', 'road']);
-    return this.hf.heightAt(x, z) + (t && t.dist <= 0 ? 0.12 : 0);
+    return this.paths.surfaceAt(x, z, this.hf.heightAt(x, z));
   }
 
   /** Throw a stone where the hiker is looking. */

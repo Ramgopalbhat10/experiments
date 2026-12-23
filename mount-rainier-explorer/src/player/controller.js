@@ -149,7 +149,7 @@ export class Controller {
   }
 
   teleport(x, z, faceX = null, faceZ = null) {
-    this.pos.set(x, this.hf.bridges?.deckAt(x, z) ?? this.hf.heightAt(x, z), z);
+    this.pos.set(x, this.hf.bridges?.deckAt(x, z) ?? this.floorAt(x, z), z);
     this.vel.set(0, 0, 0);
     if (faceX !== null) {
       const dx = faceX - x, dz = faceZ - z;
@@ -182,7 +182,7 @@ export class Controller {
 
   /** What the hiker stands on: the ground, or a bridge deck unless they are wading underneath it. */
   floorAt(x, z) {
-    const g = this.hf.heightAt(x, z), d = this.hf.bridges?.deckAt(x, z) ?? null;
+    const h = this.hf.heightAt(x, z), g = this.paths?.surfaceAt(x, z, h) ?? h, d = this.hf.bridges?.deckAt(x, z) ?? null;
     return d !== null && d > g && this.pos.y > d - 0.9 ? d : g;
   }
 
