@@ -133,9 +133,14 @@ export class PaperMap {
     const G = 1024, gk = R / G, cell = hf.size / G;
     const hs = new Float32Array(G * G);
     for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) hs[y * G + x] = H[Math.floor(y * gk) * R + Math.floor(x * gk)];
+    let segs = 0;
     const drawLevels = (step, width, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
       ctx.beginPath();
       for (let y = 0; y < G - 1; y++) {
+        // a strip at a time: the whole park as one path is a million pieces, and gigabytes to stroke
+        if (segs > 6000) { ctx.stroke(); ctx.beginPath(); segs = 0; }
         for (let x = 0; x < G - 1; x++) {
           const a = hs[y * G + x], b = hs[y * G + x + 1], c = hs[(y + 1) * G + x + 1], dd = hs[(y + 1) * G + x];
           const lo = Math.min(a, b, c, dd), hi = Math.max(a, b, c, dd);
@@ -152,13 +157,11 @@ export class PaperMap {
             for (let i = 0; i + 1 < pts.length; i += 2) {
               const p = [pts[i][0] / hf.size * S, pts[i][1] / hf.size * S];
               const q = [pts[i + 1][0] / hf.size * S, pts[i + 1][1] / hf.size * S];
-              ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
+              ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); segs++;
             }
           }
         }
       }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
       ctx.stroke();
     };
     drawLevels(100, 0.6, 'rgba(140, 96, 52, 0.28)');
