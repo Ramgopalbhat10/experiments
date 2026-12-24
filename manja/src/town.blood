@@ -113,9 +113,9 @@ pub fn route(mut w: kit.World) {
     // 3: drop, roll, then the long wall on the left.
     l = stop(3)
     rim(mut w, l, st[3].wall, 0.0, 0.0, 0.9)
-    city.shed(mut w, put(l, 2.9, -58.2), 3.6, 4.2, 2.1, 0.35, kit.ASB)
+    city.shed(mut w, put(l, 3.35, -58.2), 2.8, 4.2, 2.1, 0.35, kit.ASB)
     city.paint(mut w, m.v(-3.4, l.y, -57.0), m.v(2.8, 0.0, 0.0), m.v(0.0, 0.0, -2.8), 0.25, 0.625, 0.5, 0.875)
-    w.charpai(put(l, 2.6, -57.6).rot(1.4), 0x2f7a6a)
+    w.charpai(put(l, 3.3, -57.6).rot(1.5), 0x2f7a6a)
     w.prop(3, put(l, 4.1, -60.8), 1.0, 0xffffff)
     w.prop(3, put(l, 3.6, -61.2), 1.0, 0xffffff)
     w.washing(put(l, -0.6, -64.0), 5.0, 1.9, 5, 1.4)
@@ -136,11 +136,11 @@ pub fn route(mut w: kit.World) {
     rim(mut w, l, st[4].wall, 0.0, 0.0, 0.9)
     loft(mut w, put(l, 6.6, -85.5).rot(-1.57))
     w.spots.push(kit.Spot { p: m.v(4.6, 8.0, -86.5), kind: 0, a: 0.0 })
-    platform(mut w, put(l, 1.2, -89.6), 11.2, 0.9, 1.10, conc)
-    pipes(mut w, put(l, 1.2, -89.6).moved(0.0, 1.34, 0.0), 11.2)
+    platform(mut w, put(l, 1.2, -91.5), 11.2, 0.9, 1.10, conc)
+    pipes(mut w, put(l, 1.2, -91.5).moved(0.0, 1.34, 0.0), 11.2)
     w.tank_stand(put(l, 7.9, -94.6), 1.6, 0x17181a)
-    w.charpai(put(l, -1.6, -96.4), 0xc8642c)
-    w.charpai(put(l, 0.1, -96.4), 0x2b62a0)
+    w.charpai(put(l, -2.4, -96.4), 0xc8642c)
+    w.charpai(put(l, -0.9, -96.4), 0x2b62a0)
     w.prop(0, put(l, 3.2, -95.4).rot(2.6), 1.0, 0xffffff)
     w.prop(12, put(l, 4.6, -96.8).rot(0.6), 1.2, 0xffffff)
     w.prop(12, put(l, 4.7, -96.8).moved(0.0, 0.41, 0.0).rot(0.9), 1.0, 0xffffff)
@@ -206,6 +206,7 @@ pub fn route(mut w: kit.World) {
     for i in 0..6u32 {
         let q = put(l, -2.6 + 1.75 * (i % 3).to_f32(), -206.6 - 2.3 * (i / 3).to_f32()).rot(w.rng.r(-0.08, 0.08))
         w.me.cbox(q, -0.80, 0.80, 0.0, 0.13, -1.05, 1.05, 0.05, mesh.Mat { wear: 0, scale: 2.0, ..kit.mat(kit.LINEN, kit.DYES[(i * 3 % 10).to_u64()]) })
+        w.solid(q, -0.80, 0.80, 0.0, 0.12, -1.05, 1.05, kit.SOFT)
     }
     city.shed(mut w, put(l, 3.4, -215.4), 3.4, 5.0, 2.1, 0.3, kit.ASB)
     platform(mut w, put(l, -2.0, -214.6), 7.0, 0.8, 1.08, conc)
@@ -251,7 +252,7 @@ priv fn spool(mut w: kit.World, f: mesh.Fr, i: u32) {
 }
 /// Concrete platform on brick legs, low enough that it has to be slid under.
 priv fn platform(mut w: kit.World, f: mesh.Fr, wid: f32, deep: f32, clear: f32, k: mesh.Mat) {
-    let n = (wid / 3.4).ceil().to_u32()
+    let n = (wid / 4.2).ceil().to_u32()
     for i in 0..=n {
         let x = -wid / 2.0 + 0.15 + (wid - 0.3) * i.to_f32() / n.to_f32()
         w.block(f, x - 0.15, x + 0.15, 0.0, clear, -deep / 2.0, deep / 2.0, brickwall(), kit.STONE)

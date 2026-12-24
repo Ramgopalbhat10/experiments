@@ -1,0 +1,585 @@
+/// The runner: a kinematic body over axis-aligned colliders, and the moves strung between them.
+namespace play
+
+pub enum Move { Run, Air, Slide, Climb, Wall, Zip, Down, Won }
+
+/// One frame of intent, from a person or from the bot.
+@derive(Copy)
+pub struct Input {
+    pub mx: f32 = 0.0, pub mz: f32 = 0.0            // strafe right, forward
+    pub yaw: f32 = 0.0, pub pitch: f32 = 0.0        // absolute look
+    pub jump: bool = false, pub duck: bool = false  // held
+}
+
+/// What just happened, for sound and camera. Counters, so nothing is missed between frames.
+@derive(Copy)
+pub struct Tally { pub steps: u32 = 0, pub jumps: u32 = 0, pub lands: u32 = 0, pub hard: u32 = 0, pub slides: u32 = 0, pub climbs: u32 = 0, pub bounces: u32 = 0, pub zips: u32 = 0, pub deaths: u32 = 0, pub rolls: u32 = 0, pub cloth: u32 = 0, pub ground: u32 = 0 }
+
+@derive(Copy)
+pub struct Body {
+    pub p: m.V3, pub v: m.V3
+    pub st: Move
+    pub t: f32 = 0.0            // time in this state
+    pub yaw: f32 = 0.0, pub pitch: f32 = 0.0
+    pub speed: f32 = 0.0        // horizontal
+    pub drive: f32 = 0.0        // built-up momentum, 0..1
+    pub h: f32 = 1.75           // current height of the body
+    pub a: m.V3 = m.V3 {}, pub b: m.V3 = m.V3 {}, pub dur: f32 = 1.0, pub exit: f32 = 0.0, pub vault: bool = false
+    pub side: f32 = 0.0         // wall run: -1 wall on the left, +1 on the right
+    pub zip: u32 = 0, pub s: f32 = 0.0, pub zv: f32 = 0.0
+    pub coyote: f32 = 0.0, pub buffer: f32 = 0.0, pub duckbuf: f32 = 0.0, pub nowall: f32 = 0.0, pub nozip: f32 = 0.0
+    pub was_jump: bool = false, pub was_duck: bool = false
+    pub phase: f32 = 0.0        // stride, one unit per pair of steps
+    pub dip: f32 = 0.0, pub dipv: f32 = 0.0, pub roll: f32 = 0.0, pub fallv: f32 = 0.0, pub air: f32 = 0.0
+    pub stage: u32 = 0, pub fade: f32 = 0.0, pub time: f32 = 0.0, pub on: bool = false, pub idle: bool = true
+    pub n: Tally = Tally {}
+}
+
+pub const G: f32 = 12.5
+const R: f32 = 0.30
+const STEP: f32 = 0.45
+pub const TALL: f32 = 1.75
+const LOW: f32 = 0.85
+const TOP_SPEED: f32 = 7.6
+
+pub fn spawn(i: u32) -> m.V3 {
+    let x = [-0.6f32, 0.0, 1.4, -1.0, -1.0, -2.2, 0.0, -1.0, 0.9, 0.6, 0.5]
+    let l = town.stop(i)
+    m.v(x[i.to_u64()], l.y, if i == 0 { 7.0 } else { l.z1 - 1.0 })
+}
+pub fn Body.new() -> Body { Body { p: spawn(0), v: m.v(0.0, 0.0, 0.0), st: Move.Run } }
+
+@inline priv fn top_at(c: kit.Col, z: f32) -> f32 {
+    if c.dz == 0.0 { return c.hi.y }
+    c.hi.y + c.dz * ((c.hi.z - z) / (c.hi.z - c.lo.z)).clamp(0.0, 1.0)
+}
+@inline priv fn over(c: kit.Col, x: f32, z: f32, r: f32) -> bool { x + r > c.lo.x && x - r < c.hi.x && z + r > c.lo.z && z - r < c.hi.z }
+
+/// Highest surface under (x, z) that is not above `limit`.
+pub fn floor_at(cols: Vec<kit.Col>, x: f32, z: f32, r: f32, limit: f32, mut kind: u32) -> f32 {
+    let best = 0.0f32
+    for c in cols {
+        if !over(c, x, z, r) { continue }
+        let y = top_at(c, z)
+        if y <= limit && y > best {
+            best = y
+            kind = c.kind
+        }
+    }
+    best
+}
+/// Lowest underside above `y`.
+priv fn ceiling(cols: Vec<kit.Col>, p: m.V3, y: f32) -> f32 {
+    let best = 1000.0f32
+    for c in cols { if over(c, p.x, p.z, R * 0.8) && c.lo.y >= y && c.lo.y < best { best = c.lo.y } }
+    best
+}
+/// Is there room for a body of height h standing at p?
+priv fn free(cols: Vec<kit.Col>, p: m.V3, h: f32) -> bool {
+    for c in cols { if over(c, p.x, p.z, R * 0.7) && top_at(c, p.z) > p.y + 0.05 && c.lo.y < p.y + h { return false } }
+    true
+}
+
+/// Push the body out of every box it overlaps sideways. Returns the wall normal it met last.
+priv fn push(cols: Vec<kit.Col>, mut b: Body, climb: f32) -> m.V3 {
+    let n = m.v(0.0, 0.0, 0.0)
+    for pass in 0..2u32 {
+        for c in cols {
+            if !over(c, b.p.x, b.p.z, R) { continue }
+            if top_at(c, b.p.z) <= b.p.y + climb || c.lo.y >= b.p.y + b.h { continue }
+            // nearest point on the box to the axis of the cylinder
+            let qx = b.p.x.clamp(c.lo.x, c.hi.x)
+            let qz = b.p.z.clamp(c.lo.z, c.hi.z)
+            let dx = b.p.x - qx
+            let dz = b.p.z - qz
+            let d = (dx * dx + dz * dz).sqrt()
+            if d >= R { continue }
+            // catching a corner while moving past it slides the shoulder round instead of stopping dead
+            let along = b.v.z.abs() > b.v.x.abs()
+            let lat = if along { dx.abs() } else { dz.abs() }
+            let lon = if along { dz.abs() } else { dx.abs() }
+            if lon > 0.0 && lat > 0.05 {
+                n = if along { m.v(dx.signum(), 0.0, 0.0) } else { m.v(0.0, 0.0, dz.signum()) }
+                b.p = b.p.mad(n, R - lat)
+            } else if d > 0.0001 {
+                n = m.v(dx / d, 0.0, dz / d)
+                b.p = b.p.mad(n, R - d)
+            } else {
+                // centre is inside: leave by the shortest way
+                let l = b.p.x - c.lo.x
+                let r = c.hi.x - b.p.x
+                let f = b.p.z - c.lo.z
+                let k = c.hi.z - b.p.z
+                let q = l.min(r).min(f).min(k)
+                n = if q == l { m.v(-1.0, 0.0, 0.0) } else if q == r { m.v(1.0, 0.0, 0.0) } else if q == f { m.v(0.0, 0.0, -1.0) } else { m.v(0.0, 0.0, 1.0) }
+                b.p = b.p.mad(n, q + R)
+            }
+            let vn = b.v.x * n.x + b.v.z * n.z
+            if vn < 0.0 {
+                b.v.x -= n.x * vn
+                b.v.z -= n.z * vn
+            }
+        }
+    }
+    n
+}
+
+priv fn go(mut b: Body, st: Move) {
+    b.st = st
+    b.t = 0.0
+}
+
+/// Look for a ledge ahead and start climbing or vaulting it.
+priv fn ledge(cols: Vec<kit.Col>, mut b: Body, fx: f32, fz: f32, low: f32, high: f32) -> bool {
+    let best = -1.0f32
+    let depth = 0.0f32
+    let qx = b.p.x + fx * (R + 0.34)
+    let qz = b.p.z + fz * (R + 0.34)
+    for c in cols {
+        if !over(c, qx, qz, 0.05) && !over(c, b.p.x + fx * (R + 0.08), b.p.z + fz * (R + 0.08), 0.05) { continue }
+        let y = top_at(c, qz)
+        let h = y - b.p.y
+        if h < low || h > high || c.lo.y > y - 0.10 && h > 1.4 { continue }
+        if y > best {
+            best = y
+            depth = (c.hi.x - c.lo.x) * fx.abs() + (c.hi.z - c.lo.z) * fz.abs()
+        }
+    }
+    if best < 0.0 { return false }
+    let h = best - b.p.y
+    let to = m.v(b.p.x + fx * 0.95, best, b.p.z + fz * 0.95)
+    let sp = b.speed
+    if depth < 1.0 && h < 1.35 && sp > 3.0 {
+        // over in one movement, landing wherever the far side is
+        let far = m.v(b.p.x + fx * (1.35 + depth), best + 0.12, b.p.z + fz * (1.35 + depth))
+        if !free(cols, far, 1.0) { return false }
+        b.a = b.p
+        b.b = far
+        b.vault = true
+        b.dur = 0.30 + 0.10 * h
+        b.exit = sp.max(5.6)
+    } else {
+        if !free(cols, to, 1.0) { return false }
+        b.a = b.p
+        b.b = to
+        b.vault = false
+        b.dur = (0.26 + 0.26 * h) * (if sp > 5.0 { 0.85 } else { 1.0 })
+        b.exit = (sp * 0.8).clamp(3.2, 6.0)
+    }
+    b.v = m.v(fx, 0.0, fz).mul(b.exit)
+    b.n.climbs += 1
+    go(mut b, Move.Climb)
+    true
+}
+
+pub fn zip_at(z: kit.Zip, s: f32) -> m.V3 {
+    let p = z.a.lerp(z.b, s)
+    p.y -= z.sag * 4.0 * s * (1.0 - s)
+    p
+}
+
+priv fn land(cols: Vec<kit.Col>, mut b: Body, y: f32, kind: u32) {
+    let v = -b.v.y
+    b.p.y = y
+    b.v.y = 0.0
+    b.n.ground = kind
+    if kind == kit.BOUNCE && v > 1.0 {
+        b.v.y = if b.v.x * b.v.x + b.v.z * b.v.z > 4.0 { 9.0 } else { 7.0 }
+        b.n.bounces += 1
+        b.dipv -= 2.0
+        go(mut b, Move.Air)
+        return
+    }
+    b.n.lands += 1
+    b.fallv = v
+    if v > 6.5 && b.duckbuf > 0.0 {
+        b.roll = 0.62
+        b.n.rolls += 1
+        b.dipv -= 2.4
+        let f = (7.0 / b.speed.max(0.1)).max(1.0).min(3.0)
+        b.v.x *= f
+        b.v.z *= f
+    } else if v > 10.9 && kind != kit.SOFT {
+        b.n.hard += 1
+        b.dipv -= 6.5
+        b.v.x *= 0.35
+        b.v.z *= 0.35
+        b.drive = 0.0
+    } else { b.dipv -= v * 0.42 }
+    go(mut b, Move.Run)
+    if b.buffer > 0.0 { jump(mut b) }
+}
+priv fn jump(mut b: Body) {
+    // a rope cot under the feet throws you
+    let cot = b.n.ground == kit.BOUNCE && b.st != Move.Wall
+    b.v.y = if cot { 9.0 } else { 4.95 }
+    if cot { b.n.bounces += 1 }
+    b.coyote = 0.0
+    b.buffer = 0.0
+    b.n.jumps += 1
+    b.air = 0.0
+    go(mut b, Move.Air)
+}
+
+/// Advance by one fixed step.
+pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f32) {
+    let press = i.jump && !b.was_jump
+    let dpress = i.duck && !b.was_duck
+    b.was_jump = i.jump
+    b.was_duck = i.duck
+    b.yaw = i.yaw
+    b.pitch = i.pitch
+    b.t += dt
+    b.coyote = (b.coyote - dt).max(0.0)
+    b.buffer = if press { 0.13 } else { (b.buffer - dt).max(0.0) }
+    b.duckbuf = if dpress { 0.42 } else { (b.duckbuf - dt).max(0.0) }
+    b.nowall = (b.nowall - dt).max(0.0)
+    b.nozip = (b.nozip - dt).max(0.0)
+    b.roll = (b.roll - dt).max(0.0)
+    // landing spring
+    b.dipv += (-b.dip * 190.0 - b.dipv * 19.0) * dt
+    b.dip += b.dipv * dt
+
+    let sy = std.f32.sin(b.yaw)
+    let cy = std.f32.cos(b.yaw)
+    let ml = (i.mx * i.mx + i.mz * i.mz).sqrt()
+    let k = if ml > 1.0 { 1.0 / ml } else { 1.0 }
+    let wx = (cy * i.mx + sy * i.mz) * k
+    let wz = (sy * i.mx - cy * i.mz) * k
+    if ml > 0.1 || press { b.idle = false }
+    if b.on && !b.idle { b.time += dt }
+
+    match b.st {
+        .Run => ground(cols, mut b, i, wx, wz, ml.min(1.0), press, dpress, dt),
+        .Slide => ground(cols, mut b, i, wx, wz, ml.min(1.0), press, dpress, dt),
+        .Air => air(cols, zips, mut b, i, wx, wz, dt),
+        .Climb => {
+            let t = (b.t / b.dur).min(1.0)
+            // hands first: rise, then swing the weight forward
+            let up = std.f32.smoothstep(0.0, if b.vault { 0.45 } else { 0.72 }, t)
+            let fw = if b.vault { t } else { std.f32.smoothstep(0.38, 1.0, t) }
+            b.p = m.v(b.a.x + (b.b.x - b.a.x) * fw, b.a.y + (b.b.y - b.a.y) * up, b.a.z + (b.b.z - b.a.z) * fw)
+            if t >= 1.0 {
+                let kind: u32 = 0
+                let y = floor_at(cols, b.p.x, b.p.z, R * 0.6, b.p.y + 0.2, mut kind)
+                b.v.y = 0.0
+                if b.p.y - y < 0.25 {
+                    b.p.y = y
+                    go(mut b, Move.Run)
+                    b.dipv -= 0.8
+                } else {
+                    b.v.y = -0.5
+                    go(mut b, Move.Air)
+                }
+            }
+        }
+        .Wall => wall(cols, mut b, i, press, dt),
+        .Zip => {
+            let z = zips[b.zip.to_u64()]
+            let len = z.b.sub(z.a).len()
+            b.zv = (b.zv + (7.5 - b.zv * 0.42) * dt).min(13.0)
+            b.s += b.zv * dt / len
+            let d = z.b.sub(z.a).norm()
+            b.v = d.mul(b.zv)
+            let q = zip_at(z, b.s.min(1.0))
+            let e = m.ease(16.0, dt)
+            b.p = b.p.lerp(m.v(q.x, q.y - 2.06, q.z), e)
+            if b.s > 0.93 || press && b.t > 0.4 {
+                b.v = m.v(d.x, 0.0, d.z).norm().mul(b.zv.min(9.0))
+                b.v.y = if press { 3.2 } else { 0.6 }
+                b.nozip = 1.0
+                b.drive = 1.0
+                go(mut b, Move.Air)
+            }
+        }
+        .Down => {
+            b.v = b.v.mul(1.0 - 2.0 * dt)
+            b.v.y -= G * dt
+            b.p = b.p.mad(b.v, dt)
+            b.fade = (b.t * 2.6).min(1.0)
+            if b.t > 0.55 {
+                b.p = spawn(b.stage)
+                b.v = m.v(0.0, 0.0, 0.0)
+                b.drive = 0.0
+                b.dip = 0.0
+                b.dipv = 0.0
+                go(mut b, Move.Run)
+            }
+        }
+        .Won => {
+            let kind: u32 = 0
+            b.v = b.v.mul((1.0 - 7.0 * dt).max(0.0))
+            b.v.y = 0.0
+            b.p = b.p.mad(b.v, dt)
+            let y = floor_at(cols, b.p.x, b.p.z, R * 0.6, b.p.y + 0.4, mut kind)
+            b.p.y += (y - b.p.y) * m.ease(18.0, dt)
+        }
+    }
+    b.speed = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
+    if b.st != Move.Down { b.fade = (b.fade - dt * 2.2).max(0.0) }
+    // body height follows the posture
+    let want = if b.st == Move.Slide || b.roll > 0.1 { LOW } else { TALL }
+    if want > b.h && ceiling(cols, b.p, b.p.y + 0.3) < b.p.y + want { want = b.h }
+    b.h += (want - b.h) * m.ease(if want < b.h { 22.0 } else { 9.0 }, dt)
+    // progress: standing on a later roof moves the checkpoint on
+    if b.st == Move.Run || b.st == Move.Slide {
+        for q in b.stage + 1..town.STOPS {
+            let l = town.stop(q)
+            if b.p.x > l.x0 && b.p.x < l.x1 && b.p.z < l.z1 && b.p.z > l.z0 && b.p.y > l.y - 0.3 { b.stage = q }
+        }
+    }
+    let floor = if b.stage == 0 { 10.0 } else { town.stop(b.stage).y.min(town.stop((b.stage + 1).min(town.STOPS - 1)).y) }
+    if b.st != Move.Down && b.p.y < floor - 3.4 {
+        b.n.deaths += 1
+        go(mut b, Move.Down)
+    }
+}
+
+priv fn ground(cols: Vec<kit.Col>, mut b: Body, i: Input, wx: f32, wz: f32, amt: f32, press: bool, dpress: bool, dt: f32) {
+    let sy = std.f32.sin(b.yaw)
+    let cy = std.f32.cos(b.yaw)
+    let sliding = b.st == Move.Slide
+    let cramped = b.h < 1.3 && ceiling(cols, b.p, b.p.y + 0.3) < b.p.y + TALL
+    if sliding {
+        // hips down: gravity of the slide fades, and a little steering
+        let f = (1.0 - (if b.t < 0.55 { 0.35 } else { 2.6 }) * dt).max(0.0)
+        b.v.x = b.v.x * f + wx * 2.0 * dt
+        b.v.z = b.v.z * f + wz * 2.0 * dt
+        if cramped && b.speed < 2.6 {
+            b.v.x = wx * 2.6
+            b.v.z = wz * 2.6
+        }
+        if !cramped && (b.t > 0.35 && !i.duck || b.t > 1.05) { go(mut b, Move.Run) }
+    } else {
+        let forward = (wx * sy - wz * cy).max(0.0)
+        b.drive = if amt > 0.5 && forward > 0.6 && b.speed > 2.5 { (b.drive + dt * 0.75).min(1.0) } else { (b.drive - dt * 1.6).max(0.0) }
+        let top = (4.9 + (TOP_SPEED - 4.9) * b.drive) * (0.62 + 0.38 * forward) * amt
+        if i.duck && b.roll <= 0.0 { top = top.min(2.4) }
+        let tx = wx * top / amt.max(0.01)
+        let tz = wz * top / amt.max(0.01)
+        let e = m.ease(if amt > 0.1 { 9.0 } else { 11.0 }, dt)
+        b.v.x += (tx - b.v.x) * e
+        b.v.z += (tz - b.v.z) * e
+        if dpress && b.speed > 4.0 || b.duckbuf > 0.0 && b.speed > 4.6 && b.roll <= 0.0 && b.t > 0.02 {
+            let s = 8.6 / b.speed.max(1.0)
+            if s > 1.0 {
+                b.v.x *= s
+                b.v.z *= s
+            }
+            b.duckbuf = 0.0
+            b.n.slides += 1
+            go(mut b, Move.Slide)
+        }
+    }
+    b.p.x += b.v.x * dt
+    b.p.z += b.v.z * dt
+    let hit = push(cols, mut b, STEP)
+    // run straight at something waist high and the body goes over it by itself
+    if !sliding && amt > 0.5 {
+        let l = (wx * wx + wz * wz).sqrt().max(0.01)
+        if hit.x * wx + hit.z * wz < -0.55 * l && (press || i.jump || b.speed > 2.0 || b.t > 0.2) && ledge(cols, mut b, -hit.x, -hit.z, STEP, if press || i.jump { 1.9 } else { 1.25 }) { return }
+    }
+    let kind: u32 = 0
+    let y = floor_at(cols, b.p.x, b.p.z, R * 0.55, b.p.y + STEP, mut kind)
+    if y < b.p.y - 0.32 {
+        // off an edge
+        b.v.y = 0.0
+        b.coyote = 0.14
+        b.air = 0.0
+        go(mut b, Move.Air)
+        return
+    }
+    let rise = y - b.p.y
+    b.p.y += if rise > 0.0 { rise * m.ease(24.0, dt) } else { rise }
+    b.n.ground = kind
+    if !sliding {
+        let ph = b.phase
+        b.phase += b.speed * dt / (1.7 + 0.16 * b.speed)
+        if (ph * 2.0).floor() != (b.phase * 2.0).floor() && b.speed > 0.8 { b.n.steps += 1 }
+    }
+    if b.buffer > 0.0 && !cramped {
+        // jumping at a wall climbs it
+        let l = (wx * wx + wz * wz).sqrt()
+        if l > 0.3 && ledge(cols, mut b, wx / l, wz / l, 0.95, 2.15) { return }
+        jump(mut b)
+    }
+}
+
+priv fn air(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, wx: f32, wz: f32, dt: f32) {
+    b.air += dt
+    if b.t > 0.2 { b.n.ground = kit.STONE }
+    if b.buffer > 0.0 && b.coyote > 0.0 {
+        jump(mut b)
+        return
+    }
+    // steering in the air bends the arc but never adds much speed
+    let sp = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
+    b.v.x += wx * 9.0 * dt
+    b.v.z += wz * 9.0 * dt
+    let s2 = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
+    let cap = sp.max(4.6)
+    if s2 > cap {
+        b.v.x *= cap / s2
+        b.v.z *= cap / s2
+    }
+    b.v.y -= G * (if b.v.y > 0.0 && !i.jump && b.t > 0.05 { 1.18 } else { 1.0 }) * dt
+    if b.v.y < -24.0 { b.v.y = -24.0 }
+    b.p.x += b.v.x * dt
+    b.p.z += b.v.z * dt
+    let before = b.speed
+    let vx = b.v.x
+    let vz = b.v.z
+    // feet tuck over a lip that the arc would only just clip
+    if b.v.y > -1.0 {
+        let k: u32 = 0
+        let lip = floor_at(cols, b.p.x + b.v.x * 0.03, b.p.z + b.v.z * 0.03, R, b.p.y + 0.42, mut k)
+        if lip > b.p.y { b.p.y += (lip - b.p.y) * m.ease(40.0, dt) }
+    }
+    let hit = push(cols, mut b, if b.v.y > -1.0 { 0.42 } else { 0.12 })
+    let y1 = b.p.y + b.v.y * dt
+    if b.v.y > 0.0 {
+        let c = ceiling(cols, b.p, b.p.y + b.h - 0.2)
+        if y1 + b.h > c {
+            y1 = b.p.y
+            b.v.y = 0.0
+        }
+    }
+    // cable within reach of raised hands
+    if b.nozip <= 0.0 {
+        for q in 0..zips.len() {
+            let z = zips[q]
+            let ab = z.b.sub(z.a)
+            let s = ((b.p.x - z.a.x) * ab.x + (b.p.z - z.a.z) * ab.z) / (ab.x * ab.x + ab.z * ab.z)
+            if s < -0.02 || s > 0.6 { continue }
+            let c = zip_at(z, s.max(0.0))
+            let dx = c.x - b.p.x
+            let dz = c.z - b.p.z
+            let up = c.y - b.p.y
+            if dx * dx + dz * dz < 0.95 * 0.95 && up > 1.5 && up < 2.75 {
+                b.zip = q.to_u32()
+                b.s = s.max(0.0)
+                b.zv = b.speed.max(4.0)
+                b.n.zips += 1
+                go(mut b, Move.Zip)
+                return
+            }
+        }
+    }
+    let kind: u32 = 0
+    let y = floor_at(cols, b.p.x, b.p.z, R * 0.55, b.p.y + 0.12, mut kind)
+    if b.v.y <= 0.0 && y1 <= y && y > 0.5 {
+        land(cols, mut b, y, kind)
+        return
+    }
+    b.p.y = y1
+    let hl = hit.x * hit.x + hit.z * hit.z
+    if hl > 0.5 {
+        let into = vx * hit.x + vz * hit.z
+        let along = (vx * vx + vz * vz - into * into).max(0.0).sqrt()
+        // mostly along a tall blank wall: run on it
+        let side = if vz.abs() > vx.abs() { m.v(hit.x.signum(), 0.0, 0.0) } else { m.v(0.0, 0.0, hit.z.signum()) }
+        if b.nowall <= 0.0 && along > 4.0 && side.dot(hit) > 0.3 && wall_beside(cols, b, side) {
+            b.v = b.v.mad(side, -b.v.dot(side))
+            b.side = if side.x * std.f32.cos(b.yaw) + side.z * std.f32.sin(b.yaw) > 0.0 { -1.0 } else { 1.0 }
+            let s = along.max(7.2)
+            let tx = b.v.x / (b.v.x * b.v.x + b.v.z * b.v.z).sqrt().max(0.01)
+            let tz = b.v.z / (b.v.x * b.v.x + b.v.z * b.v.z).sqrt().max(0.01)
+            b.v = m.v(tx * s, b.v.y.max(2.2), tz * s)
+            b.a = side
+            b.n.steps += 1
+            go(mut b, Move.Wall)
+            return
+        }
+        if into < -0.5 || wx * hit.x + wz * hit.z < -0.4 {
+            b.speed = before
+            let _ = ledge(cols, mut b, -hit.x, -hit.z, 0.35, 2.1)
+        }
+    } else if b.v.y < 1.5 {
+        // reach for a ledge that is just ahead
+        let l = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
+        if l > 1.0 && wx * b.v.x + wz * b.v.z > 0.0 { let _ = ledge(cols, mut b, b.v.x / l, b.v.z / l, 0.35, 2.1) }
+    }
+}
+priv fn wall_beside(cols: Vec<kit.Col>, b: Body, n: m.V3) -> bool {
+    let x = b.p.x - n.x * (R + 0.14)
+    let z = b.p.z - n.z * (R + 0.14)
+    for c in cols { if c.kind == kit.WALLRUN && over(c, x, z, 0.35) && c.hi.y > b.p.y + 1.4 && c.lo.y < b.p.y { return true } }
+    false
+}
+priv fn wall(cols: Vec<kit.Col>, mut b: Body, i: Input, press: bool, dt: f32) {
+    b.v.y -= (if b.t < 0.55 { 3.4 } else { 7.0 }) * dt
+    // keep in touch with the wall
+    b.p = b.p.mad(b.v, dt).mad(b.a, -0.6 * dt)
+    let _ = push(cols, mut b, 0.12)
+    let ph = b.phase
+    b.phase += 8.0 * dt / 2.9
+    if (ph * 2.0).floor() != (b.phase * 2.0).floor() { b.n.steps += 1 }
+    if press {
+        b.v = b.v.mad(b.a, 3.4)
+        b.v.y = 4.9
+        b.nowall = 0.35
+        b.n.jumps += 1
+        go(mut b, Move.Air)
+        return
+    }
+    if b.t > 1.35 || !wall_beside(cols, b, b.a) || i.mz < 0.1 {
+        b.v = b.v.mad(b.a, 0.8)
+        b.nowall = 0.4
+        go(mut b, Move.Air)
+    }
+    let kind: u32 = 0
+    if b.v.y < 0.0 && floor_at(cols, b.p.x, b.p.z, R * 0.55, b.p.y + 0.1, mut kind) > b.p.y - 0.02 { go(mut b, Move.Run) }
+}
+
+/// Bot: x, z to run through, and what to do on arrival (1 jump, 2 slide, 3 brace for a roll, 4 look left at the wall).
+pub const PATH: [f32; 126] = [
+    0.0, -8.0, 0.0,   0.0, -12.3, 1.0,   0.8, -19.0, 0.0,   1.0, -26.2, 2.0,   1.0, -30.2, 0.0,   1.0, -31.5, 1.0,
+    1.3, -39.0, 0.0,   1.4, -45.0, 0.0,  1.4, -50.2, 1.0,   0.6, -54.0, 3.0,  -1.0, -60.0, 0.0,  -4.0, -66.0, 0.0,
+    -4.55, -71.0, 1.0,  -4.6, -77.5, 0.0,  -4.6, -79.3, 1.0,  -3.2, -84.0, 0.0,  -2.7, -89.6, 2.0,  -2.45, -93.4, 0.0,
+    -2.4, -96.1, 1.0,  -2.2, -103.5, 0.0,  -2.2, -106.0, 0.0,  -2.2, -112.8, 1.0,  -0.4, -146.0, 0.0,  -1.0, -151.4, 0.0,
+    -1.0, -156.0, 0.0,  -1.0, -157.8, 1.0,  -1.0, -166.0, 0.0,  -1.0, -171.8, 0.0,  -0.9, -177.9, 1.0,  0.6, -186.0, 0.0,
+    0.8, -194.0, 0.0,  0.9, -199.5, 1.0,  0.4, -202.5, 3.0,  -1.0, -209.0, 0.0,  -0.7, -212.4, 2.0,  -0.8, -216.4, 0.0,
+    -1.2, -219.4, 1.0,  -0.4, -227.0, 0.0,  1.6, -233.0, 0.0,  2.4, -236.0, 0.0,  2.4, -240.6, 0.0,  2.4, -241.0, 0.0,
+]
+pub struct Bot { pub i: u32 = 0, pub hold: f32 = 0.0, pub what: u32 = 0, pub yaw: f32 = 0.0, pub pitch: f32 = 0.0, pub stuck: f32 = 0.0 }
+
+pub fn drive(mut o: Bot, b: Body, dt: f32) -> Input {
+    let n: u32 = 42
+    if b.st == Move.Down {
+        // resume from the first waypoint past the respawn point
+        o.i = 0
+        let z = spawn(b.stage).z
+        while o.i + 1 < n && PATH[(o.i * 3 + 1).to_u64()] > z - 0.5 { o.i += 1 }
+        o.hold = 0.0
+        return Input { yaw: o.yaw, pitch: o.pitch }
+    }
+    o.hold = (o.hold - dt).max(0.0)
+    let q = (o.i * 3).to_u64()
+    let done = b.p.z < PATH[q + 1]
+    if done && o.i + 1 < n {
+        let w = PATH[q + 2].to_u32()
+        if w > 0 {
+            o.what = w
+            o.hold = if w == 1 { 0.30 } else if w == 2 { 0.75 } else { 0.0 }
+        }
+        o.i += 1
+        q = (o.i * 3).to_u64()
+    }
+    let dx = PATH[q] - b.p.x
+    let dz = PATH[q + 1] - b.p.z
+    // aim a little ahead so that the view does not twitch when a waypoint passes under the feet
+    let l = (dx * dx + dz * dz).sqrt()
+    let ty = std.f32.atan2(dx, (-dz).max(1.2))
+    let e = m.ease(if l < 1.5 { 3.0 } else { 7.0 }, dt)
+    o.yaw += (ty - o.yaw) * e
+    let look = match b.st { .Wall => 0.06f32, .Air => if b.v.y < -3.0 { -0.34f32 } else { -0.10 }, .Zip => -0.16, .Slide => 0.02, _ => -0.09 }
+    o.pitch += (look - o.pitch) * m.ease(3.2, dt)
+    // brace: tap duck just before the ground arrives
+    let brace = o.what == 3 && b.st == Move.Air && b.v.y < -7.6
+    Input {
+        mx: 0.0, mz: if o.i + 1 >= n && l < 0.6 { 0.0 } else { 1.0 }
+        yaw: o.yaw, pitch: o.pitch
+        jump: o.what == 1 && o.hold > 0.0
+        duck: o.what == 2 && o.hold > 0.0 || brace && (b.t * 5.0).to_u32() % 2 == 1
+    }
+}

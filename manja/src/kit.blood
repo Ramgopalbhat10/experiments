@@ -9,6 +9,7 @@ pub const SHEET: u32 = 1
 pub const WOOD: u32 = 2
 pub const BOUNCE: u32 = 3
 pub const WALLRUN: u32 = 4
+pub const SOFT: u32 = 5
 
 @derive(Copy)
 pub struct Zip { pub a: m.V3, pub b: m.V3, pub sag: f32 }
@@ -49,8 +50,10 @@ pub const BLUE: u32 = 19
 pub const TIN: u32 = 20
 pub const FLAT: u32 = 21
 pub const EMIT: u32 = 22
+pub const SKIN: u32 = 23
+pub const THREAD: u32 = 24
 /// 1 / tile size in metres
-pub const PER_M: [f32; 23] = [0.5, 0.4, 0.6, 0.45, 0.42, 0.37, 0.33, 0.42, 0.4, 0.72, 0.5, 0.8, 0.8, 0.73, 0.5, 0.5, 2.0, 0.33, 0.54, 0.5, 0.37, 1.0, 1.0]
+pub const PER_M: [f32; 25] = [0.5, 0.4, 0.6, 0.45, 0.42, 0.37, 0.33, 0.42, 0.4, 0.72, 0.5, 0.8, 0.8, 0.73, 0.5, 0.5, 2.0, 0.33, 0.54, 0.5, 0.37, 1.0, 1.0, 1.0, 1.0]
 
 pub fn mat(layer: u32, tint: u32) -> mesh.Mat { mesh.Mat { layer, tint: m.hex(tint), scale: PER_M[layer.to_u64()] } }
 pub fn metal(tint: u32) -> mesh.Mat { mesh.Mat { flags: mesh.GLOSS, wear: 60, ..mat(ENAMEL, tint) } }
@@ -244,7 +247,7 @@ pub fn World.charpai(mut w: World, f: mesh.Fr, tint: u32) {
         let z = -0.92 + 0.0745 * i.to_f32()
         w.me.box(f, -0.43, 0.43, 0.440, 0.452, z, z + 0.050, if i % 4 < 2 { a } else { b }, mesh.PY | mesh.NY)
     }
-    w.solid(f, -0.47, 0.47, 0.0, 0.46, -0.97, 0.97, BOUNCE)
+    w.solid(f, -0.47, 0.47, 0.0, 0.43, -0.97, 0.97, BOUNCE)
 }
 
 /// Column stubs left for the floor that will be added one day.

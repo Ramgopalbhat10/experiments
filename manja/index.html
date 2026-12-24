@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Manja</title>
+<style>
+@font-face{font-family:Rozha;src:url(assets/fonts/rozha-one-latin-400-normal.woff2)}
+@font-face{font-family:Raj;font-weight:500;src:url(assets/fonts/rajdhani-latin-500-normal.woff2)}
+@font-face{font-family:Raj;font-weight:600;src:url(assets/fonts/rajdhani-latin-600-normal.woff2)}
+@font-face{font-family:Tel;src:url(assets/fonts/noto-sans-telugu-telugu-600-normal.woff2)}
+:root{--paper:#fbf3e2;--ink:#17130f;--thread:#ff3f70;--marigold:#ffb52e}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--ink);color:var(--paper);font:500 18px/1.35 Raj,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--marigold);outline-offset:4px}
+.layer{position:fixed;inset:0;opacity:0;visibility:hidden;transition:opacity .5s,visibility .5s}
+.on{opacity:1;visibility:visible}
+#menu{background:linear-gradient(75deg,rgba(18,12,8,.80),rgba(18,12,8,.42) 34%,rgba(18,12,8,0) 62%);padding:clamp(20px,6vh,72px) clamp(20px,6vw,96px);display:flex;flex-direction:column;justify-content:flex-end}
+h1{font:400 clamp(68px,13vw,168px)/.86 Rozha,serif;letter-spacing:-.02em}
+h1+p{font:600 clamp(18px,2vw,24px)/1.3 Tel,sans-serif;opacity:.82;margin:10px 0 18px}
+.thread{height:2px;width:100vw;background:linear-gradient(90deg,var(--thread),rgba(255,63,112,0) 78%);margin-bottom:20px;transform-origin:0 0;transform:rotate(-1.1deg)}
+.pitch{max-width:32ch;font-size:clamp(18px,1.6vw,22px);margin-bottom:26px;text-wrap:pretty}
+.go{display:flex;gap:28px;align-items:baseline;flex-wrap:wrap}
+.go button{font-weight:600;font-size:22px;padding:8px 0;border-bottom:2px solid transparent}
+.go button:hover{border-color:currentColor}
+.go .main{font-size:30px;color:var(--ink);background:var(--marigold);padding:9px 26px 11px;border:0;border-radius:3px}
+.go .main:hover{background:#ffc75f}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:3px 18px;margin-top:30px;font-size:17px;max-width:460px;opacity:.88}
+.keys b{font-weight:600;color:var(--marigold)}
+#best{margin-left:auto;font-variant-numeric:tabular-nums}
+#hud{pointer-events:none}
+#time{position:absolute;top:22px;right:30px;font-weight:600;font-size:30px;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgba(0,0,0,.45)}
+#hint{position:absolute;left:0;right:0;bottom:15vh;text-align:center;font-size:24px;text-shadow:0 1px 8px rgba(0,0,0,.7);opacity:0;transition:opacity .35s}
+#hint b{font-weight:600;color:var(--marigold)}
+#line{position:absolute;left:30px;right:30px;bottom:24px;height:1px;background:rgba(251,243,226,.4)}
+#line i{position:absolute;left:0;top:-.5px;height:2px;background:var(--thread)}
+#line u{position:absolute;top:-6px;width:12px;height:12px;margin-left:-6px;background:linear-gradient(135deg,#ffd23f 50%,#e8272c 50%);transform:rotate(45deg)}
+#dot{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px;border-radius:50%;background:rgba(251,243,226,.55)}
+#end,#pause,#load{display:flex;flex-direction:column;justify-content:center;padding:0 clamp(20px,8vw,130px);background:linear-gradient(75deg,rgba(18,12,8,.78),rgba(18,12,8,.18) 70%)}
+#end h2,#pause h2{font:400 clamp(44px,7vw,92px)/1 Rozha,serif;margin-bottom:14px}
+#end dl{display:grid;grid-template-columns:auto 1fr;gap:4px 24px;margin:8px 0 28px;font-size:22px;font-variant-numeric:tabular-nums}
+#end dt{opacity:.75}#end dd{font-weight:600}
+#load{background:var(--ink)}
+#load h1{font-size:clamp(60px,9vw,120px)}
+#load .bar{height:2px;margin:18px 0;background:rgba(251,243,226,.16);max-width:520px}#load .bar i{display:block;height:100%;width:0;background:var(--thread);transition:width .2s}
+label{display:flex;gap:14px;align-items:center;margin:6px 0}label span{min-width:9ch}input[type=range]{accent-color:var(--marigold);width:200px}select{font:inherit;background:#2a211a;color:inherit;border:1px solid rgba(251,243,226,.3);padding:3px 8px;border-radius:3px}
+.set{margin:4px 0 26px}
+#touch{pointer-events:none}#touch.on *{pointer-events:auto}#touch button{position:absolute;width:86px;height:86px;border-radius:50%;border:2px solid rgba(251,243,226,.6);text-align:center;font-weight:600;background:rgba(18,12,8,.22)}
+#tj{right:28px;bottom:120px}#td{right:124px;bottom:54px}
+@media (max-width:760px){.keys{display:none}#best{margin-left:0}}
+@media (prefers-reduced-motion:reduce){.layer{transition:none}}
+</style>
+<canvas id="c" aria-label="Game view"></canvas>
+<div id="hud" class="layer"><div id="dot"></div><div id="time">0:00.0</div><div id="hint"></div><div id="line"><i></i><u></u></div></div>
+<div id="touch" class="layer"><button id="tj">Jump</button><button id="td">Slide</button></div>
+<div id="menu" class="layer"><h1>Manja</h1><p lang="te">మాంజా</p><div class="thread"></div>
+<p class="pitch">Sankranti evening over Hyderabad’s old city. Somebody’s kite has been cut. Follow its string across the terraces and catch it before Charminar.</p>
+<div class="go"><button class="main" id="run">Run</button><button id="watch">Watch a run</button><button id="opts">Settings</button><span id="best"></span></div>
+<div class="keys"><b>WASD</b><span>run</span><b>Mouse</b><span>look</span><b>Space</b><span>jump, climb, let go of the cable</span><b>Shift</b><span>slide; tap just before a hard landing to roll</span><b>R</b><span>back to the last roof</span></div></div>
+<div id="pause" class="layer"><h2 id="ph">Paused</h2><div class="set"><label><span>Look speed</span><input type="range" id="sens" min="0.3" max="2.5" step="0.05" value="1"></label><label><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.02" value="0.8"></label><label><span>Picture</span><select id="qual"><option value="auto">Match this computer</option><option value="high">Sharp</option><option value="low">Fast</option></select></label><label><span>Head bob</span><input type="checkbox" id="bobc" checked></label></div>
+<div class="go"><button class="main" id="resume">Keep running</button><button id="again">Start over</button><button id="quit">Main menu</button></div></div>
+<div id="end" class="layer"><h2 id="eh">Caught it.</h2><dl id="stats"></dl><div class="go"><button class="main" id="e1">Run again</button><button id="e2">Main menu</button></div></div>
+<div id="load" class="layer on"><h1>Manja</h1><div class="bar"><i id="lb"></i></div><p id="lt">Loading the city</p></div>
+<script type="module" src="web/main.js"></script>
+</html>

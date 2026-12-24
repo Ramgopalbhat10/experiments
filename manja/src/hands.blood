@@ -1,0 +1,120 @@
+/// First-person hands: forward kinematics and skinning of one modelled hand, mirrored for the other side.
+namespace hands
+
+@derive(Copy)
+pub struct HV { pub p: m.V3, pub n: m.V3, pub b0: u32, pub b1: u32, pub b2: u32, pub w0: f32, pub w1: f32, pub w2: f32 }
+pub struct Model { pub v: Vec<HV>, pub i: Vec<u32>, pub bone: Vec<m.V3> }
+
+/// Where a hand is and what it is doing, in camera space (x right, y up, z towards the viewer).
+@derive(Copy)
+pub struct Pose {
+    pub p: m.V3                     // wrist
+    pub f: m.V3                     // along the fingers
+    pub n: m.V3                     // out of the palm
+    pub e: m.V3                     // elbow
+    pub curl: f32, pub thumb: f32, pub spread: f32
+}
+
+/// Rigid transform, rows x y z and an origin.
+@derive(Copy)
+priv struct Rig { x: m.V3, y: m.V3, z: m.V3, o: m.V3 }
+priv fn Rig.pt(r: Rig, p: m.V3) -> m.V3 { m.v(r.x.dot(p) + r.o.x, r.y.dot(p) + r.o.y, r.z.dot(p) + r.o.z) }
+priv fn Rig.dir(r: Rig, p: m.V3) -> m.V3 { m.v(r.x.dot(p), r.y.dot(p), r.z.dot(p)) }
+/// Rotation about an axis through a pivot, followed by `r`.
+priv fn Rig.turn(r: Rig, pivot: m.V3, axis: m.V3, ang: f32) -> Rig {
+    let c = std.f32.cos(ang)
+    let s = std.f32.sin(ang)
+    let t = 1.0 - c
+    let q = Rig {
+        x: m.v(c + axis.x * axis.x * t, axis.x * axis.y * t - axis.z * s, axis.x * axis.z * t + axis.y * s)
+        y: m.v(axis.y * axis.x * t + axis.z * s, c + axis.y * axis.y * t, axis.y * axis.z * t - axis.x * s)
+        z: m.v(axis.z * axis.x * t - axis.y * s, axis.z * axis.y * t + axis.x * s, c + axis.z * axis.z * t)
+        o: m.v(0.0, 0.0, 0.0)
+    }
+    q.o = pivot.sub(q.dir(pivot))
+    // compose: r after q
+    let cx = m.v(q.x.x, q.y.x, q.z.x)
+    let cy = m.v(q.x.y, q.y.y, q.z.y)
+    let cz = m.v(q.x.z, q.y.z, q.z.z)
+    Rig { x: m.v(r.x.dot(cx), r.x.dot(cy), r.x.dot(cz)), y: m.v(r.y.dot(cx), r.y.dot(cy), r.y.dot(cz)), z: m.v(r.z.dot(cx), r.z.dot(cy), r.z.dot(cz)), o: r.pt(q.o) }
+}
+
+pub fn blend(a: Pose, b: Pose, t: f32) -> Pose {
+    Pose { p: a.p.lerp(b.p, t), f: a.f.lerp(b.f, t).norm(), n: a.n.lerp(b.n, t).norm(), e: a.e.lerp(b.e, t), curl: a.curl + (b.curl - a.curl) * t, thumb: a.thumb + (b.thumb - a.thumb) * t, spread: a.spread + (b.spread - a.spread) * t }
+}
+
+/// Skin the hand and hang a sleeve on it. `cam` maps camera space to the world; `left` picks the side.
+pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f32) {
+    let side = if left { 1.0f32 } else { -1.0 }
+    let f = q.f.norm()
+    let n = q.n.mad(f, -q.n.dot(f)).norm()
+    let x = n.cross(f).mul(side)
+    let id = Rig { x: m.v(1.0, 0.0, 0.0), y: m.v(0.0, 1.0, 0.0), z: m.v(0.0, 0.0, 1.0), o: m.v(0.0, 0.0, 0.0) }
+    let bones = [id; 21]
+    for g in 0..5u32 {
+        let r = id
+        for k in 0..4u32 {
+            let b = (g * 4 + k).to_u64()
+            let c = q.curl * (1.0 + 0.10 * g.to_f32())
+            if g < 4 {
+                if k == 1 { r = r.turn(h.bone[b], m.v(0.0, 1.0, 0.0), (1.4 - g.to_f32()) * q.spread * 0.16) }
+                let a = match k { 0 => 0.03f32, 1 => 1.25, 2 => 1.60, _ => 1.05 }
+                r = r.turn(h.bone[b], m.v(-1.0, 0.0, 0.0), a * c)
+            } else if k < 3 {
+                // the thumb folds across the palm
+                let ax = m.v(-0.35, -0.75, 0.56).norm()
+                r = r.turn(h.bone[b], ax, q.thumb * [0.55f32, 0.45, 0.75, 0.0][k.to_u64()])
+            }
+            bones[b] = r
+        }
+    }
+    let skin = mesh.Mat { wear: 0, ..kit.mat(kit.SKIN, 0x8f5d3f) }
+    let base = me.v.len().to_u32()
+    for v in h.v {
+        let a = bones[v.b0.to_u64()]
+        let b = bones[v.b1.to_u64()]
+        let c = bones[v.b2.to_u64()]
+        let p = a.pt(v.p).mul(v.w0).mad(b.pt(v.p), v.w1).mad(c.pt(v.p), v.w2)
+        let k = a.dir(v.n).mul(v.w0).mad(b.dir(v.n), v.w1).mad(c.dir(v.n), v.w2)
+        // tape on the string finger, paler nails and palm
+        let col = 0x8f5d3fu32
+        if v.p.x > 0.008 && v.p.z > 0.106 && v.p.z < 0.139 && v.b0 < 4 { col = 0xe9e3d3 } else if v.n.y > 0.25 { col = 0xb98463 } else if v.n.y < -0.35 && (v.b0 & 3) == 3 && v.p.z > 0.140 { col = 0xb58670 }
+        let w = q.p.mad(x, p.x).mad(n, p.y).mad(f, p.z)
+        let wn = x.mul(k.x).mad(n, k.y).mad(f, k.z)
+        me.vl(cam.at(w.x, w.y, w.z), cam.dir(wn), v.p.x * 9.0, v.p.z * 9.0, mesh.Mat { tint: m.hex(col), ..skin }, 0.0)
+    }
+    let j: u64 = 0
+    while j < h.i.len() {
+        if left { me.tri(base + h.i[j], base + h.i[j + 1], base + h.i[j + 2], skin) } else { me.tri(base + h.i[j], base + h.i[j + 2], base + h.i[j + 1], skin) }
+        j += 3
+    }
+    // kurta sleeve, rucked towards the elbow, with a turned cuff
+    let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xd9a441) }
+    let ax = q.p.sub(q.e)
+    let len = ax.len()
+    let d = ax.norm()
+    let u = d.cross(m.v(0.0, 1.0, 0.01)).norm()
+    let v = u.cross(d)
+    let b2 = me.v.len().to_u32()
+    let ns: u32 = 22
+    let nr: u32 = 26
+    for j in 0..=nr {
+        let s = j.to_f32() / nr.to_f32()
+        let end = std.f32.smoothstep(0.90, 0.94, s) 
+        for i in 0..=ns {
+            let a = i.to_f32() / ns.to_f32() * std.f32.TAU
+            let ruck = std.f32.sin(s * 46.0 + std.f32.sin(a + 0.6) * 1.9 + t * 0.6) * 0.0040 + std.f32.sin(a * 3.0 + s * 17.0) * 0.0028
+            let r = 0.060 - 0.022 * s + ruck * (1.15 - s) + end * 0.0028
+            if j == nr { r -= 0.008 }
+            let o = u.mul(std.f32.cos(a)).mad(v, std.f32.sin(a) * 0.88)
+            let g = q.e.mad(d, s * (len + 0.022)).mad(o, r)
+            let dr = std.f32.cos(s * 46.0 + std.f32.sin(a + 0.6) * 1.9 + t * 0.6) * 0.62 * (1.15 - s)
+            me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, 0.09 - dr).norm()), i.to_f32() / ns.to_f32() * 0.34, s * len, cloth, 0.0)
+        }
+    }
+    for j in 0..nr { for i in 0..ns {
+        let a = b2 + j * (ns + 1) + i
+        me.tri(a, a + ns + 1, a + 1, cloth)
+        me.tri(a + 1, a + ns + 1, a + ns + 2, cloth)
+    } }
+}

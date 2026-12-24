@@ -65,7 +65,7 @@ vec3 sway(vec3 p, vec4 n, uint fl){
   return p + o*w*1.6;
 }
 // thin cables keep at least ~a pixel so they never crawl or vanish
-vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && (m&255u) == 21u){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*.55; p += n*max(0., px-r); } return p; }
+vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21u || (m&255u) == 24u)){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*((m&255u) == 24u ? .95 : .55); p += n*max(0., px-r); } return p; }
 `;
 
 export const MAIN_VS = COMMON + WIND + `
@@ -94,6 +94,8 @@ void main(){
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.;
     if(!cloth){ vec4 w = texture(uNoise, vP.xz*.21+vP.y*.17); a *= smoothstep(.30,.62,w.g*.6+w.b*.6)*.9; } }
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3(.02); }
+  else if(L==24){ emit = vCol.rgb*3.4; alb = vCol.rgb*.3; rough = .3; }
+  else if(L==23){ vec4 k = texture(uNoise, vUv*.55), k2 = texture(uNoise, vUv*2.3+.4); alb = vCol.rgb*(.80+.30*k.g)*mix(vec3(1.), vec3(1.14,.90,.84), smoothstep(.45,.85,k.r)*.6); rough = .44+.16*k2.b; trans = 0.; }
   else if(L==21){ rough = gloss ? .34 : .66; if(glass) rough = .07;
     if(wear>.05){ float k = smoothstep(.75-.5*wear,.95-.3*wear, nz.g*.7+nz.b*.4); alb = mix(alb, uRev[R].rgb*.5, k*.8); rough = mix(rough,.85,k); } }
   else {
@@ -135,6 +137,7 @@ void main(){
   float ndv = max(dot(N,V), 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
   vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.);
   vec3 col = (dif/PI*(1.-F) + min(D*G,40.)*F)*nl*vis*uSunE.rgb;
+  if(L==23 && !prop){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.5,.55,.34)/PI*max(wr,0.)*vis*uSunE.rgb*.62; }
   if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.25,1.35,.55) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;

@@ -1,0 +1,285 @@
+/// The playing state behind the host: level, runner, bot, camera.
+namespace game
+
+pub struct Game {
+    cols: Vec<kit.Col>, zips: Vec<kit.Zip>, spots: Vec<kit.Spot>
+    b: play.Body, bot: play.Bot
+    acc: f32, clock: f32, pilot: bool
+    prev: m.V3
+    fl: Vec<life.Flyer>, bs: Vec<life.Bird>, dyn: mesh.Mesh, hand: hands.Model
+    lp: hands.Pose, rp: hands.Pose      // hands as shown, easing towards what the body is doing
+    eye: m.V3, tilt: f32, fov: f32, bob: f32, lean: f32, cut: bool, seen_deaths: u32
+    kp: m.V3, kv: m.V3, kz: f32, caught: f32, burst: u32, wind: f32
+}
+
+@export("manja_game_new")
+pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
+    let g = Game { cols: [], zips: [], spots: [], b: play.Body.new(), bot: play.Bot {}, acc: 0.0, clock: 0.0, pilot: false, prev: play.spawn(0)
+        fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [] }
+        lp: rest(true), rp: rest(false)
+        eye: play.spawn(0).add(m.v(0.0, 1.62, 0.0)), tilt: 0.0, fov: 1.08, bob: 0.0, lean: 0.0, cut: true, seen_deaths: 0
+        kp: m.v(2.0, 20.0, -14.0), kv: m.v(0.0, 0.0, 0.0), kz: -9.0, caught: 0.0, burst: 0, wind: 0.0 }
+    g.dyn.free = 0xffffffff
+    let i: u64 = 0
+    for _k in 0..nc {
+        g.cols.push(kit.Col { lo: m.v(lev[i], lev[i + 1], lev[i + 2]), hi: m.v(lev[i + 3], lev[i + 4], lev[i + 5]), kind: lev[i + 6].to_u32(), dz: lev[i + 7] })
+        i += 8
+    }
+    for _k in 0..nz {
+        g.zips.push(kit.Zip { a: m.v(lev[i], lev[i + 1], lev[i + 2]), b: m.v(lev[i + 3], lev[i + 4], lev[i + 5]), sag: lev[i + 6] })
+        i += 7
+    }
+    for _k in 0..ns {
+        g.spots.push(kit.Spot { p: m.v(lev[i], lev[i + 1], lev[i + 2]), kind: lev[i + 3].to_u32(), a: lev[i + 4] })
+        i += 5
+    }
+    life.flyers(g.spots, mut g.fl)
+    life.flocks(g.spots, mut g.bs)
+    std.hot.box_new<Game>(move g)
+}
+
+const DT: f32 = 0.008333333
+
+/// Advance by a frame. `inp`: strafe, forward, yaw, pitch, jump, duck, autoplay, running clock.
+@export("manja_game_tick")
+pub fn tick(h: u64, inp: [f32], dt: f32) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    g.acc = (g.acc + dt).min(0.1)
+    g.pilot = inp[6] > 0.5
+    g.b.on = inp[7] > 0.5
+    while g.acc >= DT {
+        g.acc -= DT
+        g.clock += DT
+        let i = if g.pilot { play.drive(mut g.bot, g.b, DT) } else { play.Input { mx: inp[0], mz: inp[1], yaw: inp[2], pitch: inp[3], jump: inp[4] > 0.5, duck: inp[5] > 0.5 } }
+        g.prev = g.b.p
+        play.step(g.cols, g.zips, mut g.b, i, DT)
+        after(mut g)
+    }
+}
+
+priv fn state_id(s: play.Move) -> f32 { match s { .Run => 0.0, .Air => 1.0, .Slide => 2.0, .Climb => 3.0, .Wall => 4.0, .Zip => 5.0, .Down => 6.0, .Won => 7.0 } }
+
+/// Read-out for tests and the heads-up display.
+@export("manja_game_peek")
+pub fn peek(h: u64, mut out: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    let b = g.b
+    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.caught, b.zv]
+    for i in 0..28u64 { out[i] = r[i] }
+}
+
+/// The hand model, as packed by tools/hand.mjs.
+@export("manja_game_hand")
+pub fn hand_model(h: u64, f: [f32], u: [u32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    let nv = u[0].to_u64()
+    let ni = u[1].to_u64()
+    for i in 0..20u64 { g.hand.bone.push(m.v(f[2 + i * 3], f[3 + i * 3], f[4 + i * 3])) }
+    for i in 0..nv {
+        let o = 62 + i * 14
+        g.hand.v.push(hands.HV { p: m.v(f[o], f[o + 1], f[o + 2]), n: m.v(f[o + 3], f[o + 4], f[o + 5]), b0: f[o + 6].to_u32(), b1: f[o + 7].to_u32(), b2: f[o + 8].to_u32(), w0: f[o + 10], w1: f[o + 11], w2: f[o + 12] + f[o + 13] })
+    }
+    for i in 0..ni { g.hand.i.push(u[62 + nv * 14 + i]) }
+}
+
+priv fn rest(left: bool) -> hands.Pose {
+    let s = if left { -1.0f32 } else { 1.0 }
+    hands.Pose { p: m.v(0.25 * s, -0.52, -0.26), f: m.v(-0.1 * s, -0.5, -0.8).norm(), n: m.v(-s, 0.0, 0.0), e: m.v(0.30 * s, -0.55, 0.05), curl: 0.35, thumb: 0.3, spread: 0.2 }
+}
+
+/// Once per physics step: things with momentum of their own.
+priv fn after(mut g: Game) {
+    let b = g.b
+    let dt = DT
+    if b.n.deaths != g.seen_deaths && b.st == play.Move.Run {
+        g.seen_deaths = b.n.deaths
+        g.cut = true
+        g.kz = b.p.z - 14.0
+        g.kp = life.guide(g.kz).add(m.v(4.0, 9.0, -5.0))
+        g.eye = b.p.add(m.v(0.0, 1.62, 0.0))
+    }
+    g.burst += life.fly(mut g.bs, b.p, g.clock, dt)
+    // the string end keeps a teasing distance: far when you are slow to follow, never out of sight
+    let lead = 8.5 + 3.5 * b.drive
+    let want = (b.p.z - lead).max(-240.9)
+    g.kz += (want - g.kz) * m.ease(if want < g.kz { 2.2 } else { 0.5 }, dt)
+    let end = life.guide(g.kz)
+    let near = std.f32.smoothstep(-222.0, -238.0, b.p.z)
+    let t = g.clock
+    let goal = end.add(m.v(3.2 + 1.6 * std.f32.sin(t * 0.7), 8.6 + 1.3 * std.f32.sin(t * 0.53 + 1.0), -7.5 + 1.5 * std.f32.sin(t * 0.41)).mul(1.0 - 0.72 * near))
+    if g.caught > 0.0 {
+        g.caught += dt
+        goal = g.eye.add(m.v(0.16 + 0.03 * std.f32.sin(t * 2.0), 0.10 + 0.02 * std.f32.sin(t * 2.7), -0.95))
+        g.kp = g.kp.lerp(goal, m.ease(5.0, dt))
+    } else {
+        // paper on the wind: a loose spring with flutter
+        let a = goal.sub(g.kp).mul(7.0).sub(g.kv.mul(3.4)).add(m.v(std.f32.sin(t * 3.1) * 2.2, std.f32.sin(t * 2.3 + 0.7) * 1.8, std.f32.cos(t * 2.7) * 1.6))
+        g.kv = g.kv.mad(a, dt)
+        g.kp = g.kp.mad(g.kv, dt)
+        if b.stage == 10 && b.p.z < -238.6 && b.p.y > 12.7 {
+            g.caught = dt
+            g.b.st = play.Move.Won
+            g.b.t = 0.0
+        }
+    }
+    // hands
+    let l = pose(g, true)
+    let r = pose(g, false)
+    let k = m.ease(match b.st { .Climb => 20.0f32, .Zip => 14.0, .Wall => 12.0, _ => 9.5 }, dt)
+    g.lp = hands.blend(g.lp, l, k)
+    g.rp = hands.blend(g.rp, r, k)
+    // eyes
+    let sp = (b.speed / play.TOP_SPEED).min(1.2)
+    let up = if b.st == play.Move.Down { 0.0 } else { b.h - 0.13 }
+    let e = m.v(b.p.x, b.p.y + up + b.dip.clamp(-0.5, 0.1), b.p.z)
+    g.eye = m.v(e.x, g.eye.y + (e.y - g.eye.y) * m.ease(if b.st == play.Move.Run { 26.0 } else { 60.0 }, dt), e.z)
+    let run = if b.st == play.Move.Run { sp } else if b.st == play.Move.Wall { 0.8 } else { 0.0 }
+    g.bob += (run - g.bob) * m.ease(8.0, dt)
+    let tilt = match b.st { .Wall => -0.17 * b.side, .Slide => 0.055f32, .Climb => 0.03, _ => 0.0 }
+    g.tilt += (tilt - g.tilt) * m.ease(7.5, dt)
+    g.fov += (1.08 + 0.10 * (sp * b.drive).min(1.0) + (if b.st == play.Move.Zip { 0.05 } else { 0.0 }) - g.fov) * m.ease(3.0, dt)
+}
+
+/// What each hand should be doing right now, in camera space.
+priv fn pose(g: Game, left: bool) -> hands.Pose {
+    let b = g.b
+    let s = if left { -1.0f32 } else { 1.0 }
+    let ph = b.phase * std.f32.TAU + (if left { 0.0 } else { std.f32.PI })
+    let sw = std.f32.sin(ph)
+    let q = rest(left)
+    match b.st {
+        .Run => {
+            let k = (b.speed / 6.0).min(1.0) * (0.55 + 0.45 * b.drive)
+            if b.roll > 0.15 { return hands.Pose { p: m.v(0.17 * s, -0.24, -0.42), f: m.v(-0.35 * s, 0.1, -0.9).norm(), n: m.v(0.0, -0.9, -0.4).norm(), e: m.v(0.32 * s, -0.42, -0.12), curl: 0.25, thumb: 0.2, spread: 0.8 } }
+            let a = hands.Pose { p: m.v((0.255 - 0.045 * sw) * s, -0.335 + 0.075 * sw, -0.37 - 0.13 * sw), f: m.v(-0.34 * s, 0.50 + 0.22 * sw, -0.80).norm(), n: m.v(-0.92 * s, -0.25, 0.1).norm(), e: m.v(0.33 * s, -0.46 - 0.05 * sw, -0.09 - 0.10 * sw), curl: 0.62, thumb: 0.65, spread: 0.1 }
+            hands.blend(q, a, k)
+        }
+        .Air => hands.Pose { p: m.v((0.33 + 0.03 * sw) * s, -0.20 + b.v.y * 0.012 + (if left { 0.05 } else { 0.0 }), -0.47), f: m.v(0.18 * s, 0.38, -0.9).norm(), n: m.v(-0.35 * s, -0.85, -0.25).norm(), e: m.v(0.38 * s, -0.40, -0.16), curl: 0.22, thumb: 0.1, spread: 0.9 },
+        .Slide => if left { hands.Pose { p: m.v(-0.27, -0.13, -0.50), f: m.v(0.25, 0.75, -0.6).norm(), n: m.v(0.4, -0.2, -0.9).norm(), e: m.v(-0.36, -0.38, -0.22), curl: 0.25, thumb: 0.15, spread: 0.8 } } else { hands.Pose { p: m.v(0.40, -0.33, -0.30), f: m.v(0.35, -0.25, -0.9).norm(), n: m.v(0.0, -1.0, 0.0), e: m.v(0.36, -0.30, -0.02), curl: 0.15, thumb: 0.1, spread: 1.0 } },
+        .Climb => {
+            // palms stay on the ledge while the body passes over it
+            let c = frame(g)
+            let dir = m.v(b.b.x - b.a.x, 0.0, b.b.z - b.a.z).norm()
+            let at = b.a.mad(dir, 0.44)
+            let w = m.v(at.x, (if b.vault { b.b.y - 0.12 } else { b.b.y }) + 0.055, at.z).sub(c.o)
+            let p = m.v(w.dot(c.r) + 0.20 * s, w.dot(c.u), w.dot(c.n))
+            if b.vault && left || p.z > -0.12 { return hands.Pose { p: m.v(0.32 * s, -0.36, -0.30), ..q } }
+            let f = m.v(-0.10 * s, 0.16, -1.0).norm()
+            hands.Pose { p: p.mad(f, -0.06), f, n: m.v(0.0, -1.0, -0.1).norm(), e: p.add(m.v(0.10 * s, -0.16, 0.24)), curl: if b.t / b.dur < 0.5 { 0.42 } else { 0.15 }, thumb: 0.2, spread: 0.6 }
+        }
+        .Wall => {
+            if b.side * s > 0.0 { return hands.Pose { p: m.v(0.40 * s, 0.02 - 0.05 * sw, -0.50 - 0.05 * sw), f: m.v(0.42 * s, 0.70, -0.55).norm(), n: m.v(0.95 * s, -0.1, -0.30).norm(), e: m.v(0.42 * s, -0.26, -0.27), curl: 0.12, thumb: 0.05, spread: 1.0 } }
+            hands.Pose { p: m.v(0.34 * s, -0.25 + 0.05 * sw, -0.45), f: m.v(0.25 * s, 0.35, -0.9).norm(), n: m.v(-0.3 * s, -0.9, 0.0).norm(), e: m.v(0.38 * s, -0.42, -0.15), curl: 0.35, thumb: 0.3, spread: 0.5 }
+        }
+        .Zip => {
+            let c = frame(g)
+            let z = g.zips[b.zip.to_u64()]
+            let len = z.b.sub(z.a).len()
+            let at = play.zip_at(z, (b.s + (0.34 + 0.06 * s) / len).min(1.0)).add(m.v(0.0, 0.05, 0.0)).sub(c.o)
+            let p = m.v(at.dot(c.r) + 0.035 * s, at.dot(c.u) - 0.085, at.dot(c.n))
+            hands.Pose { p, f: m.v(-0.18 * s, 0.93, -0.25).norm(), n: m.v(-0.3 * s, 0.25, -0.95).norm(), e: p.add(m.v(0.12 * s, -0.27, 0.10)), curl: 0.95, thumb: 0.9, spread: 0.0 }
+        }
+        .Down => hands.Pose { p: m.v(0.30 * s, -0.05, -0.45), f: m.v(0.3 * s, 0.6, -0.7).norm(), n: m.v(0.0, -0.4, -0.9).norm(), e: m.v(0.38 * s, -0.33, -0.18), curl: 0.2, thumb: 0.1, spread: 1.0 },
+        .Won => if left { q } else { hands.Pose { p: m.v(0.13, -0.20, -0.50), f: m.v(-0.20, 0.80, -0.55).norm(), n: m.v(-0.75, 0.1, -0.6).norm(), e: m.v(0.30, -0.45, -0.20), curl: 0.72, thumb: 0.95, spread: 0.0 } },
+    }
+}
+
+/// Camera frame: right, up, back.
+priv fn frame(g: Game) -> mesh.Fr {
+    let b = g.b
+    let ph = b.phase * std.f32.TAU
+    let yaw = b.yaw
+    let roll = std.f32.sin((b.roll / 0.62).clamp(0.0, 1.0) * std.f32.PI)
+    let pitch = b.pitch + b.dip * 0.16 - 0.62 * roll + 0.0045 * g.bob * std.f32.cos(ph * 2.0)
+    let tilt = g.tilt + 0.0055 * g.bob * std.f32.sin(ph) + 0.30 * roll
+    let cp = std.f32.cos(pitch)
+    let f = m.v(std.f32.sin(yaw) * cp, std.f32.sin(pitch), -std.f32.cos(yaw) * cp)
+    let r0 = m.v(std.f32.cos(yaw), 0.0, std.f32.sin(yaw))
+    let u0 = r0.cross(f)
+    let c = std.f32.cos(tilt)
+    let s = std.f32.sin(tilt)
+    let r = r0.mul(c).mad(u0, -s)
+    let u = u0.mul(c).mad(r0, s)
+    let o = g.eye.mad(r, 0.016 * g.bob * std.f32.sin(ph)).mad(m.v(0.0, 1.0, 0.0), -0.030 * g.bob * std.f32.sin(ph).abs() + 0.015 * g.bob)
+    mesh.Fr { o, r, u, n: f.mul(-1.0) }
+}
+
+/// The cut thread: from the kite down to its loose end, which runs just ahead over the line to take.
+priv fn thread(mut me: mesh.Mesh, g: Game) {
+    let end = life.guide(g.kz).add(m.v(0.0, 1.15 + 0.15 * std.f32.sin(g.clock * 1.9), 0.0))
+    let n: u32 = 56
+    let k = kit.mat(kit.THREAD, 0xff2f62)
+    let prev = g.kp
+    for i in 1..=n {
+        let s = i.to_f32() / n.to_f32()
+        // hangs from the kite, then drags along the route behind it
+        let z = g.kp.z + (end.z + 1.0 - g.kp.z) * s.min(1.0)
+        let p = m.v(g.kp.x + (end.x - g.kp.x) * (1.0 - (1.0 - s) * (1.0 - s)), g.kp.y + (end.y - g.kp.y) * (0.35 * s + 0.65 * s * s), z)
+        let w = g.clock * 2.6 - s * 13.0
+        let amp = 0.42 * s * (1.0 - 0.35 * s)
+        p = p.add(m.v(std.f32.sin(w) * amp + std.f32.sin(w * 2.3) * amp * 0.3, std.f32.cos(w * 1.3) * amp * 0.45, std.f32.cos(w * 0.8) * amp * 0.5))
+        me.wire(prev, p, 0.0, 0.0022, 1, k)
+        prev = p
+    }
+}
+
+/// Rebuild moving geometry and report the camera: eye, right, up, back, fov, cut, fade, blur, counts.
+@export("manja_game_draw")
+pub fn draw(h: u64, mut out: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    let c = frame(g)
+    g.dyn.reset()
+    if g.hand.v.len() > 0 {
+        hands.emit(mut g.dyn, g.hand, g.lp, true, c, g.clock)
+        hands.emit(mut g.dyn, g.hand, g.rp, false, c, g.clock)
+    }
+    let v = g.kv
+    let up = m.v(0.0, 1.0, 0.0).mad(v, 0.10).mad(m.v(std.f32.sin(g.clock * 1.1), 0.0, std.f32.cos(g.clock * 0.9)), 0.35)
+    life.kite(mut g.dyn, g.kp, if g.caught > 0.4 { m.v(0.25, 1.0, 0.1) } else { up }, c.o.sub(g.kp).norm().add(m.v(-0.35, -0.25, 0.2)), if g.caught > 0.0 { 0.62 } else { 1.15 }, 0)
+    thread(mut g.dyn, g)
+    life.sky_kites(mut g.dyn, g.fl, c.o, g.clock)
+    life.birds(mut g.dyn, g.bs, c.o, g.clock)
+    let r = [c.o.x, c.o.y, c.o.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.n.x, c.n.y, c.n.z, g.fov, if g.cut { 1.0 } else { 0.0 }, g.b.fade, g.clock, g.dyn.v.len().to_f32(), g.dyn.io.len().to_f32(), g.dyn.ia.len().to_f32()]
+    for i in 0..19u64 { out[i] = r[i] }
+    g.cut = false
+}
+@export("manja_game_mesh")
+pub fn read_mesh(h: u64, mut v: [mesh.Vtx], mut idx: [u32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    for i in 0..v.len() { v[i] = g.dyn.v[i] }
+    let n = g.dyn.io.len()
+    for i in 0..n { idx[i] = g.dyn.io[i] }
+    for i in 0..g.dyn.ia.len() { idx[n + i] = g.dyn.ia[i] }
+}
+/// Menu camera drift, and starting over.
+@export("manja_game_reset")
+pub fn reset(h: u64) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    g.b = play.Body.new()
+    g.bot = play.Bot {}
+    g.caught = 0.0
+    g.seen_deaths = 0
+    g.kz = -9.0
+    g.kp = m.v(2.0, 20.0, -14.0)
+    g.cut = true
+    g.eye = play.spawn(0).add(m.v(0.0, 1.62, 0.0))
+    g.bs.clear()
+    life.flocks(g.spots, mut g.bs)
+}
+
+@export("manja_game_respawn")
+pub fn respawn(h: u64) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    if g.b.st != play.Move.Won && g.b.st != play.Move.Down {
+        g.b.n.deaths += 1
+        g.b.st = play.Move.Down
+        g.b.t = 0.0
+    }
+}

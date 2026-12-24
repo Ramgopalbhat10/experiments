@@ -1,0 +1,216 @@
+/// Everything that moves around the runner: the cut kite and its string, the evening's other kites, pigeons.
+namespace life
+
+pub fn guide_y(z: f32) -> f32 {
+    // roof height along the route, straight-lined over the gaps
+    for i in 0..town.STOPS {
+        let l = town.stop(i)
+        if z >= l.z0 {
+            if z <= l.z1 || i == 0 { return l.y + extra(i, z) }
+            let p = town.stop(i - 1)
+            let t = (p.z0 - z) / (p.z0 - l.z1)
+            return (p.y + extra(i - 1, p.z0)) * (1.0 - t) + (l.y + extra(i, l.z1)) * t
+        }
+    }
+    town.stop(town.STOPS - 1).y + 2.6
+}
+priv fn extra(i: u32, z: f32) -> f32 {
+    match i {
+        5 => std.f32.smoothstep(-105.0, -110.0, z) * 2.6,
+        7 => std.f32.smoothstep(-171.0, -175.0, z) * 1.5,
+        10 => std.f32.smoothstep(-235.5, -240.0, z) * 2.7,
+        _ => 0.0,
+    }
+}
+pub fn guide_x(z: f32) -> f32 {
+    let n = play.PATH.len() / 3
+    let a = 0u64
+    while a + 2 < n && play.PATH[(a + 1) * 3 + 1] > z { a += 1 }
+    let z0 = play.PATH[a * 3 + 1]
+    let z1 = play.PATH[a * 3 + 4]
+    let t = ((z0 - z) / (z0 - z1).max(0.1)).clamp(0.0, 1.0)
+    play.PATH[a * 3] + (play.PATH[a * 3 + 3] - play.PATH[a * 3]) * t
+}
+/// Smoothed point on the running line.
+pub fn guide(z: f32) -> m.V3 {
+    let x = 0.0f32
+    let y = 0.0f32
+    for i in 0..7u32 {
+        let q = z + (i.to_f32() - 3.0) * 1.3
+        x += guide_x(q)
+        y += guide_y(q)
+    }
+    m.v(x / 7.0, y / 7.0, z)
+}
+
+/// Fighter kite: a paper diamond bowed over its cross spar, facing `n`, nose along `u`.
+pub fn kite(mut me: mesh.Mesh, p: m.V3, u: m.V3, n: m.V3, size: f32, face: u32) {
+    let nn = n.norm()
+    let uu = u.mad(nn, -u.dot(nn)).norm()
+    let r = uu.cross(nn)
+    let k = mesh.Mat { wear: 0, scale: 1.0, flags: mesh.CLOTH | mesh.DECAL, ..kit.mat(kit.FLAT, 0xffffff) }
+    let u0 = (face & 3).to_f32() * 0.125
+    let v0 = 0.375 + (face >> 2).to_f32() * 0.125
+    let base = me.v.len().to_u32()
+    let ng: u32 = 4
+    for j in 0..=ng { for i in 0..=ng {
+        let a = i.to_f32() / ng.to_f32() - 0.5
+        let b = j.to_f32() / ng.to_f32() - 0.5
+        let bow = a * a * 0.62
+        let g = p.mad(r, a * size).mad(uu, b * size).mad(nn, -bow * size)
+        me.vl(g, nn.mad(r, a * 1.24).norm(), u0 + (a + 0.5) * 0.1235 + 0.0008, v0 + (0.5 - b) * 0.1235 + 0.0008, k, 0.0)
+    } }
+    for j in 0..ng { for i in 0..ng {
+        let a = base + j * (ng + 1) + i
+        me.tri(a, a + 1, a + ng + 2, k)
+        me.tri(a, a + ng + 2, a + ng + 1, k)
+    } }
+}
+
+@derive(Copy)
+pub struct Flyer { pub a: m.V3, pub az: f32, pub el: f32, pub len: f32, pub ph: f32, pub w: f32, pub size: f32, pub face: u32 }
+
+pub fn flyers(spots: Vec<kit.Spot>, mut out: Vec<Flyer>) {
+    let r = m.Rng { s: 2024 }
+    for s in spots {
+        if s.kind != 1 { continue }
+        out.push(Flyer { a: s.p, az: r.r(-0.9, 0.9), el: r.r(0.45, 0.95), len: r.r(24.0, 58.0), ph: r.r(0.0, 40.0), w: r.r(0.5, 1.2), size: r.r(0.75, 1.05), face: r.n(8) })
+    }
+    // and from roofs too far away to see who is flying
+    for i in 0..110u32 {
+        let a = r.r(0.0, std.f32.TAU)
+        let d = r.r(50.0, 330.0)
+        out.push(Flyer { a: m.v(std.f32.sin(a) * d, 10.0, -140.0 + std.f32.cos(a) * d), az: r.r(-0.9, 0.9), el: r.r(0.5, 1.1), len: r.r(30.0, 110.0), ph: r.r(0.0, 40.0), w: r.r(0.4, 1.0), size: r.r(0.8, 1.2), face: r.n(8) })
+    }
+}
+/// The wind blows from the sun's side; kites lean away from it, swing, and now and then dive.
+pub fn flyer_at(f: Flyer, t: f32) -> m.V3 {
+    let s = t * f.w + f.ph
+    let az = f.az + 0.22 * std.f32.sin(s * 0.61) + 0.10 * std.f32.sin(s * 1.73)
+    let dive = std.f32.smoothstep(0.86, 1.0, std.f32.sin(s * 0.23 + f.ph))
+    let el = (f.el + 0.10 * std.f32.sin(s * 0.83) - 0.30 * dive).max(0.22)
+    let c = std.f32.cos(el)
+    f.a.add(m.v(std.f32.cos(az) * c, std.f32.sin(el), std.f32.sin(az) * c - 0.25 * c).mul(f.len))
+}
+pub fn sky_kites(mut me: mesh.Mesh, fl: Vec<Flyer>, eye: m.V3, t: f32) {
+    let line = kit.plain(0xd8d4cc, 0)
+    for f in fl {
+        let p = flyer_at(f, t)
+        let q = flyer_at(f, t + 0.12)
+        let v = q.sub(p).mul(1.0 / 0.12)
+        let back = f.a.sub(p).norm()
+        // nose turns towards where it is going, like a real patang
+        let up = m.v(0.0, 1.0, 0.0).mad(v, 0.16)
+        kite(mut me, p, up, back.mad(m.v(0.0, -1.0, 0.0), 0.25), f.size, f.face)
+        if p.sub(eye).len() < 75.0 { me.wire(f.a, p, f.len * 0.025, 0.0008, 10, line) }
+    }
+}
+
+@derive(Copy)
+pub struct Bird { pub p: m.V3, pub v: m.V3, pub home: m.V3, pub ph: f32, pub up: bool, pub flock: u32, pub shade: u32, pub turn: f32 }
+
+pub fn flocks(spots: Vec<kit.Spot>, mut out: Vec<Bird>) {
+    let r = m.Rng { s: 99 }
+    let shades = [0x6f747cu32, 0x5b6068, 0x8a8f97, 0xb8b6b2, 0x4a4d55, 0xd9d4ca]
+    for s in spots {
+        if s.kind != 0 { continue }
+        for i in 0..34u32 {
+            let a = r.r(0.0, 6.28)
+            let d = 0.4 + 2.6 * r.f().sqrt()
+            let p = s.p.add(m.v(std.f32.cos(a) * d, 0.0, std.f32.sin(a) * d * 0.7))
+            out.push(Bird { p, v: m.v(0.0, 0.0, 0.0), home: s.p, ph: r.r(0.0, 9.0), up: false, flock: 0, shade: shades[r.n(6).to_u64()], turn: r.r(0.0, 6.28) })
+        }
+    }
+    for k in 1..4u32 {
+        let c = m.v(r.r(-60.0, 60.0), r.r(22.0, 34.0), -70.0 * k.to_f32())
+        for i in 0..22u32 { out.push(Bird { p: c.add(m.v(r.r(-5.0, 5.0), r.r(-2.0, 2.0), r.r(-5.0, 5.0))), v: m.v(8.0, 0.0, 0.0), home: c, ph: r.r(0.0, 9.0), up: true, flock: k, shade: shades[r.n(6).to_u64()], turn: 0.0 }) }
+    }
+}
+/// Returns how many birds took off during this step.
+pub fn fly(mut b: Vec<Bird>, who: m.V3, t: f32, dt: f32) -> u32 {
+    let burst: u32 = 0
+    for i in 0..b.len() {
+        let q = b[i]
+        if !q.up {
+            let d = q.p.sub(who)
+            if d.x * d.x + d.z * d.z < 60.0 && d.y.abs() < 5.0 {
+                q.up = true
+                let o = m.v(d.x, 0.0, d.z).norm()
+                q.v = o.mul(2.2).add(m.v(m.unit(m.hash(i.to_u32())) * 2.0 - 1.0, 4.2 + 1.5 * std.f32.sin(q.ph), -1.5))
+                burst += 1
+            }
+            b[i] = q
+            continue
+        }
+        // each flock wheels on a wide tilted circle; members chase their own slot in it
+        let k = q.flock.to_f32()
+        let w = t * (0.52 + 0.05 * k) + k * 2.0
+        let rad = 17.0 + 3.0 * k
+        let c = if q.flock == 0 { m.v(q.home.x + 4.0, q.home.y + 13.0, q.home.z - 14.0) } else { q.home }
+        let s = q.ph * 1.7
+        let goal = c.add(m.v(std.f32.cos(w + 0.05 * s) * (rad + std.f32.sin(s * 3.1) * 2.6), 2.4 * std.f32.sin(w * 1.3 + k) + std.f32.sin(s * 5.0 + t * 0.6) * 1.3, std.f32.sin(w + 0.05 * s) * (rad + std.f32.cos(s * 2.3) * 2.6)))
+        let a = goal.sub(q.p).mul(1.7).sub(q.v.mul(1.25))
+        let al = a.len()
+        if al > 17.0 { a = a.mul(17.0 / al) }
+        q.v = q.v.mad(a, dt)
+        let l = q.v.len()
+        if l > 13.0 { q.v = q.v.mul(13.0 / l) }
+        q.p = q.p.mad(q.v, dt)
+        b[i] = q
+    }
+    burst
+}
+pub fn birds(mut me: mesh.Mesh, bs: Vec<Bird>, eye: m.V3, t: f32) {
+    for b in bs {
+        let far = b.p.sub(eye).len()
+        if far > 170.0 { continue }
+        let k = kit.plain(b.shade, 0)
+        let dark = kit.plain(0x3a3d44, 0)
+        let f = if b.up { b.v.norm() } else { m.v(std.f32.sin(b.turn), 0.0, std.f32.cos(b.turn)) }
+        let r = f.cross(m.v(0.0, 1.0, 0.0)).norm()
+        let u = r.cross(f)
+        let peck = if b.up { 0.0 } else { std.f32.smoothstep(0.55, 0.9, std.f32.sin(t * 1.3 + b.ph * 3.0)) * (0.5 + 0.5 * std.f32.sin(t * 9.0 + b.ph)) }
+        let o = if b.up { b.p } else { b.p.add(m.v(0.0, 0.13, 0.0)) }
+        // body along the flight direction
+        let g = mesh.Fr { o, r, u: if b.up { f } else { f.mad(u, 0.35).norm() }, n: u }
+        let sg: u32 = if far < 25.0 { 9 } else { 5 }
+        me.lathe(g, [0.001, -0.15, 0.030, -0.10, 0.062, -0.02, 0.066, 0.05, 0.044, 0.11, 0.030, 0.135], sg, k)
+        me.lathe(g.moved(0.0, 0.0, -0.02 * peck), [0.030, 0.130, 0.032, 0.155, 0.024, 0.180, 0.008, 0.192, 0.001, 0.21], sg, kit.plain(0x4c5a58, mesh.GLOSS))
+        me.quad(g.at(-0.032, -0.25, 0.0), g.r.mul(0.064), g.u.mul(0.13), dark)
+        me.quad(g.at(0.032, -0.25, 0.0), g.r.mul(-0.064), g.u.mul(0.13), dark)
+        if !b.up {
+            // folded wings lie along the back
+            for q in 0..2u32 {
+                let s = if q == 0 { -1.0f32 } else { 1.0 }
+                me.lathe(mesh.Fr { o: g.at(0.046 * s, 0.0, 0.018), r: g.r.mul(0.42), u: g.u, n: g.n }, [0.001, -0.20, 0.03, -0.09, 0.052, 0.02, 0.028, 0.09, 0.001, 0.11], 7, kit.plain(b.shade, 0))
+                me.rod(g.at(0.02 * s, -0.01, -0.05), b.p.mad(r, 0.02 * s), 0.004, 0.003, 4, kit.plain(0xb0523c, 0))
+            }
+            continue
+        }
+        let beat = std.f32.sin(t * 34.0 + b.ph * 5.0)
+        let glide = std.f32.smoothstep(0.2, 0.7, std.f32.sin(t * 0.9 + b.ph)) * (if b.v.y < 1.0 { 0.85 } else { 0.0 })
+        let a0 = beat * 0.85 * (1.0 - glide) + 0.22
+        let a1 = a0 + std.f32.sin(t * 34.0 + b.ph * 5.0 - 0.9) * 0.55 * (1.0 - glide)
+        for q in 0..2u32 {
+            let s = if q == 0 { -1.0f32 } else { 1.0 }
+            let d0 = r.mul(s * std.f32.cos(a0)).mad(u, std.f32.sin(a0))
+            let d1 = r.mul(s * std.f32.cos(a1)).mad(u, std.f32.sin(a1))
+            let sh = o.mad(f, 0.05).mad(r, 0.04 * s)
+            let el = sh.mad(d0, 0.13).mad(f, 0.025)
+            let tip = el.mad(d1, 0.20).mad(f, -0.06)
+            let n0 = u.mul(std.f32.cos(a0)).mad(r, -s * std.f32.sin(a0))
+            let n1 = u.mul(std.f32.cos(a1)).mad(r, -s * std.f32.sin(a1))
+            let ck = mesh.Mat { flags: mesh.CLOTH, layer: kit.FLAT, wear: 0, ..k }
+            let i0 = me.vl(sh, n0, 0.0, 0.0, ck, 0.0)
+            let i1 = me.vl(sh.mad(f, -0.13), n0, 0.0, 0.0, ck, 0.0)
+            let i2 = me.vl(el, n0, 0.0, 0.0, ck, 0.0)
+            let i3 = me.vl(el.mad(f, -0.14), n1, 0.0, 0.0, ck, 0.0)
+            let i4 = me.vl(tip, n1, 0.0, 0.0, mesh.Mat { tint: m.hex(0x34363c), ..ck }, 0.0)
+            let i5 = me.vl(tip.mad(f, -0.05).mad(d1, -0.03), n1, 0.0, 0.0, mesh.Mat { tint: m.hex(0x34363c), ..ck }, 0.0)
+            me.tri(i0, i1, i3, ck)
+            me.tri(i0, i3, i2, ck)
+            me.tri(i2, i3, i5, ck)
+            me.tri(i2, i5, i4, ck)
+        }
+    }
+}

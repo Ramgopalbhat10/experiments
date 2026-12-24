@@ -43,6 +43,7 @@ pub struct Mesh {
     pub io: Vec<u32>, pub ia: Vec<u32>, pub id: Vec<u32>   // opaque, alpha-tested, decals
     pub chunks: Vec<Chunk>
     pub dens: f32 = 4.0
+    pub free: u32 = 0           // lightmap word for new vertices; 0xffffffff marks moving things that are lit by probe
     pub lw: u32 = 4096, pub lh: u32 = 0, pub vt0: u32 = 0
 }
 
@@ -98,12 +99,21 @@ pub fn pack_n(n: m.V3, w: f32) -> u32 {
 pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32, r: Ref) -> u32 {
     let id = me.v.len().to_u32()
     let a = (g.clamp(0.0, 1.0) * 255.0).to_u32()
-    me.v.push(Vtx { x: p.x, y: p.y, z: p.z, n: pack_n(n, k.wind), u: u * k.scale, v: v * k.scale, lm: 0, col: (k.tint & 0xffffff) | (a << 24), mat: k.word() })
+    me.v.push(Vtx { x: p.x, y: p.y, z: p.z, n: pack_n(n, k.wind), u: u * k.scale, v: v * k.scale, lm: me.free, col: (k.tint & 0xffffff) | (a << 24), mat: k.word() })
     me.r.push(r)
     id
 }
 /// A vertex that owns a single lightmap texel.
 @inline pub fn Mesh.vl(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32) -> u32 { me.vert(p, n, u, v, k, g, Ref { chart: NOCHART }) }
+
+pub fn Mesh.reset(mut me: Mesh) {
+    me.v.clear()
+    me.r.clear()
+    me.charts.clear()
+    me.io.clear()
+    me.ia.clear()
+    me.id.clear()
+}
 
 pub fn Mesh.tri(mut me: Mesh, a: u32, b: u32, c: u32, k: Mat) {
     if (k.flags & DECAL) != 0 && (k.flags & CLOTH) == 0 {

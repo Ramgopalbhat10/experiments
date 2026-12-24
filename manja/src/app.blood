@@ -21,14 +21,14 @@ pub fn build(h: u64) {
     defer { std.hot.box_put<State>(h, move s) }
     town.build(mut s.w)
 }
-/// 0 vertices, 1 opaque, 2 alpha, 3 decal indices, 4 chunks, 5 lightmap w, 6 lightmap h, 7 charts, 8 colliders
+/// 0 vertices, 1 opaque, 2 alpha, 3 decal indices, 4 chunks, 5 lightmap w, 6 lightmap h, 7 charts, 8 colliders, 9 cables, 10 spots
 @export("manja_count")
 pub fn count(h: u64, what: u32) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(h) else { return 0 }
     defer { std.hot.box_put<State>(h, move s) }
     match what {
         0 => s.w.me.v.len().to_u32(), 1 => s.w.me.io.len().to_u32(), 2 => s.w.me.ia.len().to_u32(), 3 => s.w.me.id.len().to_u32(),
-        4 => s.w.me.chunks.len().to_u32(), 5 => s.w.me.lw, 6 => s.w.me.lh, 7 => s.w.me.charts.len().to_u32(), _ => s.w.cols.len().to_u32(),
+        4 => s.w.me.chunks.len().to_u32(), 5 => s.w.me.lw, 6 => s.w.me.lh, 7 => s.w.me.charts.len().to_u32(), 8 => s.w.cols.len().to_u32(), 9 => s.w.zips.len().to_u32(), _ => s.w.spots.len().to_u32(),
     }
 }
 @export("manja_read_verts")
@@ -73,4 +73,27 @@ pub fn bake_run(h: u64, what: u32, first: u32, step: u32, spp: u32, top: f32, mu
     let .Some(s) = std.hot.try_box_take<State>(h) else { return }
     defer { std.hot.box_put<State>(h, move s) }
     if what == 0 { bake.charts(s.b, s.w.me, first, step, spp, top, mut out) } else { bake.points(s.b, s.w.me, first, step, spp, top, mut out) }
+}
+
+/// Everything the runner needs, flattened: 8 floats a collider, then 7 a cable, then 5 a spot.
+@export("manja_read_level")
+pub fn read_level(h: u64, mut out: [f32]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    let i: u64 = 0
+    for c in s.w.cols {
+        let r = [c.lo.x, c.lo.y, c.lo.z, c.hi.x, c.hi.y, c.hi.z, c.kind.to_f32(), c.dz]
+        for x in r { out[i] = x
+            i += 1 }
+    }
+    for c in s.w.zips {
+        let r = [c.a.x, c.a.y, c.a.z, c.b.x, c.b.y, c.b.z, c.sag]
+        for x in r { out[i] = x
+            i += 1 }
+    }
+    for c in s.w.spots {
+        let r = [c.p.x, c.p.y, c.p.z, c.kind.to_f32(), c.a]
+        for x in r { out[i] = x
+            i += 1 }
+    }
 }
