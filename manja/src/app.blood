@@ -6,7 +6,7 @@ pub struct State { w: kit.World, b: bake.Scene }
 @export("manja_new")
 pub fn new() -> u64 {
     // the finished city, in one piece: growing towards it by doubling would leave three quarters as much again behind
-    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.roomy(5200000, 9200000), cols: [], zips: [], props: [], pv: [], pi: [], folk: folk.Set.new(), spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
+    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.roomy(5700000, 10200000), cols: [], zips: [], props: [], pv: [], pi: [], folk: folk.Set.new(), spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
 }
 @export("manja_prop")
 pub fn prop(h: u64, verts: [f32], idx: [u32]) {

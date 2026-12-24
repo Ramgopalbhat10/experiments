@@ -243,6 +243,27 @@ pub fn route(mut w: kit.World) {
         w.solid(mesh.Fr.yaw(p, 0.0), -0.22, 0.22, 0.0, 1.6, -0.22, 0.22, kit.WOOD)
         if crowd[i * 4 + 2] == 1.0 { w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a: crowd[i * 4 + 3] }) }
     }
+    // and the rest of the family along the edges: on this evening nobody is downstairs
+    let fr = m.Rng { s: 1414 }
+    for i in 0..STOPS {
+        let l = stop(i)
+        let got: u32 = 0
+        for _try in 0..60u32 {
+            if got == 3 { break }
+            let left = fr.chance(0.5)
+            let p = m.v(if left { l.x0 + fr.r(0.8, 1.9) } else { l.x1 - fr.r(0.8, 1.9) }, l.y, fr.r(l.z0 + 1.2, l.z1 - 1.2))
+            if (p.x - life.guide_x(p.z)).abs() < 2.6 { continue }
+            let clear = true
+            for c in w.cols {
+                if c.hi.y > l.y + 0.05 && c.lo.y < l.y + 1.7 && p.x > c.lo.x - 0.42 && p.x < c.hi.x + 0.42 && p.z > c.lo.z - 0.42 && p.z < c.hi.z + 0.42 { clear = false }
+            }
+            if !clear { continue }
+            got += 1
+            let a = if left { fr.r(-0.4, 1.9) } else { fr.r(-1.9, 0.4) }
+            folk.still(mut w, mesh.Fr.yaw(p, a), [folk.KITE, folk.POINT, folk.STAND, folk.POINT][fr.n(4).to_u64()])
+            w.solid(mesh.Fr.yaw(p, 0.0), -0.22, 0.22, 0.0, 1.6, -0.22, 0.22, kit.WOOD)
+        }
+    }
     for i in 0..STOPS {
         let l = stop(i)
         let zc = (l.z0 + l.z1) / 2.0
@@ -365,12 +386,13 @@ pub fn neighbours(mut w: kit.World) {
             let lod: u32 = if edge < 13.0 && l.z0 > -262.0 && l.z1 < 24.0 { 0 } else if edge < 34.0 { 1 } else { 2 }
             let s = city.style(mut r)
             city.building(mut w, l, lod, sides, s, true, mut r)
-            if lod < 2 && r.chance(0.42) {
+            if lod < 2 && r.chance(0.72) {
                 let p = m.v((l.x0 + l.x1) / 2.0 + r.r(-2.0, 2.0), l.y, (l.z0 + l.z1) / 2.0 + r.r(-2.0, 2.0))
                 let a = r.r(0.0, 6.28)
                 folk.still(mut w, mesh.Fr.yaw(p, a), folk.KITE)
                 w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a })
                 if r.chance(0.8) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), folk.POINT) }
+                if r.chance(0.5) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(-1.9, -0.8), 0.0, r.r(-1.2, 1.2))), a + r.r(-1.2, 1.2)), folk.STAND) }
             }
         }
         z -= deep + (if r.chance(0.5) { r.r(2.4, 3.6) } else { 0.6 })

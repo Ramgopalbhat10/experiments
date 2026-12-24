@@ -286,7 +286,15 @@ priv fn awn(mut w: kit.World, g: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
 // ---------------------------------------------------------------- the part that moves
 
 priv fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, clip: u32, x: f32, z: f32, yaw: f32) {
-    v.push(Actor { fig, clip: if fig < folk.BIKE { folk.suit(fig, clip) } else { clip }, at: m.v(x, 0.0, z), yaw, dress: folk.dress(fig, mut r), size: if fig < folk.BIKE { r.r(0.96, 1.04) } else { 1.0 }, t: r.r(0.0, 7.0), now: m.v(x, 0.0, z), face: yaw })
+    // no two people standing together bought the same shirt
+    let d = folk.dress(fig, mut r)
+    for _try in 0..8u32 {
+        let same = false
+        for o in v { if o.fig < folk.BIKE && o.dress.top == d.top && fig != folk.ABAYA && (o.at.x - x).abs() + (o.at.z - z).abs() < 9.0 { same = true } }
+        if !same { break }
+        d = folk.dress(fig, mut r)
+    }
+    v.push(Actor { fig, clip: if fig < folk.BIKE { folk.suit(fig, clip) } else { clip }, at: m.v(x, 0.0, z), yaw, dress: d, size: if fig < folk.BIKE { r.r(0.96, 1.04) } else { 1.0 }, t: r.r(0.0, 7.0), now: m.v(x, 0.0, z), face: yaw })
 }
 /// Two people captured together: `clip` and the one after it, both standing on the spot between them.
 priv fn pair(mut v: Vec<Actor>, mut r: m.Rng, one: u32, two: u32, clip: u32, x: f32, z: f32, yaw: f32) {
@@ -493,7 +501,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, eye: m.V3, fwd: m
         let d = a.now.sub(eye)
         let far = (d.x * d.x + d.z * d.z).sqrt()
         if far > 85.0 || d.dot(fwd) < -4.0 && far > 4.0 { continue }
-        let lod: u32 = if far < 7.0 { 0 } else if far < 26.0 { 1 } else { 2 }
+        let lod: u32 = if far < (if a.fig < folk.BIKE { 7.0f32 } else { 13.0 }) { 0 } else if far < 26.0 { 1 } else { 2 }
         let f = mesh.Fr.yaw(a.now, a.face)
         if a.fig < folk.BIKE {
             // a step a stride: feet stay where they are put

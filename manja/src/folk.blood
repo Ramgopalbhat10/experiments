@@ -332,7 +332,7 @@ pub fn dress(fig: u32, mut r: m.Rng) -> Dress {
         OLD => Dress { skin, top: KURTAS[r.n(7).to_u64()], low: [0xe8e4d8u32, 0x8fb0c4, 0xb8c89a][r.n(3).to_u64()], acc: a },
         SARI | SARI2 => Dress { skin, top: a, low: a, acc: b },
         KAMEEZ | KAMEEZ2 | GIRL => Dress { skin, top: if r.chance(0.35) { PALE[r.n(6).to_u64()] } else { a }, low: if r.chance(0.5) { PALE[r.n(6).to_u64()] } else { b }, acc: b },
-        ABAYA => { let k = [0x1c1b1eu32, 0x1c1b1e, 0x26232c, 0x2c2220][r.n(4).to_u64()]
+        ABAYA => { let k = [0x35343au32, 0x39363c, 0x413c4a, 0x4a3c38][r.n(4).to_u64()]
             Dress { skin, top: k, low: k, acc: k } }
         _ => Dress { skin, top: SHIRTS[r.n(14).to_u64()], low: TROUSERS[r.n(7).to_u64()], acc: a },
     }

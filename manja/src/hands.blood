@@ -107,6 +107,10 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
             let n2 = fx.mul(v.n.dot(rx)).mad(fy, v.n.dot(ry)).mad(fz, v.n.dot(rz))
             w = w.lerp(w2, s)
             wn = wn.lerp(n2, s)
+            // inside the sleeve the forearm draws in, so that a bent elbow never shows through the cloth
+            let e = w.sub(el).dot(fz)
+            let c0 = el.mad(fz, e)
+            w = c0.lerp(w, 1.0 - 0.5 * std.f32.smoothstep(0.070, 0.035, e))
         }
         let page = v.u.floor()
         me.vl(cam.at(w.x, w.y, w.z), cam.dir(wn).norm(), v.u - page, v.t, mesh.Mat { layer: LAYER + page.to_u32(), ..skin }, 0.0)
@@ -120,8 +124,8 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
     let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xc9973f) }
     let sl = 0.088f32
     let b2 = me.v.len().to_u32()
-    let ns: u32 = 30
-    let nr: u32 = if bent { 64 } else { 24 }
+    let ns: u32 = 40
+    let nr: u32 = if bent { 120 } else { 24 }
     let sd = if left { 0.0f32 } else { 2.3 }
     let tot = arm.up + sl
     for j in 0..=nr {
@@ -161,7 +165,7 @@ priv fn Arm.at(k: Arm, t: f32) -> m.V3 {
     for i in 0..7u32 { q = q.add(k.raw(t + (i.to_f32() - 3.0) * 0.016)) }
     q.mul(1.0 / 7.0)
 }
-priv fn sleeve0(s: f32) -> f32 { 0.0625 - 0.004 * s.clamp(0.0, 1.0) }
+priv fn sleeve0(s: f32) -> f32 { 0.0665 - 0.004 * s.clamp(0.0, 1.0) + 0.005 * (s * -0.33).clamp(0.0, 1.0) }
 /// Sleeve radius at `s` along what covers the forearm (0 elbow, 1 the roll) and angle `a`.
 priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let x = s * len * 118.0
@@ -171,13 +175,26 @@ priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let w2 = std.f32.sin(x * 1.07 - c * 2.7 + 1.3 + std.f32.sin(a + s * 1.5) * 1.6)
     let w3 = std.f32.sin(a * 3.0 + x * 0.21 + sd)
     let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * std.f32.sin(a + sd + x * 0.1)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * std.f32.sin(a + sd + x * 0.13)) * 0.8
-    let r = sleeve0(s) + (k * 0.0100 - 0.0030) + w3 * 0.0022
+    let near = k * 0.0100 - 0.0030 + w3 * 0.0022
+    // above the elbow the cloth hangs loose: a few long folds slanting round the arm, no two alike
+    let y = s * len
+    let f1 = std.f32.sin(y * 31.0 + a * 1.0 + sd + 0.9 * std.f32.sin(y * 9.0 + c))
+    let f2 = std.f32.sin(y * 17.0 - a * 2.0 + sd * 2.0 + 1.2 * std.f32.sin(y * 7.0 + 1.0))
+    let g1 = 0.5 + 0.5 * std.f32.sin(y * 13.0 + a * 2.0 + sd * 3.0)
+    // sharp small creases, gathered in patches where the arm pulls the cloth
+    let f3 = 1.0 - std.f32.sin(y * 52.0 + a * 1.6 + sd + 1.5 * std.f32.sin(y * 15.0 + a)).abs()
+    let f4 = 1.0 - std.f32.sin(y * 41.0 - a * 2.3 + sd + 1.8 * std.f32.sin(y * 12.0 - a * 0.7)).abs()
+    let g2 = 0.5 + 0.5 * std.f32.sin(y * 8.0 - a * 1.4 + sd * 2.0)
+    let crease = f3 * f3 * f3 * 0.0048 * g2 + f4 * f4 * f4 * 0.0042 * (1.0 - g2)
+    let long = (0.5 + 0.5 * f1) * (0.5 + 0.5 * f1) * 0.0135 * g1 + (0.5 + 0.5 * f2) * (0.5 + 0.5 * f2) * (0.5 + 0.5 * f2) * 0.0150 * (1.0 - 0.6 * g1) - 0.0035 + crease
+    let up = std.f32.smoothstep(0.15, -0.7, s)
+    let r = sleeve0(s) + near * (1.0 - up) + long * up
     // three turns of cloth, each a soft ridge, the last tucked under
     if s > 0.52 {
         let q = (s - 0.52) / 0.16
         let g = q - q.floor()
         let ridge = (1.0 - (2.0 * g - 1.0) * (2.0 * g - 1.0)).max(0.0).sqrt()
-        let turn = 0.0585 + 0.0065 * ridge + 0.0014 * std.f32.sin(a * 4.0 + q.floor() * 2.0 + sd) + 0.0010 * w3
+        let turn = 0.0620 + 0.0065 * ridge + 0.0014 * std.f32.sin(a * 4.0 + q.floor() * 2.0 + sd) + 0.0010 * w3
         let b = std.f32.smoothstep(0.52, 0.56, s)
         r = r * (1.0 - b) + turn * b
     }
