@@ -66,7 +66,7 @@ def loop(ss, lo, hi, rng, drift=0):
         if best is None or e[q] < best[0]: best = (e[q], i, int(j[q]))
     return best or (loop(ss, lo*.6, hi, rng, drift) if lo > .3 else (0, 1, n-1))
 CL = []
-def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', once=False, seat=False, blend=.5, arms=None, legs=None):
+def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', once=False, seat=False, blend=.5, arms=None, legs=None, upright=0.):
     """One clip per source; several sources share a stage, so what they do to each other still meets."""
     ss = [Src(n) for n in srcs]; e, a, b = (0, int(rng[0]*FPS), int(rng[1]*FPS)) if once else loop(ss, lo, hi, rng, walk); k = MINE/ss[0].leg; mid = np.mean([s.root[a:b].mean(0) for s in ss], 0)*[1, 0, 1]
     if walk: d = ss[0].root[b]-ss[0].root[a]; turn = -math.atan2(d[0], d[2]); sp = math.hypot(d[0], d[2])*k/((b-a)/FPS)
@@ -74,6 +74,11 @@ def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', onc
     else:
         f = sum(qv(ss[0].D['pelvis'][a:b], np.array([0, 0, 1.]))); turn = -math.atan2(f[0], f[2]); sp = 0
     Y = yaw(turn)
+    for s in ss:   # old, not broken: take part of the stoop out
+        if upright:
+            for b_ in s.D:
+                if b_.startswith(('spine', 'neck', 'head', 'clavicle')) and b_[:4] != 'head' or b_ == 'head':
+                    q_ = s.D[b_]; y_ = np.stack([0*q_[:, 0], q_[:, 1], 0*q_[:, 0], q_[:, 3]], 1); y_ = qn(y_+1e-9); y_ = y_*np.where((y_*q_).sum(1) < 0, -1, 1)[:, None]; k_ = upright if b_ != 'head' else upright*.7; s.D[b_] = qn(q_*(1-k_)+y_*k_)
     for nm, s in zip(names, ss):
         for (up, lo_), us in (((arms or (0, 0)), ('upperarm', 'lowerarm')), ((legs or (0, 0)), ('thigh', 'calf'))):   # hold the bars, sit on the seat: capture keeps the body alive, these say where the limbs go
             if not up: continue
@@ -105,7 +110,7 @@ emit(['bat'], ['124_07'], 0, 0, rng=(1.35, 4.2), once=True, curl='fist'); emit([
 emit(['ride'], ['82_05' if 0 else '140_06'], 2, 7, seat=True, curl='fist', arms=[(.30, -.42, .86), (-.10, -.30, .95)], legs=[(.24, -.22, .95), (.02, -.95, -.30)]); emit(['pillion'], ['77_01'], 4, 9, seat=True, arms=[(.18, -.95, .30), (-.12, -.45, .88)], legs=[(.20, -.30, .93), (.02, -.93, -.36)]); emit(['drive'], ['140_06'], 3, 8, seat=True, curl='fist', arms=[(.22, -.62, .75), (-.08, -.02, 1.)], legs=[(.16, -.16, .97), (.02, -.95, .20)]); emit(['sit'], ['13_04'], 3, 8, seat=True)
 emit(['push'], ['35_01'], .8, 1.4, walk=.8, curl='fist', arms=[(.16, -.55, .80), (.02, -.10, 1.)]); emit(['phone'], ['79_36'], 3, 8, curl='fist'); emit(['folded'], ['40_10'], 5, 11); emit(['flinch'], ['142_16'], 0, 0, rng=(0, 2.4), once=True, curl='open')
 emit(['argue2', 'protest2'], ['18_11', '19_11'], 5, 12, curl='open'); emit(['tug', 'tugged'], ['18_05', '19_05'], 2.5, 7, curl='fist'); emit(['talk', 'listen'], ['18_08', '19_08'], 6, 13, curl='open')
-emit(['wait_lady'], ['137_23'], 5, 11); emit(['wait_old'], ['137_32'], 5, 11); emit(['wait_teen'], ['137_19'], 4, 10); emit(['look'], ['141_20'], 5, 11)
+emit(['wait_lady'], ['137_23'], 5, 11); emit(['wait_old'], ['137_32'], 5, 11, upright=.68); emit(['wait_teen'], ['137_19'], 4, 10); emit(['look'], ['141_20'], 5, 11)
 emit(['walk_lady'], ['137_24'], .9, 1.5, walk=.8); emit(['walk_old'], ['12_01'], .9, 1.5, walk=.6); emit(['walk_teen'], ['16_15'], .8, 1.5, walk=.8); emit(['walk_big'], ['17_08'], .9, 1.6, walk=.6)
 json.dump(CL, open(work+'/clips.json', 'w')); print(len(CL), sum(len(c['keys']) for c in CL), 'keys')
 if len(sys.argv) > 3:

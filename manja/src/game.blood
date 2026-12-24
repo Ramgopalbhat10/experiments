@@ -248,7 +248,7 @@ priv fn thread(mut me: mesh.Mesh, g: Game, c: mesh.Fr) {
             let q = g.kp.lerp(fist, a).add(m.v(0.0, -0.10 * a * (1.0 - a), 0.0)).add(m.v(std.f32.sin(g.clock * 1.7 - b * 5.0) * 0.10 * b, -2.6 * b, std.f32.cos(g.clock * 1.3 - b * 4.0) * 0.12 * b - 0.35 * b))
             p = p.lerp(q, own)
         }
-        me.wire(prev, p, 0.0, 0.0022 - 0.0010 * own, 1, k)
+        me.wire(prev, p, 0.0, 0.0017 - 0.0009 * own, 1, k)
         prev = p
     }
 }

@@ -67,7 +67,7 @@ vec3 sway(vec3 p, vec4 n, uint fl){
   return p + o*w*1.6;
 }
 // thin cables keep at least ~a pixel so they never crawl or vanish
-vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21u || (m&255u) == 24u)){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*((m&255u) == 24u && r > .0015 ? .95 : .55); p += n*max(0., px-r); } return p; }
+vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21u || (m&255u) == 24u)){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*((m&255u) == 24u && r > .0011 ? .74 : .5); p += n*max(0., px-r); } return p; }
 `;
 
 export const MAIN_VS = COMMON + WIND + `
@@ -108,7 +108,7 @@ void main(){
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
     if(!cloth){ vec4 w = texture(uNoise, vP.xz*.21+vP.y*.17); a *= smoothstep(.30,.62,w.g*.6+w.b*.6)*.9; } }
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3(.02); }
-  else if(L==24){ emit = vCol.rgb*3.4; alb = vCol.rgb*.3; rough = .3; }
+  else if(L==24){ emit = vCol.rgb*.9; alb = vCol.rgb*.9; rough = .45; trans = .6; }
   else if(L==23){ vec4 k = texture(uNoise, vUv*.55), k2 = texture(uNoise, vUv*2.3+.4); alb = vCol.rgb*(.80+.30*k.g)*mix(vec3(1.), vec3(1.10,.93,.88), smoothstep(.45,.85,k.r)*.6); rough = .44+.16*k2.b; trans = 0.; }
   else if(glass && R==30){ // a distant window: painted frame, glazing bars, dark room or a curtain behind
     vec2 q = min(vUv, 1.-vUv), w = fwidth(vUv); float f = 1.-min(smoothstep(.085-w.x,.085+w.x,q.x), smoothstep(.075-w.y,.075+w.y,q.y));
@@ -151,7 +151,7 @@ void main(){
   }
   vec3 S = uSun.xyz; float ndl = dot(N,S), ngl = dot(normalize(vN),S); if(cloth) ngl = ndl;
   vec3 E; float bv; vec3 Nb = normalize(vN);
-  if(vDyn > .5){ E = shE(N)*uMisc.z; bv = 1.; if(vP.y < 2.2 && uEye.y < 40.){ float g = smoothstep(-.1,1.5,vP.y); E *= mix(vec3(.46,.43,.40), vec3(.86), g)*(.80+.20*N.y); } }
+  if(vDyn > .5){ E = shE(N)*uMisc.z; bv = 1.; if(vP.y < 2.2 && uEye.y < 40.){ float g = smoothstep(-.1,1.5,vP.y); E *= mix(vec3(.62,.58,.53), vec3(1.10,1.07,1.03), g)*(.86+.14*N.y); } }
   else { if(vPt > .5){ E = vE.rgb*uMisc.x; bv = vE.a; } else { E = pow(texture(uLM, vLm).rgb, vec3(2.6))*uMisc.x; bv = texture(uLV, vLm).r; }
     if(foliage) E = mix(E, shE(N)*.8, .22); else { float q = clamp(lum(shE(N))/max(lum(shE(cloth?N:Nb)),.05), .55, 1.6); E *= mix(1., q, .8); } }
   E = mix(vec3(lum(E)), E, .78)*vec3(1.04,1.,.95); float vis = 0.; if(ngl > 0. || thin) vis = sunVis(vP, foliage ? S*.6 : cloth ? S*2.2+Nb*sign(dot(Nb,S))*1.2 : Nb, clamp(ngl,0.,1.), dist, bv);
@@ -213,7 +213,7 @@ void main(){ float d = lin(texture(uDepth, vUv).r); vec3 r = ray(vUv); float rl 
   for(int i=0;i<N;i++){ float f = (float(i)+j)/float(N); float t = near*f*f; float next = near*(float(i)+1.)/float(N)*(float(i)+1.)/float(N); vec3 p = uEye.xyz+dir*t; 
     int c = t < uSplit.x*.9 ? 0 : t < uSplit.y*.9 ? 1 : 2; vec3 q = (uSh[c]*vec4(p,1.)).xyz*.5+.5; float v = texture(uShadow, vec4(q.xy,float(c),q.z)); s += v*(next-prev)*exp(-max(p.y,0.)/55.)*exp(-uSunE.w*t); prev = next; }
   if(D > 130.){ float y = uEye.y+dir.y*(130.+min(D,500.))*.5; s += exp(-max(y,0.)/55.)*(exp(-uSunE.w*130.)-exp(-uSunE.w*D))/uSunE.w*.8; }
-  o = vec4(uSunE.rgb*ph*s*uSunE.w*.30, d); }`;
+  o = vec4(uSunE.rgb*ph*s*uSunE.w*.42, d); }`;
 
 export const COMBINE_FS = COMMON + DEPTHU + `in vec2 vUv; uniform sampler2D uC, uAo, uVol; layout(location=0) out vec4 o;
 void main(){ vec4 s = texture(uC, vUv); vec3 c = s.rgb/max(1.-lum(s.rgb), 1e-4); float d = lin(texture(uDepth, vUv).r);

@@ -285,7 +285,7 @@ const SARIS: [u32; 12] = [0xc8303f, 0xe2802e, 0x23907a, 0xbe4488, 0xe6b034, 0x3a
 const PALE: [u32; 6] = [0xf2ead8, 0xe8d0a8, 0xf0c8b8, 0xc8dccc, 0xd8d0e4, 0xffffff]
 
 pub fn dress(fig: u32, mut r: m.Rng) -> Dress {
-    let warm = r.r(0.74, 1.14)
+    let warm = r.r(0.86, 1.22)
     let skin = kit.shade(0xf0f0f0, warm)
     let a = SARIS[r.n(12).to_u64()]
     let b = SARIS[r.n(12).to_u64()]

@@ -343,13 +343,24 @@ pub fn cast(mut v: Vec<Actor>) {
     last(mut v, Actor { how: 6, r: 0.62, ..v[v.len() - 1] })
 
     // people with somewhere to be
-    let walk = [-4.6f32, -255.0, -4.2, -276.0,  6.0, -290.0, 5.6, -268.8,  -5.2, -284.4, 4.4, -285.0,  6.0, -298.0, 6.3, -330.0,  -8.0, -312.0, 2.6, -324.0,  2.8, -322.0, 9.0, -306.0,  -1.4, -266.0, 2.4, -254.0,  -10.0, -326.0, 10.0, -325.0,  12.0, -312.0, 1.6, -326.6]
-    for i in 0..9u64 {
+    let walk = [-4.6f32, -255.0, -4.2, -276.0,  6.0, -290.0, 5.6, -268.8,  -5.2, -284.4, 4.4, -285.0,  6.0, -298.0, 6.3, -330.0,  -8.0, -312.0, 2.6, -324.0,  2.8, -322.0, 9.0, -306.0,  -1.4, -266.0, 2.4, -254.0,  -10.0, -326.0, 10.0, -325.0,  12.0, -312.0, 1.6, -326.6,
+        -7.4, -262.0, -6.8, -283.0,  3.6, -262.0, 5.0, -279.0,  -6.6, -297.6, -2.0, -311.0,  7.6, -286.0, 3.0, -296.4,  -1.6, -306.0, -8.4, -297.0,  8.0, -270.0, -5.4, -273.4,  1.9, -318.0, 8.6, -296.0,  -9.0, -290.0, -2.8, -297.2,  3.4, -309.0, -7.8, -321.0,  5.2, -320.0, 5.8, -309.6,  -3.0, -328.0, -9.4, -304.0]
+    for i in 0..20u64 {
         let x = walk[i * 4]
         let z = walk[i * 4 + 1]
         let fig = folk.someone(mut r, 0.1)
         add(mut v, mut r, fig, folk.WALK, x, z, 0.0)
         last(mut v, Actor { how: 1, to: m.v(walk[i * 4 + 2], 0.0, walk[i * 4 + 3]), speed: folk.pace(v[v.len() - 1].clip) * r.r(0.92, 1.06) * (if fig >= folk.BOY { 0.8 } else { 1.0 }), ..v[v.len() - 1] })
+    }
+    // a scooter with two up and an auto nosing through the lot of them
+    for i in 0..2u64 {
+        let id = [folk.SCOOTER, folk.AUTO][i]
+        add(mut v, mut r, id, 0, [-8.3f32, 8.5][i], [-256.0f32, -331.0][i], 0.0)
+        last(mut v, Actor { how: 1, r: [0.5f32, 0.95][i], to: m.v([-9.2f32, 8.2][i], 0.0, [-333.0f32, -258.0][i]), speed: [4.2f32, 2.8][i], ..v[v.len() - 1] })
+        add(mut v, mut r, [folk.POLO, folk.SHIRT][i], [folk.RIDE, folk.DRIVE][i], 0.0, 0.0, 0.0)
+        last(mut v, Actor { how: 3, r: 0.0, at: [m.v(0.0, 0.76, -0.22), m.v(0.0, 0.66, 0.42)][i], size: 0.97, ..v[v.len() - 1] })
+        add(mut v, mut r, [folk.SARI, folk.KAMEEZ][i], [folk.PILLION, folk.SIT][i], 0.0, 0.0, 0.0)
+        last(mut v, Actor { how: 7, r: 0.0, at: [m.v(0.0, 0.81, -0.64), m.v(0.22, 0.70, -0.50)][i], size: 0.97, ..v[v.len() - 1] })
     }
     // a cycle being pushed through it all
     add(mut v, mut r, folk.KURTA, folk.PUSH, 7.0, -300.6, 0.0)
@@ -395,7 +406,7 @@ pub fn live(mut v: Vec<Actor>, mut b: play.Body, dt: f32) -> u32 {
                 let l = m.v(a.to.x - a.at.x, 0.0, a.to.z - a.at.z)
                 let len = l.len()
                 // there, a pause, back, a pause; the walk never restarts from the same foot
-                let blocked = d2 < 1.9 && b.p.y < 2.0
+                let blocked = d2 < (a.r + 1.1) * (a.r + 1.1) && b.p.y < 2.0
                 if !blocked { a.fear += dt }
                 let cyc = len / a.speed + 0.9
                 let q = a.fear + a.dress.top.to_f32() % 17.0
@@ -482,7 +493,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, eye: m.V3, fwd: m
         let d = a.now.sub(eye)
         let far = (d.x * d.x + d.z * d.z).sqrt()
         if far > 85.0 || d.dot(fwd) < -4.0 && far > 4.0 { continue }
-        let lod: u32 = if far < 4.5 { 0 } else if far < 24.0 { 1 } else { 2 }
+        let lod: u32 = if far < 7.0 { 0 } else if far < 26.0 { 1 } else { 2 }
         let f = mesh.Fr.yaw(a.now, a.face)
         if a.fig < folk.BIKE {
             // a step a stride: feet stay where they are put

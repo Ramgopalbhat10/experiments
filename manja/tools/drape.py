@@ -48,7 +48,7 @@ def run(F, parts, body, bodyf, bodyw, J, order_col, mats, python, tag):
             S[k]['q'] = q; done[k] = (S[k]['sf'], q)
     for i, s in enumerate(S):
         q, start, bad = s['q'], s['start'], s['bad']; Mi = np.linalg.inv(np.einsum('vb,bij->vij', s['ww'][s['bi']], m)); un = np.einsum('vij,vj->vi', Mi[:, :3, :3], q)+Mi[:, :3, 3]
-        un = np.where((np.abs(un-s['wv'][s['bi']]).max(1) > .2)[:, None], s['wv'][s['bi']], un); wv = s['wv'].copy(); wv[s['bi']] = un; rest = np.setdiff1d(np.arange(len(wv)), s['bi'])
+        un = np.where((np.abs(un-s['wv'][s['bi']]).max(1) > s['p'].drape.get('limit', .16)+.06)[:, None], s['wv'][s['bi']], un); wv = s['wv'].copy(); wv[s['bi']] = un; rest = np.setdiff1d(np.arange(len(wv)), s['bi'])
         if len(rest): dd, nn = cKDTree(s['wv'][s['bi']]).query(s['wv'][rest], 5); wv[rest] += (un-s['wv'][s['bi']])[nn].mean(1)
         wf = s['wf']; geo = smooth(wv, wf, 3, .4); base = smooth(wv, wf, 16, .5); nh = vnorm(wv, wf); nb = vnorm(base, wf); wide = smooth(wv, wf, 30, .5)
         cav = ((wv-base)*nb).sum(1); cav2 = ((wv-wide)*nb).sum(1); shade = np.clip(1+np.clip(cav/.0045, -1, .5)*.24+np.clip(cav2/.014, -1, .4)*.26, .45, 1.14)
