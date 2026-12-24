@@ -1,0 +1,426 @@
+/// Offline light baker: a BVH path tracer over the city's own triangles. Never runs in the game itself.
+namespace bake
+
+@derive(Copy)
+pub struct Node { pub lx: f32, pub ly: f32, pub lz: f32, pub a: u32, pub hx: f32, pub hy: f32, pub hz: f32, pub n: u32 }
+@derive(Copy)
+pub struct Tri { pub p: m.V3, pub a: m.V3, pub b: m.V3, pub mat: u32 }
+@derive(Copy)
+pub struct Hit { pub t: f32, pub id: u32, pub back: bool }
+
+pub struct Scene {
+    pub tris: Vec<Tri>, pub nodes: Vec<Node>
+    pub alb: Vec<m.V3>          // per triangle
+    pub sky: Vec<f32>, pub sw: u32, pub sh: u32
+    pub sun: m.V3, pub esun: m.V3
+}
+
+const LEAF: u32 = 4
+const THIN: u32 = 1
+const LEAFY: u32 = 2
+
+pub fn Scene.new() -> Scene { Scene { tris: [], nodes: [], alb: [], sky: [], sw: 1, sh: 1, sun: m.v(0.0, 1.0, 0.0), esun: m.v(0.0, 0.0, 0.0) } }
+
+@inline priv fn at(me: mesh.Mesh, i: u32) -> m.V3 {
+    let p = me.v[i.to_u64()]
+    m.v(p.x, p.y, p.z)
+}
+/// `means` holds the average linear albedo of each texture layer, rgb per layer; props follow at 32.
+pub fn gather(mut s: Scene, me: mesh.Mesh, means: [f32]) {
+    for list in 0..2u32 {
+        let n = (if list == 0 { me.io.len() } else { me.ia.len() }) / 3
+        for t in 0..n {
+            let i0 = if list == 0 { me.io[t * 3] } else { me.ia[t * 3] }
+            let i1 = if list == 0 { me.io[t * 3 + 1] } else { me.ia[t * 3 + 1] }
+            let i2 = if list == 0 { me.io[t * 3 + 2] } else { me.ia[t * 3 + 2] }
+            let p = at(me, i0)
+            let k = me.v[i0.to_u64()]
+            let fl = k.mat >> 24
+            let a = at(me, i1).sub(p)
+            let b = at(me, i2).sub(p)
+            if a.cross(b).len() < 0.0000001 { continue }
+            let q = ((k.mat & 255) + (if (fl & mesh.PROP) != 0 { 32u32 } else { 0 })).to_u64() * 3
+            let tint = m.v(lin(k.col & 255), lin((k.col >> 8) & 255), lin((k.col >> 16) & 255))
+            let c = m.v(tint.x * means[q], tint.y * means[q + 1], tint.z * means[q + 2]).mul(0.88)
+            if (fl & mesh.GLASS) != 0 { c = m.v(0.05, 0.05, 0.05) }
+            if (fl & mesh.FOLIAGE) != 0 { c = m.v(0.09, 0.13, 0.035) }
+            s.alb.push(c)
+            s.tris.push(Tri { p, a, b, mat: if (fl & mesh.FOLIAGE) != 0 { THIN | LEAFY } else if list == 1 { THIN } else { 0 } })
+        }
+    }
+}
+priv fn lin(c: u32) -> f32 { std.f32.pow(c.to_f32() / 255.0, 2.2) }
+
+@inline priv fn axis(p: m.V3, k: u32) -> f32 { if k == 0 { p.x } else if k == 1 { p.y } else { p.z } }
+
+/// Binned SAH build, iterative.
+pub fn build(mut s: Scene) {
+    let n = s.tris.len()
+    let cen: Vec<m.V3> = Vec.with_capacity<m.V3>(n)
+    let idx: Vec<u32> = Vec.with_capacity<u32>(n)
+    for i in 0..n {
+        let t = s.tris[i]
+        cen.push(t.p.mad(t.a, 0.3333333).mad(t.b, 0.3333333))
+        idx.push(i.to_u32())
+    }
+    let stack = [0u32; 256]
+    let sp: u64 = 1
+    s.nodes.push(Node { lx: 0.0, ly: 0.0, lz: 0.0, a: 0, hx: 0.0, hy: 0.0, hz: 0.0, n: n.to_u32() })
+    while sp > 0 {
+        sp -= 1
+        let ni = stack[sp].to_u64()
+        let first = s.nodes[ni].a
+        let cnt = s.nodes[ni].n
+        let lo = m.v(1e9, 1e9, 1e9)
+        let hi = m.v(-1e9, -1e9, -1e9)
+        let cl = lo
+        let ch = hi
+        for q in first..first + cnt {
+            let i = idx[q.to_u64()].to_u64()
+            let t = s.tris[i]
+            grow(mut lo, mut hi, t.p)
+            grow(mut lo, mut hi, t.p.add(t.a))
+            grow(mut lo, mut hi, t.p.add(t.b))
+            grow(mut cl, mut ch, cen[i])
+        }
+        s.nodes[ni].lx = lo.x
+        s.nodes[ni].ly = lo.y
+        s.nodes[ni].lz = lo.z
+        s.nodes[ni].hx = hi.x
+        s.nodes[ni].hy = hi.y
+        s.nodes[ni].hz = hi.z
+        if cnt <= LEAF { continue }
+        let best = 1e30f32
+        let bk: u32 = 9
+        let bs: u32 = 0
+        for k in 0..3u32 {
+            let c0 = axis(cl, k)
+            let w = axis(ch, k) - c0
+            if w < 0.00001 { continue }
+            let bl = [m.v(1e9, 1e9, 1e9); 12]
+            let bh = [m.v(-1e9, -1e9, -1e9); 12]
+            let bc = [0u32; 12]
+            let step = if cnt > 40000 { 7u32 } else { 1 }
+            let q = first
+            while q < first + cnt {
+                let i = idx[q.to_u64()].to_u64()
+                let t = s.tris[i]
+                let b = ((axis(cen[i], k) - c0) / w * 12.0).to_u32().min(11).to_u64()
+                grow(mut bl[b], mut bh[b], t.p)
+                grow(mut bl[b], mut bh[b], t.p.add(t.a))
+                grow(mut bl[b], mut bh[b], t.p.add(t.b))
+                bc[b] += 1
+                q += step
+            }
+            let ra = [0.0f32; 12]
+            let l2 = m.v(1e9, 1e9, 1e9)
+            let h2 = m.v(-1e9, -1e9, -1e9)
+            let c2: u32 = 0
+            for g in 0..11u64 {
+                let b = 11 - g
+                if bc[b] > 0 {
+                    grow(mut l2, mut h2, bl[b])
+                    grow(mut l2, mut h2, bh[b])
+                }
+                c2 += bc[b]
+                ra[b] = area(l2, h2) * c2.to_f32()
+            }
+            l2 = m.v(1e9, 1e9, 1e9)
+            h2 = m.v(-1e9, -1e9, -1e9)
+            c2 = 0
+            for b in 0..11u64 {
+                if bc[b] > 0 {
+                    grow(mut l2, mut h2, bl[b])
+                    grow(mut l2, mut h2, bh[b])
+                }
+                c2 += bc[b]
+                if c2 == 0 { continue }
+                let cost = area(l2, h2) * c2.to_f32() + ra[b + 1]
+                if cost < best {
+                    best = cost
+                    bk = k
+                    bs = b.to_u32()
+                }
+            }
+        }
+        let mid = first + cnt / 2
+        if bk < 3 {
+            let c0 = axis(cl, bk)
+            let w = axis(ch, bk) - c0
+            let i = first
+            let j = first + cnt
+            while i < j {
+                let b = ((axis(cen[idx[i.to_u64()].to_u64()], bk) - c0) / w * 12.0).to_u32().min(11)
+                if b <= bs { i += 1 } else {
+                    j -= 1
+                    let t = idx[i.to_u64()]
+                    idx[i.to_u64()] = idx[j.to_u64()]
+                    idx[j.to_u64()] = t
+                }
+            }
+            if i > first && i < first + cnt { mid = i }
+        }
+        let l = s.nodes.len().to_u32()
+        s.nodes.push(Node { lx: 0.0, ly: 0.0, lz: 0.0, a: first, hx: 0.0, hy: 0.0, hz: 0.0, n: mid - first })
+        s.nodes.push(Node { lx: 0.0, ly: 0.0, lz: 0.0, a: mid, hx: 0.0, hy: 0.0, hz: 0.0, n: first + cnt - mid })
+        s.nodes[ni].a = l
+        s.nodes[ni].n = 0
+        // smaller half last, so the stack stays shallow
+        let small = if mid - first < cnt / 2 { l } else { l + 1 }
+        stack[sp] = l * 2 + 1 - small
+        stack[sp + 1] = small
+        sp += 2
+    }
+    // reorder triangles to match the leaves
+    let t2: Vec<Tri> = Vec.with_capacity<Tri>(n)
+    let a2: Vec<m.V3> = Vec.with_capacity<m.V3>(n)
+    for i in idx {
+        t2.push(s.tris[i.to_u64()])
+        a2.push(s.alb[i.to_u64()])
+    }
+    s.tris = move t2
+    s.alb = move a2
+}
+@inline priv fn grow(mut lo: m.V3, mut hi: m.V3, p: m.V3) {
+    lo = m.v(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z))
+    hi = m.v(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z))
+}
+@inline priv fn area(a: m.V3, b: m.V3) -> f32 {
+    let d = b.sub(a)
+    if d.x < 0.0 { return 0.0 }
+    d.x * d.y + d.y * d.z + d.z * d.x
+}
+
+/// Nearest hit, or any hit when `any`. Leaves let some rays through at random.
+pub fn trace(s: Scene, o: m.V3, d: m.V3, tmax: f32, any: bool, mut r: m.Rng) -> Hit {
+    let h = Hit { t: tmax, id: 0xffffffff, back: false }
+    let ix = 1.0 / (if d.x.abs() < 1e-9 { 1e-9 } else { d.x })
+    let iy = 1.0 / (if d.y.abs() < 1e-9 { 1e-9 } else { d.y })
+    let iz = 1.0 / (if d.z.abs() < 1e-9 { 1e-9 } else { d.z })
+    let stack = [0u32; 64]
+    let sp: u64 = 1
+    while sp > 0 {
+        sp -= 1
+        let nd = s.nodes[stack[sp].to_u64()]
+        if nd.n == 0 {
+            let da = slab(s.nodes[nd.a.to_u64()], o, ix, iy, iz, h.t)
+            let db = slab(s.nodes[nd.a.to_u64() + 1], o, ix, iy, iz, h.t)
+            if da < 1e29 && db < 1e29 {
+                let near = if da < db { nd.a } else { nd.a + 1 }
+                stack[sp] = nd.a * 2 + 1 - near
+                stack[sp + 1] = near
+                sp += 2
+            } else if da < 1e29 {
+                stack[sp] = nd.a
+                sp += 1
+            } else if db < 1e29 {
+                stack[sp] = nd.a + 1
+                sp += 1
+            }
+            continue
+        }
+        for i in nd.a..nd.a + nd.n {
+            let t = s.tris[i.to_u64()]
+            let pv = d.cross(t.b)
+            let det = t.a.dot(pv)
+            if det.abs() < 1e-12 { continue }
+            let inv = 1.0 / det
+            let tv = o.sub(t.p)
+            let u = tv.dot(pv) * inv
+            if u < 0.0 || u > 1.0 { continue }
+            let qv = tv.cross(t.a)
+            let v = d.dot(qv) * inv
+            if v < 0.0 || u + v > 1.0 { continue }
+            let q = t.b.dot(qv) * inv
+            if q <= 0.0004 || q >= h.t { continue }
+            if (t.mat & LEAFY) != 0 && r.f() < 0.52 { continue }
+            h.t = q
+            h.id = i
+            h.back = det < 0.0 && (t.mat & THIN) == 0
+            if any { return h }
+        }
+    }
+    h
+}
+@inline priv fn slab(n: Node, o: m.V3, ix: f32, iy: f32, iz: f32, tmax: f32) -> f32 {
+    let x0 = (n.lx - o.x) * ix
+    let x1 = (n.hx - o.x) * ix
+    let y0 = (n.ly - o.y) * iy
+    let y1 = (n.hy - o.y) * iy
+    let z0 = (n.lz - o.z) * iz
+    let z1 = (n.hz - o.z) * iz
+    let a = x0.min(x1).max(y0.min(y1)).max(z0.min(z1)).max(0.0)
+    let b = x0.max(x1).min(y0.max(y1)).min(z0.max(z1)).min(tmax)
+    if a <= b { a } else { 1e30 }
+}
+
+priv fn sky(s: Scene, d: m.V3) -> m.V3 {
+    let l = (s.sun.x * s.sun.x + s.sun.z * s.sun.z).sqrt()
+    let sx = s.sun.x / l
+    let sz = s.sun.z / l
+    let ex = d.x * sz - d.z * sx
+    let ez = d.x * sx + d.z * sz
+    let u = std.f32.atan2(ez, ex) / std.f32.TAU
+    if u < 0.0 { u += 1.0 }
+    let v = std.f32.acos(d.y.clamp(-1.0, 1.0)) / std.f32.PI
+    let i = (((v * s.sh.to_f32()).to_u32().min(s.sh - 1) * s.sw + (u * s.sw.to_f32()).to_u32().min(s.sw - 1)) * 3).to_u64()
+    m.v(s.sky[i], s.sky[i + 1], s.sky[i + 2])
+}
+priv fn hemi(n: m.V3, u1: f32, u2: f32) -> m.V3 {
+    let r = u1.sqrt()
+    let a = u2 * std.f32.TAU
+    let t = (if n.x.abs() > 0.6 { m.v(0.0, 1.0, 0.0) } else { m.v(1.0, 0.0, 0.0) }).cross(n).norm()
+    let b = n.cross(t)
+    t.mul(r * std.f32.cos(a)).mad(b, r * std.f32.sin(a)).mad(n, (1.0 - u1).max(0.0).sqrt()).norm()
+}
+@inline priv fn sunward(s: Scene, mut r: m.Rng) -> m.V3 {
+    // a sun half a degree wide, a touch more for the glow around it
+    s.sun.add(m.v(r.r(-1.0, 1.0), r.r(-1.0, 1.0), r.r(-1.0, 1.0)).mul(0.0075)).norm()
+}
+
+@derive(Copy)
+pub struct Lit { pub e: m.V3, pub vis: f32, pub ok: bool }
+
+/// Indirect irradiance and sun visibility at a surface point.
+pub fn light(s: Scene, p: m.V3, n: m.V3, both: bool, spp: u32, mut r: m.Rng) -> Lit {
+    let e = m.v(0.0, 0.0, 0.0)
+    let bad: u32 = 0
+    let g = (spp.to_f32()).sqrt().to_u32().max(1)
+    let tot = g * g
+    let o0 = p.mad(n, 0.004)
+    for i in 0..tot {
+        let u1 = ((i % g).to_f32() + r.f()) / g.to_f32()
+        let u2 = ((i / g).to_f32() + r.f()) / g.to_f32()
+        let nn = if both && (i & 1) == 1 { n.mul(-1.0) } else { n }
+        let d = hemi(nn, u1, u2)
+        let o = if both { p.mad(nn, 0.01) } else { o0 }
+        let thr = m.v(1.0, 1.0, 1.0)
+        for b in 0..4u32 {
+            let h = trace(s, o, d, 1e9, false, mut r)
+            if h.id == 0xffffffff {
+                let l = sky(s, d)
+                e = m.v(e.x + thr.x * l.x, e.y + thr.y * l.y, e.z + thr.z * l.z)
+                break
+            }
+            if h.back {
+                if b == 0 { bad += 1 }
+                break
+            }
+            let t = s.tris[h.id.to_u64()]
+            let hn = t.a.cross(t.b).norm()
+            if hn.dot(d) > 0.0 { hn = hn.mul(-1.0) }
+            let a = s.alb[h.id.to_u64()]
+            thr = m.v(thr.x * a.x, thr.y * a.y, thr.z * a.z)
+            let q = o.mad(d, h.t).mad(hn, 0.004)
+            let sd = sunward(s, mut r)
+            let c = hn.dot(sd)
+            if c > 0.0 && trace(s, q, sd, 1e9, true, mut r).id == 0xffffffff {
+                let k = c / std.f32.PI
+                e = m.v(e.x + thr.x * s.esun.x * k, e.y + thr.y * s.esun.y * k, e.z + thr.z * s.esun.z * k)
+            }
+            if b >= 1 {
+                let c = thr.x.max(thr.y).max(thr.z)
+                if r.f() > c { break }
+                thr = thr.mul(1.0 / c)
+            }
+            o = q
+            d = hemi(hn, r.f(), r.f())
+        }
+    }
+    let ns: u32 = if spp > 20 { 12 } else { 6 }
+    let v: u32 = 0
+    if both || n.dot(s.sun) > 0.0 { for i in 0..ns { if trace(s, if both { p.mad(s.sun, 0.02) } else { o0 }, sunward(s, mut r), 1e9, true, mut r).id == 0xffffffff { v += 1 } } }
+    Lit { e: e.mul(std.f32.PI / tot.to_f32()), vis: v.to_f32() / ns.to_f32(), ok: bad * 5 < tot }
+}
+
+priv fn enc(x: f32, top: f32) -> u8 { (std.f32.pow((x / top).clamp(0.0, 1.0), 1.0 / 2.6) * 255.0 + 0.5).to_u8() }
+
+/// Bake every `step`-th chart starting at `first`, writing rgb = indirect, a = sun visibility into the atlas.
+pub fn charts(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, top: f32, mut out: [u8]) {
+    let ci = first
+    while ci.to_u64() < me.charts.len() {
+        let c = me.charts[ci.to_u64()]
+        let r = m.Rng { s: m.hash(ci) }
+        let w = c.w
+        let h = c.h
+        let buf: Vec<Lit> = Vec.with_capacity<Lit>((w * h).to_u64())
+        for y in 0..h { for x in 0..w {
+            // sample away from the exact border so that corner texels do not sit inside the neighbouring wall
+            let fs = (x.to_f32() / (w - 1).to_f32()).clamp(0.0, 1.0)
+            let ft = (y.to_f32() / (h - 1).to_f32()).clamp(0.0, 1.0)
+            let ea = (0.012 / c.a.len()).min(0.2)
+            let eb = (0.012 / c.b.len()).min(0.2)
+            let p = c.p.mad(c.a, fs.clamp(ea, 1.0 - ea)).mad(c.b, ft.clamp(eb, 1.0 - eb))
+            buf.push(light(s, p, c.n, false, spp, mut r))
+        } }
+        // buried texels borrow from their visible neighbours
+        for pass in 0..10u32 {
+            let todo: u32 = 0
+            let nx: Vec<Lit> = []
+            for i in buf { nx.push(i) }
+            for y in 0..h { for x in 0..w {
+                let i = (y * w + x).to_u64()
+                if buf[i].ok { continue }
+                let e = m.v(0.0, 0.0, 0.0)
+                let v = 0.0f32
+                let k = 0.0f32
+                for q in 0..4u32 {
+                    if q == 0 && x == 0 || q == 1 && x + 1 == w || q == 2 && y == 0 || q == 3 && y + 1 == h { continue }
+                    let j = match q { 0 => i - 1, 1 => i + 1, 2 => i - w.to_u64(), _ => i + w.to_u64() }
+                    if buf[j].ok {
+                        e = e.add(buf[j].e)
+                        v += buf[j].vis
+                        k += 1.0
+                    }
+                }
+                if k > 0.0 { nx[i] = Lit { e: e.mul(1.0 / k), vis: v / k, ok: true } } else { todo += 1 }
+            } }
+            buf = move nx
+            if todo == 0 { break }
+        }
+        for y in 0..h { for x in 0..w {
+            let e = m.v(0.0, 0.0, 0.0)
+            let v = 0.0f32
+            let k = 0.0f32
+            let here = buf[(y * w + x).to_u64()]
+            let hl = here.e.x + here.e.y + here.e.z
+            for dy in 0..3u32 { for dx in 0..3u32 {
+                if x + dx < 1 || y + dy < 1 || x + dx > w || y + dy > h { continue }
+                let b = buf[((y + dy - 1) * w + x + dx - 1).to_u64()]
+                let bl = b.e.x + b.e.y + b.e.z
+                // edge-stopping: keep contact shadows, average out the grain
+                let g = (if dx == 1 { 2.0f32 } else { 1.0 }) * (if dy == 1 { 2.0f32 } else { 1.0 }) * std.f32.exp(-(bl - hl).abs() / (hl * 0.35 + 0.02))
+                e = e.mad(b.e, g)
+                v += b.vis * g
+                k += g
+            } }
+            let o = (((c.y + y) * me.lw + c.x + x) * 4).to_u64()
+            out[o] = enc(e.x / k, top)
+            out[o + 1] = enc(e.y / k, top)
+            out[o + 2] = enc(e.z / k, top)
+            out[o + 3] = (v / k * 255.0 + 0.5).to_u8()
+        } }
+        ci += step
+    }
+}
+/// The single-texel vertices.
+pub fn points(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, top: f32, mut out: [u8]) {
+    let t: u32 = 0
+    for i in 0..me.r.len() {
+        if me.r[i].chart != 0xffffffff { continue }
+        let q = t
+        t += 1
+        if (q / 64) % step != first { continue }
+        let v = me.v[i]
+        let fl = v.mat >> 24
+        let r = m.Rng { s: m.hash(q + 77) }
+        let l = light(s, m.v(v.x, v.y, v.z), mesh.unpack_n(v.n), (fl & (mesh.CLOTH | mesh.FOLIAGE)) != 0, spp, mut r)
+        let o = ((me.vt0 * me.lw + q) * 4).to_u64()
+        // a vertex buried in its neighbour is better dim than black
+        let e = if l.ok { l.e } else { l.e.add(m.v(0.10, 0.11, 0.12)) }
+        out[o] = enc(e.x, top)
+        out[o + 1] = enc(e.y, top)
+        out[o + 2] = enc(e.z, top)
+        out[o + 3] = (l.vis * 255.0 + 0.5).to_u8()
+    }
+}

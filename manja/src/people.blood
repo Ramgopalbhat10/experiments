@@ -1,0 +1,73 @@
+/// Townspeople, built for being seen from the next roof over or from three floors up.
+namespace people
+
+const SKIN: [u32; 4] = [0x8a5a3c, 0x6f452c, 0xa06a48, 0x7c4f34]
+const TOPS: [u32; 10] = [0xf0ebe0, 0xc23a34, 0x2f6fa8, 0xe2a52e, 0x3f8a5f, 0xd86a9a, 0x8c97a6, 0x5a2f6a, 0xe8d8b0, 0x27303c]
+
+/// pose: 0 standing, 1 flying a kite (arms up, leaning back), 2 pointing at the sky, 3 walking
+pub fn person(mut w: kit.World, f: mesh.Fr, pose: u32) {
+    let woman = w.rng.chance(0.42)
+    let s = (if woman { 0.94f32 } else { 1.0 }) * w.rng.r(0.94, 1.04)
+    let skin = kit.plain(SKIN[w.rng.n(4).to_u64()], 0)
+    let cloth = mesh.Mat { wear: 0, scale: 2.0, ..kit.mat(kit.LINEN, TOPS[w.rng.n(10).to_u64()]) }
+    let low = mesh.Mat { tint: m.hex(if woman { TOPS[w.rng.n(10).to_u64()] } else { [0x2a3040u32, 0xe6e0d2, 0x4a4038, 0x39465a][w.rng.n(4).to_u64()] }), ..cloth }
+    let hair = kit.plain(0x14100e, mesh.GLOSS)
+    let lean = if pose == 1 { -0.10f32 } else { 0.0 }
+    let g = mesh.Fr { o: f.o, r: f.r.mul(s), u: f.u.mad(f.n, lean).norm().mul(s), n: f.n.mul(s * 0.68) }
+    let step = if pose == 3 { 0.20f32 } else { 0.06 }
+    if woman {
+        w.me.lathe(g, [0.25, 0.02, 0.24, 0.05, 0.19, 0.55, 0.20, 0.86, 0.165, 1.02], 12, low)
+        w.me.lathe(g, [0.170, 0.98, 0.155, 1.08, 0.185, 1.26, 0.19, 1.36, 0.10, 1.45, 0.055, 1.48], 12, cloth)
+        // the end of the sari over the shoulder
+        w.cloth(g.at(-0.17, 1.44, -0.16), f.r.mad(f.n, -0.15), 0.30, 0.78, 9, 0xe8b23a)
+    } else {
+        for q in 0..2u32 {
+            let x = -0.095 + 0.19 * q.to_f32()
+            let z = if q == 0 { step } else { -step }
+            w.me.rod(g.at(x, 0.05, z * 1.4), g.at(x, 0.50, z * 0.9 + 0.03), 0.062, 0.078, 8, low)
+            w.me.rod(g.at(x, 0.50, z * 0.9 + 0.03), g.at(x * 0.9, 0.95, 0.0), 0.078, 0.100, 8, low)
+            w.me.box(mesh.Fr { o: g.at(x, 0.0, z * 1.4), r: f.r, u: f.u, n: f.n }, -0.045, 0.045, 0.0, 0.075, -0.09, 0.16, kit.plain(0x2a1c14, 0), mesh.ALL)
+        }
+        let hem = if w.rng.chance(0.4) { 0.56f32 } else { 0.84 }
+        w.me.lathe(g, [0.205, hem, 0.19, 0.95, 0.165, 1.08, 0.205, 1.30, 0.20, 1.38, 0.09, 1.46, 0.060, 1.49], 12, cloth)
+    }
+    w.me.rod(g.at(0.0, 1.44, 0.0), g.at(0.0, 1.56, 0.01), 0.050, 0.047, 8, skin)
+    let h = mesh.Fr { o: g.at(0.0, 1.52, 0.03), r: f.r.mul(s), u: f.u.mad(f.n, if pose == 0 || pose == 3 { 0.0 } else { -0.35 }).norm().mul(s), n: f.n.mul(s * 1.16) }
+    w.me.lathe(h, [0.03, 0.0, 0.058, 0.03, 0.074, 0.09, 0.077, 0.14, 0.066, 0.19, 0.035, 0.22, 0.001, 0.228], 12, skin)
+    w.me.lathe(h.moved(0.0, 0.008, -0.018), [0.066, 0.09, 0.082, 0.13, 0.076, 0.185, 0.044, 0.225, 0.001, 0.236], 12, hair)
+    if woman { w.me.lathe(h.moved(0.0, 0.06, -0.085), [0.001, -0.02, 0.036, 0.01, 0.036, 0.04, 0.001, 0.07], 8, hair) }
+    for q in 0..2u32 {
+        let sx = if q == 0 { -1.0f32 } else { 1.0 }
+        let sh = g.at(0.185 * sx, 1.37, 0.0)
+        let el = if pose == 1 { g.at(0.26 * sx, 1.24, 0.36) } else if pose == 2 && q == 1 { g.at(0.33, 1.55, 0.22) } else { g.at(0.25 * sx, 1.10, if pose == 3 { 0.16 * sx } else { -0.04 }) }
+        let ha = if pose == 1 { g.at(0.10 * sx, 1.50 + 0.10 * sx, 0.60) } else if pose == 2 && q == 1 { g.at(0.36, 1.84, 0.50) } else { g.at(0.24 * sx, 0.86, if pose == 3 { 0.34 * sx } else { 0.08 }) }
+        w.me.rod(sh, el, 0.052, 0.042, 7, cloth)
+        w.me.rod(el, ha, 0.034, 0.026, 7, skin)
+        w.me.lathe(mesh.Fr.yaw(ha, 0.0), [0.001, -0.045, 0.032, -0.02, 0.034, 0.02, 0.001, 0.05], 7, skin)
+    }
+}
+
+/// Auto-rickshaw: yellow-topped, black-and-green bodied, parked or moving.
+pub fn auto(mut w: kit.World, f: mesh.Fr) {
+    let body = mesh.Mat { wear: 50, reveal: kit.RUST, ..kit.metal(0xe8b81c) }
+    let dark = kit.plain(0x1a1a1a, mesh.GLOSS)
+    let glass = kit.plain(0x20282c, mesh.GLASS)
+    w.me.cbox(f, -0.62, 0.62, 0.28, 0.80, -1.25, 0.25, 0.05, body)
+    w.me.cbox(f, -0.48, 0.48, 0.28, 0.72, 0.25, 0.95, 0.06, body)
+    w.me.rod(f.at(0.0, 0.55, 0.85), f.at(0.0, 1.02, 0.72), 0.22, 0.14, 10, body)
+    w.me.cbox(f, -0.62, 0.62, 0.80, 1.45, -1.27, -1.18, 0.02, dark)
+    w.me.cbox(f, -0.66, 0.66, 1.62, 1.74, -1.30, 0.72, 0.05, mesh.Mat { wear: 20, reveal: kit.DIRTY, ..kit.mat(kit.LINEN, 0xd8a81a) })
+    w.me.box(f, -0.64, 0.64, 1.40, 1.64, -1.29, 0.70, dark, mesh.SIDES)
+    w.me.quad(f.at(-0.55, 0.95, 0.86), f.r.mul(1.10), f.u.mul(0.70).mad(f.n, -0.20), glass)
+    w.me.cbox(f, -0.50, 0.50, 0.80, 0.95, -1.15, -0.55, 0.03, kit.plain(0x5a2a20, mesh.GLOSS))
+    for q in 0..4u32 { w.me.rod(f.at(if (q & 1) == 0 { -0.60 } else { 0.60 }, 0.78, if q < 2 { -1.20 } else { 0.62 }), f.at(if (q & 1) == 0 { -0.60 } else { 0.60 }, 1.62, if q < 2 { -1.20 } else { 0.55 }), 0.022, 0.022, 6, dark) }
+    for q in 0..3u32 {
+        let x = [-0.60f32, 0.60, 0.0][q.to_u64()]
+        let z = [-0.85f32, -0.85, 0.98][q.to_u64()]
+        w.me.rod(f.at(x - 0.06, 0.23, z), f.at(x + 0.06, 0.23, z), 0.23, 0.23, 14, dark)
+        let e = mesh.Fr { o: f.at(x + 0.06, 0.23, z), r: f.n, u: f.r, n: f.u }
+        w.me.lathe(e, [0.23, 0.0, 0.12, 0.01, 0.11, -0.02, 0.0, -0.02], 14, kit.plain(0x8a8a86, mesh.GLOSS))
+        let e2 = mesh.Fr { o: f.at(x - 0.06, 0.23, z), r: f.u, u: f.r.mul(-1.0), n: f.n }
+        w.me.lathe(e2, [0.23, 0.0, 0.12, 0.01, 0.11, -0.02, 0.0, -0.02], 14, kit.plain(0x8a8a86, mesh.GLOSS))
+    }
+}

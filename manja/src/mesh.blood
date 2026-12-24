@@ -1,0 +1,497 @@
+/// Static geometry: vertices, lightmap charts and the primitives every building is made of.
+namespace mesh
+
+/// One vertex, 36 bytes, uploaded as is.
+@derive(Copy) @repr(C)
+pub struct Vtx {
+    pub x: f32, pub y: f32, pub z: f32
+    pub n: u32            // snorm8 normal, w = wind weight
+    pub u: f32, pub v: f32
+    pub lm: u32           // unorm16 x 2 lightmap uv
+    pub col: u32          // rgb tint, a = grime
+    pub mat: u32          // layer | reveal << 8 | wear << 16 | flags << 24
+}
+
+pub const FOLIAGE: u32 = 1
+pub const DECAL: u32 = 2
+pub const CLOTH: u32 = 4
+pub const METAL: u32 = 8
+pub const GLOSS: u32 = 16
+pub const GLASS: u32 = 32
+pub const PROP: u32 = 64
+pub const FLOOR: u32 = 128
+
+/// Surface description. `g0`/`g1` are grime at the bottom and top edge of a panel.
+@derive(Copy)
+pub struct Mat {
+    pub layer: u32 = 0, pub reveal: u32 = 5, pub tint: u32 = 0xffffff, pub wear: u32 = 40, pub flags: u32 = 0
+    pub dens: f32 = 1.0, pub g0: f32 = 0.0, pub g1: f32 = 0.0, pub wind: f32 = 0.0, pub scale: f32 = 1.0
+}
+
+/// Where a vertex samples the lightmap: a point in a chart, or a texel of its own.
+@derive(Copy)
+pub struct Ref { pub chart: u32, pub s: f32 = 0.0, pub t: f32 = 0.0 }
+
+@derive(Copy)
+pub struct Chart { pub p: m.V3, pub a: m.V3, pub b: m.V3, pub n: m.V3, pub w: u32, pub h: u32, pub x: u32 = 0, pub y: u32 = 0 }
+
+@derive(Copy)
+pub struct Chunk { pub list: u32, pub first: u32, pub count: u32, pub x0: f32, pub y0: f32, pub z0: f32, pub x1: f32, pub y1: f32, pub z1: f32 }
+
+pub struct Mesh {
+    pub v: Vec<Vtx>, pub r: Vec<Ref>, pub charts: Vec<Chart>
+    pub io: Vec<u32>, pub ia: Vec<u32>, pub id: Vec<u32>   // opaque, alpha-tested, decals
+    pub chunks: Vec<Chunk>
+    pub dens: f32 = 4.0
+    pub lw: u32 = 4096, pub lh: u32 = 0, pub vt0: u32 = 0
+}
+
+/// A local frame: `r` right, `u` up, `n` out of the wall.
+@derive(Copy)
+pub struct Fr { pub o: m.V3, pub r: m.V3, pub u: m.V3, pub n: m.V3 }
+
+const NOCHART: u32 = 0xffffffff
+
+pub fn Mesh.new() -> Mesh { Mesh { v: [], r: [], charts: [], io: [], ia: [], id: [], chunks: [] } }
+
+pub fn Fr.yaw(o: m.V3, a: f32) -> Fr {
+    let c = std.f32.cos(a)
+    let s = std.f32.sin(a)
+    Fr { o, r: m.v(c, 0.0, -s), u: m.v(0.0, 1.0, 0.0), n: m.v(s, 0.0, c) }
+}
+@inline pub fn Fr.at(f: Fr, x: f32, y: f32, z: f32) -> m.V3 {
+    m.V3 { x: f.o.x + f.r.x * x + f.u.x * y + f.n.x * z, y: f.o.y + f.r.y * x + f.u.y * y + f.n.y * z, z: f.o.z + f.r.z * x + f.u.z * y + f.n.z * z }
+}
+@inline pub fn Fr.dir(f: Fr, d: m.V3) -> m.V3 { f.r.mul(d.x).mad(f.u, d.y).mad(f.n, d.z) }
+@inline pub fn Fr.moved(f: Fr, x: f32, y: f32, z: f32) -> Fr { Fr { o: f.at(x, y, z), ..f } }
+/// Quarter turns about up: 1 faces the old +r, 2 the back, 3 the old -r.
+pub fn Fr.turn(f: Fr, k: u32) -> Fr {
+    match k & 3 {
+        0 => f,
+        1 => Fr { o: f.o, r: f.n.mul(-1.0), u: f.u, n: f.r },
+        2 => Fr { o: f.o, r: f.r.mul(-1.0), u: f.u, n: f.n.mul(-1.0) },
+        _ => Fr { o: f.o, r: f.n, u: f.u, n: f.r.mul(-1.0) },
+    }
+}
+pub fn Fr.rot(f: Fr, a: f32) -> Fr {
+    let c = std.f32.cos(a)
+    let s = std.f32.sin(a)
+    Fr { o: f.o, r: f.r.mul(c).mad(f.n, -s), u: f.u, n: f.n.mul(c).mad(f.r, s) }
+}
+
+pub fn pack_n(n: m.V3, w: f32) -> u32 {
+    let x = (n.x * 127.0).round().to_i32().to_u32() & 255
+    let y = (n.y * 127.0).round().to_i32().to_u32() & 255
+    let z = (n.z * 127.0).round().to_i32().to_u32() & 255
+    let a = (w.clamp(0.0, 1.0) * 127.0).to_u32()
+    x | (y << 8) | (z << 16) | (a << 24)
+}
+@inline pub fn unpack_n(p: u32) -> m.V3 {
+    let x = ((p & 255) << 24).to_i32().to_f32()
+    let y = ((p & 0xff00) << 16).to_i32().to_f32()
+    let z = ((p & 0xff0000) << 8).to_i32().to_f32()
+    m.v(x, y, z).norm()
+}
+
+@inline pub fn Mat.word(k: Mat) -> u32 { (k.layer & 255) | ((k.reveal & 255) << 8) | (k.wear.min(255) << 16) | (k.flags << 24) }
+
+pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32, r: Ref) -> u32 {
+    let id = me.v.len().to_u32()
+    let a = (g.clamp(0.0, 1.0) * 255.0).to_u32()
+    me.v.push(Vtx { x: p.x, y: p.y, z: p.z, n: pack_n(n, k.wind), u: u * k.scale, v: v * k.scale, lm: 0, col: (k.tint & 0xffffff) | (a << 24), mat: k.word() })
+    me.r.push(r)
+    id
+}
+/// A vertex that owns a single lightmap texel.
+@inline pub fn Mesh.vl(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32) -> u32 { me.vert(p, n, u, v, k, g, Ref { chart: NOCHART }) }
+
+pub fn Mesh.tri(mut me: Mesh, a: u32, b: u32, c: u32, k: Mat) {
+    if (k.flags & DECAL) != 0 && (k.flags & CLOTH) == 0 {
+        me.id.push(a)
+        me.id.push(b)
+        me.id.push(c)
+    } else if (k.flags & (FOLIAGE | CLOTH)) != 0 {
+        me.ia.push(a)
+        me.ia.push(b)
+        me.ia.push(c)
+    } else {
+        me.io.push(a)
+        me.io.push(b)
+        me.io.push(c)
+    }
+}
+
+pub fn Mesh.chart(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, n: m.V3, dens: f32) -> u32 {
+    let d = me.dens * dens
+    let w = (a.len() * d).ceil().clamp(1.0, 220.0).to_u32() + 1
+    let h = (b.len() * d).ceil().clamp(1.0, 220.0).to_u32() + 1
+    me.charts.push(Chart { p, a, b, n, w, h })
+    me.charts.len().to_u32() - 1
+}
+
+/// Planar panel from corner `p` along `a` and `b`; faces a x b. `ua`, `ub` offset the texture.
+pub fn Mesh.quad_at(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, ua: f32, ub: f32, k: Mat) {
+    let n = a.cross(b).norm()
+    let c = me.chart(p, a, b, n, k.dens)
+    let la = a.len()
+    let lb = b.len()
+    let i0 = me.vert(p, n, ua, ub, k, k.g0, Ref { chart: c })
+    let i1 = me.vert(p.add(a), n, ua + la, ub, k, k.g0, Ref { chart: c, s: 1.0 })
+    let i2 = me.vert(p.add(a).add(b), n, ua + la, ub + lb, k, k.g1, Ref { chart: c, s: 1.0, t: 1.0 })
+    let i3 = me.vert(p.add(b), n, ua, ub + lb, k, k.g1, Ref { chart: c, t: 1.0 })
+    me.tri(i0, i1, i2, k)
+    me.tri(i0, i2, i3, k)
+}
+/// Panel textured continuously with its neighbours in the same plane.
+pub fn Mesh.quad(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, k: Mat) { me.quad_at(p, a, b, p.dot(a.norm()), p.dot(b.norm()), k) }
+
+/// Panel with explicit atlas uv.
+pub fn Mesh.quad_uv(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, u0: f32, v0: f32, u1: f32, v1: f32, k: Mat) {
+    let n = a.cross(b).norm()
+    let c = me.chart(p, a, b, n, k.dens)
+    let i0 = me.vert(p, n, u0, v0, k, k.g0, Ref { chart: c })
+    let i1 = me.vert(p.add(a), n, u1, v0, k, k.g0, Ref { chart: c, s: 1.0 })
+    let i2 = me.vert(p.add(a).add(b), n, u1, v1, k, k.g1, Ref { chart: c, s: 1.0, t: 1.0 })
+    let i3 = me.vert(p.add(b), n, u0, v1, k, k.g1, Ref { chart: c, t: 1.0 })
+    me.tri(i0, i1, i2, k)
+    me.tri(i0, i2, i3, k)
+}
+
+pub const PX: u32 = 1
+pub const NX: u32 = 2
+pub const PY: u32 = 4
+pub const NY: u32 = 8
+pub const PZ: u32 = 16
+pub const NZ: u32 = 32
+pub const ALL: u32 = 63
+pub const SIDES: u32 = 51
+
+/// Rectangle in the wall plane at depth z, facing out.
+pub fn Mesh.panel(mut me: Mesh, f: Fr, x0: f32, y0: f32, x1: f32, y1: f32, z: f32, k: Mat) {
+    if x1 - x0 < 0.001 || y1 - y0 < 0.001 { return }
+    me.quad(f.at(x0, y0, z), f.r.mul(x1 - x0), f.u.mul(y1 - y0), k)
+}
+pub fn Mesh.box(mut me: Mesh, f: Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, k: Mat, faces: u32) {
+    let dx = f.r.mul(x1 - x0)
+    let dy = f.u.mul(y1 - y0)
+    let dz = f.n.mul(z1 - z0)
+    if (faces & PZ) != 0 { me.quad(f.at(x0, y0, z1), dx, dy, k) }
+    if (faces & NZ) != 0 { me.quad(f.at(x1, y0, z0), dx.mul(-1.0), dy, k) }
+    if (faces & PX) != 0 { me.quad(f.at(x1, y0, z1), dz.mul(-1.0), dy, k) }
+    if (faces & NX) != 0 { me.quad(f.at(x0, y0, z0), dz, dy, k) }
+    let kt = Mat { g0: k.g1, g1: k.g1, ..k }
+    if (faces & PY) != 0 { me.quad(f.at(x0, y1, z1), dx, dz.mul(-1.0), kt) }
+    if (faces & NY) != 0 { me.quad(f.at(x0, y0, z0), dx, dz, Mat { g0: 0.0, g1: 0.0, ..k }) }
+}
+priv fn Mesh.strip(mut me: Mesh, a: m.V3, b: m.V3, c: m.V3, d: m.V3, n: m.V3, k: Mat) {
+    let l = b.sub(a).len()
+    let i0 = me.vl(a, n, 0.0, 0.0, k, k.g1)
+    let i1 = me.vl(b, n, l, 0.0, k, k.g1)
+    let i2 = me.vl(c, n, l, 0.03, k, k.g1)
+    let i3 = me.vl(d, n, 0.0, 0.03, k, k.g1)
+    me.tri(i0, i1, i2, k)
+    me.tri(i0, i2, i3, k)
+}
+/// Box whose top and upright edges are eased by `c`, so they catch the light like real plaster does.
+pub fn Mesh.cbox(mut me: Mesh, f: Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, c: f32, k: Mat) {
+    let t = y1 - c
+    let kt = Mat { g0: k.g1, g1: k.g1, ..k }
+    me.quad(f.at(x0 + c, y0, z1), f.r.mul(x1 - x0 - 2.0 * c), f.u.mul(t - y0), k)
+    me.quad(f.at(x1 - c, y0, z0), f.r.mul(x0 - x1 + 2.0 * c), f.u.mul(t - y0), k)
+    me.quad(f.at(x1, y0, z1 - c), f.n.mul(z0 - z1 + 2.0 * c), f.u.mul(t - y0), k)
+    me.quad(f.at(x0, y0, z0 + c), f.n.mul(z1 - z0 - 2.0 * c), f.u.mul(t - y0), k)
+    me.quad(f.at(x0 + c, y1, z1 - c), f.r.mul(x1 - x0 - 2.0 * c), f.n.mul(z0 - z1 + 2.0 * c), kt)
+    let up = f.u
+    me.strip(f.at(x0 + c, t, z1), f.at(x1 - c, t, z1), f.at(x1 - c, y1, z1 - c), f.at(x0 + c, y1, z1 - c), f.n.add(up).norm(), k)
+    me.strip(f.at(x1 - c, t, z0), f.at(x0 + c, t, z0), f.at(x0 + c, y1, z0 + c), f.at(x1 - c, y1, z0 + c), up.sub(f.n).norm(), k)
+    me.strip(f.at(x1, t, z1 - c), f.at(x1, t, z0 + c), f.at(x1 - c, y1, z0 + c), f.at(x1 - c, y1, z1 - c), f.r.add(up).norm(), k)
+    me.strip(f.at(x0, t, z0 + c), f.at(x0, t, z1 - c), f.at(x0 + c, y1, z1 - c), f.at(x0 + c, y1, z0 + c), up.sub(f.r).norm(), k)
+    me.strip(f.at(x0 + c, y0, z1), f.at(x0 + c, t, z1), f.at(x0, t, z1 - c), f.at(x0, y0, z1 - c), f.n.sub(f.r).norm(), k)
+    me.strip(f.at(x1, y0, z1 - c), f.at(x1, t, z1 - c), f.at(x1 - c, t, z1), f.at(x1 - c, y0, z1), f.n.add(f.r).norm(), k)
+    me.strip(f.at(x1 - c, y0, z0), f.at(x1 - c, t, z0), f.at(x1, t, z0 + c), f.at(x1, y0, z0 + c), f.r.sub(f.n).norm(), k)
+    me.strip(f.at(x0, y0, z0 + c), f.at(x0, t, z0 + c), f.at(x0 + c, t, z0), f.at(x0 + c, y0, z0), f.r.add(f.n).mul(-1.0).norm(), k)
+}
+
+/// Surface of revolution about the frame's up axis. `prof` holds (radius, height) pairs, bottom to top.
+/// Neighbouring points closer than 1 mm in both start a hard edge.
+pub fn Mesh.lathe(mut me: Mesh, f: Fr, prof: [f32], seg: u32, k: Mat) {
+    let np = prof.len() / 2
+    let vv = 0.0f32
+    for j in 0..np - 1 {
+        let r0 = prof[j * 2]
+        let y0 = prof[j * 2 + 1]
+        let r1 = prof[j * 2 + 2]
+        let y1 = prof[j * 2 + 3]
+        let dl = ((r1 - r0) * (r1 - r0) + (y1 - y0) * (y1 - y0)).sqrt()
+        if dl < 0.0005 { continue }
+        // smooth across joints that bend less than ~50 degrees
+        let nr = (y1 - y0) / dl
+        let ny = (r0 - r1) / dl
+        let ar = nr
+        let ay = ny
+        let br = nr
+        let by = ny
+        if j > 0 {
+            let er = r0 - prof[j * 2 - 2]
+            let ey = y0 - prof[j * 2 - 1]
+            let el = (er * er + ey * ey).sqrt()
+            if el > 0.0005 && (ey * nr - er * ny) / el > 0.62 {
+                ar = nr + ey / el
+                ay = ny - er / el
+            }
+        }
+        if j + 2 < np {
+            let er = prof[j * 2 + 4] - r1
+            let ey = prof[j * 2 + 5] - y1
+            let el = (er * er + ey * ey).sqrt()
+            if el > 0.0005 && (ey * nr - er * ny) / el > 0.62 {
+                br = nr + ey / el
+                by = ny - er / el
+            }
+        }
+        let base = me.v.len().to_u32()
+        for i in 0..=seg {
+            let a = i.to_f32() / seg.to_f32() * std.f32.TAU
+            let c = std.f32.cos(a)
+            let s = std.f32.sin(a)
+            let uu = i.to_f32() / seg.to_f32() * std.f32.TAU * r0.max(r1)
+            me.vl(f.at(c * r0, y0, s * r0), f.dir(m.v(c * ar, ay, s * ar)).norm(), uu, vv, k, k.g0)
+            me.vl(f.at(c * r1, y1, s * r1), f.dir(m.v(c * br, by, s * br)).norm(), uu, vv + dl, k, k.g1)
+        }
+        for i in 0..seg {
+            let q = base + i * 2
+            me.tri(q, q + 1, q + 3, k)
+            me.tri(q, q + 3, q + 2, k)
+        }
+        vv += dl
+    }
+}
+
+/// Round bar between two points.
+pub fn Mesh.rod(mut me: Mesh, a: m.V3, b: m.V3, r0: f32, r1: f32, seg: u32, k: Mat) {
+    let d = b.sub(a)
+    let l = d.len()
+    let u = d.norm()
+    let t = if u.y.abs() > 0.9 { m.v(1.0, 0.0, 0.0) } else { m.v(0.0, 1.0, 0.0) }
+    let r = u.cross(t).norm()
+    let n = r.cross(u)
+    let base = me.v.len().to_u32()
+    for i in 0..=seg {
+        let g = i.to_f32() / seg.to_f32() * std.f32.TAU
+        let q = r.mul(std.f32.cos(g)).mad(n, std.f32.sin(g))
+        me.vl(a.mad(q, r0), q, i.to_f32() / seg.to_f32() * std.f32.TAU * r0, 0.0, k, k.g0)
+        me.vl(b.mad(q, r1), q, i.to_f32() / seg.to_f32() * std.f32.TAU * r0, l, k, k.g1)
+    }
+    for i in 0..seg {
+        let q = base + i * 2
+        me.tri(q, q + 3, q + 1, k)
+        me.tri(q, q + 2, q + 3, k)
+    }
+}
+/// Sagging wire from a to b, a flat ribbon pair is too thin to matter so it is a 3-sided rod.
+pub fn Mesh.wire(mut me: Mesh, a: m.V3, b: m.V3, sag: f32, r: f32, n: u32, k: Mat) {
+    let prev = a
+    // wear 1 marks a cable; the reveal byte carries its radius so the shader can keep it a pixel wide
+    let kw = Mat { wear: 1, reveal: (r * 2000.0).round().clamp(1.0, 255.0).to_u32(), ..k }
+    for i in 1..=n {
+        let t = i.to_f32() / n.to_f32()
+        let p = a.lerp(b, t)
+        p.y -= sag * 4.0 * t * (1.0 - t)
+        me.rod(prev, p, r, r, 3, kw)
+        prev = p
+    }
+}
+
+/// Corrugated sheet: waves run along `b`, spaced along `a`.
+pub fn Mesh.sheet(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, amp: f32, pitch: f32, k: Mat) {
+    let n = a.cross(b).norm()
+    let ad = a.norm()
+    let la = a.len()
+    let lb = b.len()
+    let c = me.chart(p.mad(n, amp), a, b, n, k.dens)
+    let seg = (la / pitch * 6.0).ceil().to_u32().max(2)
+    let base = me.v.len().to_u32()
+    for i in 0..=seg {
+        let s = i.to_f32() / seg.to_f32()
+        let w = s * la / pitch * std.f32.TAU
+        let q = p.mad(a, s).mad(n, std.f32.sin(w) * amp)
+        let nn = n.mad(ad, -std.f32.cos(w) * amp * std.f32.TAU / pitch).norm()
+        me.vert(q, nn, s * la, 0.0, k, k.g0, Ref { chart: c, s })
+        me.vert(q.add(b), nn, s * la, lb, k, k.g1, Ref { chart: c, s, t: 1.0 })
+    }
+    for i in 0..seg {
+        let q = base + i * 2
+        me.tri(q, q + 2, q + 3, k)
+        me.tri(q, q + 3, q + 1, k)
+    }
+}
+
+/// Height of a pointed Deccan arch above its spring line, 0..1, at t = |x| / half width.
+pub fn arch(t: f32) -> f32 { (1.0 - std.f32.pow(t.min(1.0), 2.3)).max(0.0).sqrt() * 0.84 + (1.0 - t.min(1.0)) * 0.16 }
+
+/// Wall panel w x h with a pointed arch opening, and the opening's soffit going `depth` into the wall.
+pub fn Mesh.arch_wall(mut me: Mesh, f: Fr, w: f32, h: f32, aw: f32, spring: f32, apex: f32, depth: f32, seg: u32, k: Mat, ks: Mat) {
+    let c = me.chart(f.at(-w / 2.0, 0.0, 0.0), f.r.mul(w), f.u.mul(h), f.n, k.dens)
+    let hw = aw / 2.0
+    let ox = f.o.dot(f.r)
+    let oy = f.o.y
+    // side piers, full height
+    for q in 0..2u32 {
+        let x0 = if q == 0 { -w / 2.0 } else { hw }
+        let x1 = if q == 0 { -hw } else { w / 2.0 }
+        if x1 - x0 < 0.001 { continue }
+        let s0 = x0 / w + 0.5
+        let s1 = x1 / w + 0.5
+        let i0 = me.vert(f.at(x0, 0.0, 0.0), f.n, ox + x0, oy, k, k.g0, Ref { chart: c, s: s0 })
+        let i1 = me.vert(f.at(x1, 0.0, 0.0), f.n, ox + x1, oy, k, k.g0, Ref { chart: c, s: s1 })
+        let i2 = me.vert(f.at(x1, h, 0.0), f.n, ox + x1, oy + h, k, k.g1, Ref { chart: c, s: s1, t: 1.0 })
+        let i3 = me.vert(f.at(x0, h, 0.0), f.n, ox + x0, oy + h, k, k.g1, Ref { chart: c, s: s0, t: 1.0 })
+        me.tri(i0, i1, i2, k)
+        me.tri(i0, i2, i3, k)
+        if depth > 0.0 {
+            // jamb
+            let jx = if q == 0 { x1 } else { x0 }
+            if q == 0 { me.quad(f.at(jx, 0.0, 0.0), f.n.mul(-depth), f.u.mul(spring), ks) } else { me.quad(f.at(jx, 0.0, -depth), f.n.mul(depth), f.u.mul(spring), ks) }
+        }
+    }
+    let base = me.v.len().to_u32()
+    for i in 0..=seg {
+        let x = -hw + aw * i.to_f32() / seg.to_f32()
+        let y = spring + (apex - spring) * arch((x / hw).abs())
+        me.vert(f.at(x, y, 0.0), f.n, ox + x, oy + y, k, k.g0 + (k.g1 - k.g0) * y / h, Ref { chart: c, s: x / w + 0.5, t: y / h })
+        me.vert(f.at(x, h, 0.0), f.n, ox + x, oy + h, k, k.g1, Ref { chart: c, s: x / w + 0.5, t: 1.0 })
+    }
+    for i in 0..seg {
+        let q = base + i * 2
+        me.tri(q, q + 2, q + 3, k)
+        me.tri(q, q + 3, q + 1, k)
+    }
+    if depth <= 0.0 { return }
+    let sb = me.v.len().to_u32()
+    for i in 0..=seg {
+        let e = 0.01f32
+        let x = -hw + aw * i.to_f32() / seg.to_f32()
+        let y = spring + (apex - spring) * arch((x / hw).abs())
+        let xa = (x - e * aw).max(-hw)
+        let xb = (x + e * aw).min(hw)
+        let dy = (apex - spring) * (arch((xb / hw).abs()) - arch((xa / hw).abs()))
+        let n = f.r.mul(dy).mad(f.u, xa - xb).norm()
+        me.vl(f.at(x, y, 0.0), n, x + y, 0.0, ks, ks.g0)
+        me.vl(f.at(x, y, -depth), n, x + y, depth, ks, ks.g0)
+    }
+    for i in 0..seg {
+        let q = sb + i * 2
+        me.tri(q, q + 1, q + 3, ks)
+        me.tri(q, q + 3, q + 2, ks)
+    }
+}
+
+/// Pack charts into the atlas (tall ones first), then lay out the single-texel vertices, and write uvs.
+pub fn Mesh.pack(mut me: Mesh) {
+    let x: u32 = 0
+    let y: u32 = 0
+    let row: u32 = 0
+    let h: u32 = 256
+    let order: Vec<u32> = []
+    let heads = [0xffffffffu32; 257]
+    let next: Vec<u32> = Vec.filled<u32>(me.charts.len(), 0xffffffff)
+    for i in 0..me.charts.len() {
+        let c = me.charts[i].h.to_u64()
+        next[i] = heads[c]
+        heads[c] = i.to_u32()
+    }
+    while h > 0 {
+        let e = heads[h.to_u64()]
+        while e != 0xffffffff {
+            order.push(e)
+            e = next[e.to_u64()]
+        }
+        h -= 1
+    }
+    for q in order {
+        let i = q.to_u64()
+        let w = me.charts[i].w
+        if x + w > me.lw {
+            x = 0
+            y += row
+            row = 0
+        }
+        row = row.max(me.charts[i].h)
+        me.charts[i].x = x
+        me.charts[i].y = y
+        x += w
+    }
+    y += row
+    me.vt0 = y
+    let n: u32 = 0
+    for i in 0..me.r.len() { if me.r[i].chart == NOCHART { n += 1 } }
+    me.lh = y + n / me.lw + 1
+    let kx = 65535.0 / me.lw.to_f32()
+    let ky = 65535.0 / me.lh.to_f32()
+    let t: u32 = 0
+    for i in 0..me.r.len() {
+        let r = me.r[i]
+        let u = 0.5f32
+        let v = 0.5f32
+        if r.chart == NOCHART {
+            u += (t % me.lw).to_f32()
+            v += (me.vt0 + t / me.lw).to_f32()
+            t += 1
+        } else {
+            let c = me.charts[r.chart.to_u64()]
+            u += c.x.to_f32() + r.s * (c.w - 1).to_f32()
+            v += c.y.to_f32() + r.t * (c.h - 1).to_f32()
+        }
+        me.v[i].lm = (u * kx).round().to_u32().min(65535) | ((v * ky).round().to_u32().min(65535) << 16)
+    }
+}
+
+const CELL: f32 = 40.0
+const NC: u32 = 48
+
+/// Reorder one index list by ground cell so that whole blocks can be culled.
+pub fn Mesh.chunk(mut me: Mesh, list: u32) {
+    let src: Vec<u32> = []
+    let dst: Vec<u32> = []
+    if list == 0 { for i in me.io { src.push(i) } } else if list == 1 { for i in me.ia { src.push(i) } } else { for i in me.id { src.push(i) } }
+    let nt = src.len() / 3
+    let cells = (NC * NC).to_u64()
+    let count: Vec<u32> = Vec.filled<u32>(cells + 1, 0)
+    let cell: Vec<u32> = Vec.with_capacity<u32>(nt)
+    for t in 0..nt {
+        let p = me.v[src[t * 3].to_u64()]
+        let cx = (p.x / CELL + NC.to_f32() / 2.0).clamp(0.0, NC.to_f32() - 1.0).to_u32()
+        let cz = (p.z / CELL + NC.to_f32() / 2.0 + 4.0).clamp(0.0, NC.to_f32() - 1.0).to_u32()
+        let c = cz * NC + cx
+        cell.push(c)
+        count[c.to_u64() + 1] += 1
+    }
+    for c in 0..cells { count[c + 1] += count[c] }
+    let at: Vec<u32> = []
+    for c in 0..cells { at.push(count[c]) }
+    for i in 0..src.len() { dst.push(0) }
+    for t in 0..nt {
+        let c = cell[t].to_u64()
+        let o = at[c].to_u64() * 3
+        at[c] += 1
+        dst[o] = src[t * 3]
+        dst[o + 1] = src[t * 3 + 1]
+        dst[o + 2] = src[t * 3 + 2]
+    }
+    for c in 0..cells {
+        let n = count[c + 1] - count[c]
+        if n == 0 { continue }
+        let k = Chunk { list, first: count[c] * 3, count: n * 3, x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 }
+        for i in 0..n * 3 {
+            let p = me.v[dst[(k.first + i).to_u64()].to_u64()]
+            k.x0 = k.x0.min(p.x)
+            k.y0 = k.y0.min(p.y)
+            k.z0 = k.z0.min(p.z)
+            k.x1 = k.x1.max(p.x)
+            k.y1 = k.y1.max(p.y)
+            k.z1 = k.z1.max(p.z)
+        }
+        me.chunks.push(k)
+    }
+    if list == 0 { for i in 0..dst.len() { me.io[i] = dst[i] } } else if list == 1 { for i in 0..dst.len() { me.ia[i] = dst[i] } } else { for i in 0..dst.len() { me.id[i] = dst[i] } }
+}

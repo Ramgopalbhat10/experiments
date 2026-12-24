@@ -1,0 +1,116 @@
+/// Small vector maths, hashing and noise. Right-handed, +Y up, the run heads towards -Z.
+namespace m
+
+@derive(Copy)
+pub struct V3 { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+
+@inline pub fn v(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline pub fn V3.add(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+@inline pub fn V3.sub(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+@inline pub fn V3.mul(a: V3, k: f32) -> V3 { V3 { x: a.x * k, y: a.y * k, z: a.z * k } }
+/// a + b * k
+@inline pub fn V3.mad(a: V3, b: V3, k: f32) -> V3 { V3 { x: a.x + b.x * k, y: a.y + b.y * k, z: a.z + b.z * k } }
+@inline pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn V3.cross(a: V3, b: V3) -> V3 { V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+@inline pub fn V3.len(a: V3) -> f32 { a.dot(a).sqrt() }
+@inline pub fn V3.lerp(a: V3, b: V3, t: f32) -> V3 { a.mad(b.sub(a), t) }
+@inline pub fn V3.norm(a: V3) -> V3 {
+    let l = a.len()
+    if l > 0.0000001 { a.mul(1.0 / l) } else { V3 { y: 1.0 } }
+}
+
+/// PCG random stream.
+@derive(Copy)
+pub struct Rng { pub s: u32 }
+
+@overflow(wrap)
+pub fn hash(x: u32) -> u32 {
+    let s = x * 747796405u32 + 2891336453u32
+    let w = ((s >> ((s >> 28) + 4)) ^ s) * 277803737u32
+    (w >> 22) ^ w
+}
+@inline @overflow(wrap)
+pub fn hash2(x: i32, y: i32) -> u32 { hash(x.to_u32() * 0x9e3779b1u32 + hash(y.to_u32())) }
+
+@inline @overflow(wrap)
+pub fn Rng.f(mut r: Rng) -> f32 {
+    r.s = r.s * 747796405u32 + 2891336453u32
+    let w = ((r.s >> ((r.s >> 28) + 4)) ^ r.s) * 277803737u32
+    (((w >> 22) ^ w) >> 8).to_f32() * 0.000000059604645
+}
+@inline pub fn Rng.r(mut r: Rng, a: f32, b: f32) -> f32 { a + (b - a) * r.f() }
+@inline pub fn Rng.n(mut r: Rng, n: u32) -> u32 { (r.f() * n.to_f32()).to_u32().min(n - 1) }
+@inline pub fn Rng.chance(mut r: Rng, p: f32) -> bool { r.f() < p }
+
+/// Value noise in 0..1.
+pub fn noise(x: f32, y: f32) -> f32 {
+    let xi = x.floor()
+    let yi = y.floor()
+    let fx = x - xi
+    let fy = y - yi
+    let ux = fx * fx * (3.0 - 2.0 * fx)
+    let uy = fy * fy * (3.0 - 2.0 * fy)
+    let ix = xi.to_i32()
+    let iy = yi.to_i32()
+    let a = unit(hash2(ix, iy))
+    let b = unit(hash2(ix + 1, iy))
+    let c = unit(hash2(ix, iy + 1))
+    let d = unit(hash2(ix + 1, iy + 1))
+    (a + (b - a) * ux) * (1.0 - uy) + (c + (d - c) * ux) * uy
+}
+@inline pub fn unit(h: u32) -> f32 { (h >> 8).to_f32() * 0.000000059604645 }
+
+pub fn rgb(r: f32, g: f32, b: f32) -> u32 {
+    let q = r.clamp(0.0, 1.0) * 255.0 + 0.5
+    let w = g.clamp(0.0, 1.0) * 255.0 + 0.5
+    let e = b.clamp(0.0, 1.0) * 255.0 + 0.5
+    q.to_u32() | (w.to_u32() << 8) | (e.to_u32() << 16)
+}
+/// 0xRRGGBB, as written in a colour picker, to the packed vertex order.
+@inline pub fn hex(c: u32) -> u32 { ((c >> 16) & 255) | (c & 0xff00) | ((c & 255) << 16) }
+
+/// Frame-rate independent approach factor.
+@inline pub fn ease(rate: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(-rate * dt) }
+
+/// Tileable value-noise octaves: r broad, g medium, b fine, a very fine. `out` is n x n x 4.
+pub fn noise_tile(mut out: [u8], n: u32) {
+    let base = [4u32, 9, 23, 61]
+    for c in 0..4u32 {
+        let lo = 9.0f32
+        let hi = -9.0f32
+        let buf: Vec<f32> = []
+        for y in 0..n { for x in 0..n {
+            let s = 0.0f32
+            let amp = 0.55f32
+            let k = base[c.to_u64()]
+            for o in 0..5u32 {
+                s += amp * lattice(x.to_f32() / n.to_f32() * k.to_f32(), y.to_f32() / n.to_f32() * k.to_f32(), k, c * 17 + o)
+                amp *= 0.52
+                k *= 2
+            }
+            lo = lo.min(s)
+            hi = hi.max(s)
+            buf.push(s)
+        } }
+        for i in 0..buf.len() { out[i * 4 + c.to_u64()] = ((buf[i] - lo) / (hi - lo) * 255.0).to_u8() }
+    }
+}
+priv fn lattice(x: f32, y: f32, per: u32, seed: u32) -> f32 {
+    let ix = x.floor()
+    let iy = y.floor()
+    let fx = x - ix
+    let fy = y - iy
+    fx = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
+    fy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0)
+    let s = seed * 977
+    let x0 = (ix.to_u32() % per + s).to_i32()
+    let x1 = ((ix.to_u32() + 1) % per + s).to_i32()
+    let y0 = (iy.to_u32() % per).to_i32()
+    let y1 = ((iy.to_u32() + 1) % per).to_i32()
+    let a = unit(hash2(x0, y0))
+    let b = unit(hash2(x1, y0))
+    let c = unit(hash2(x0, y1))
+    let d = unit(hash2(x1, y1))
+    let p = a + (b - a) * fx
+    p + ((c + (d - c) * fx) - p) * fy
+}

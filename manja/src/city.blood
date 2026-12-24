@@ -1,0 +1,300 @@
+/// Purana Shahar: the generated neighbourhood, and the hand-placed run across it.
+namespace city
+
+@derive(Copy)
+pub struct Lot { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y: f32 }
+
+/// Everything a facade needs to stay consistent around a building.
+@derive(Copy)
+pub struct Style { pub wall: mesh.Mat, pub trim: mesh.Mat, pub shut: u32, pub grille: u32, pub ww: f32, pub wh: f32, pub sill: f32, pub fh: f32, pub shade: bool }
+
+pub const PAINTS: [u32; 18] = [0xe9e2d2, 0xf1ead9, 0xe4d3ae, 0xdcc48d, 0xc9d8cf, 0xa9cbc0, 0xe6c4b4, 0xd79f86, 0xb9cbd8, 0x8fb4c9, 0xcfc3d8, 0xefe9e0, 0xd9d2c4, 0xc98f5a, 0xb7c69a, 0xe8d9c0, 0xf2eee4, 0xd8b7a4]
+pub const SHUTS: [u32; 6] = [0x2f6b62, 0x5d3d28, 0x2d5f8c, 0x7a2f28, 0x3f6f3a, 0x8c8578]
+
+pub fn style(mut r: m.Rng) -> Style {
+    let c = PAINTS[r.n(18).to_u64()]
+    let q = r.n(10)
+    let layer = if q < 5 { kit.PAINT } else if q < 7 { kit.SMOOTH } else if q < 9 { kit.GREY } else { kit.BLUE }
+    let wall = mesh.Mat { wear: (r.r(30.0, 190.0)).to_u32(), reveal: if r.chance(0.7) { kit.DIRTY } else { kit.BRICKY }, ..kit.mat(layer, if layer == kit.BLUE { 0xffffff } else { c }) }
+    let trim = mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(kit.PAINT, if r.chance(0.6) { 0xe8e0d0 } else { PAINTS[r.n(18).to_u64()] }) }
+    Style { wall, trim, shut: SHUTS[r.n(6).to_u64()], grille: if r.chance(0.5) { 0xe9e6dc } else { SHUTS[r.n(6).to_u64()] }, ww: r.r(0.95, 1.4), wh: r.r(1.15, 1.5), sill: r.r(0.75, 1.0), fh: 3.1, shade: r.chance(0.75) }
+}
+
+priv fn grime(y: f32, top: f32) -> f32 { ((y - top + 2.6) / 2.6).clamp(0.0, 1.0) * 0.95 }
+
+/// Wall piece split where the monsoon staining under the parapet begins.
+priv fn wall(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, top: f32, k: mesh.Mat) {
+    let c = top - 2.6
+    if y0 < c && y1 > c + 0.3 {
+        w.me.panel(f, x0, y0, x1, c, 0.0, k)
+        w.me.panel(f, x0, c, x1, y1, 0.0, mesh.Mat { g1: grime(y1, top), ..k })
+    } else {
+        w.me.panel(f, x0, y0, x1, y1, 0.0, mesh.Mat { g0: grime(y0, top), g1: grime(y1, top), ..k })
+    }
+}
+
+/// Window: reveal, frame, glass, grille, sometimes open shutters and a concrete sunshade.
+priv fn window(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, s: Style, lod: u32, mut r: m.Rng) {
+    let ww = s.ww
+    let wh = s.wh
+    let frame = mesh.Mat { wear: 110, reveal: kit.PLANK, dens: 0.5, ..kit.mat(kit.ENAMEL, s.shut) }
+    let glass = mesh.Mat { flags: mesh.GLASS, tint: m.hex([0x1c2226u32, 0x2a2620, 0x3a3024, 0x20262c][r.n(4).to_u64()]), wear: 0, dens: 0.4, ..kit.mat(kit.FLAT, 0) }
+    if lod > 0 {
+        w.me.panel(f, x, y, x + ww, y + wh, 0.03, frame)
+        w.me.panel(f, x + 0.07, y + 0.07, x + ww - 0.07, y + wh - 0.07, 0.05, glass)
+        if s.shade { w.me.box(f, x - 0.12, x + ww + 0.12, y + wh + 0.06, y + wh + 0.13, 0.0, 0.42, s.trim, mesh.PZ | mesh.PY | mesh.NY) }
+        return
+    }
+    let d: f32 = 0.16
+    let rv = mesh.Mat { dens: 0.8, ..s.wall }
+    w.me.quad(f.at(x, y, 0.0), f.r.mul(ww), f.n.mul(-d), mesh.Mat { g0: 0.5, g1: 0.5, ..rv })
+    w.me.quad(f.at(x, y + wh, -d), f.r.mul(ww), f.n.mul(d), rv)
+    w.me.quad(f.at(x, y, 0.0), f.n.mul(-d), f.u.mul(wh), rv)
+    w.me.quad(f.at(x + ww, y, -d), f.n.mul(d), f.u.mul(wh), rv)
+    w.me.panel(f, x, y, x + ww, y + wh, -d, glass)
+    let t: f32 = 0.055
+    let z0 = -d + 0.005
+    let z1 = -d + 0.05
+    w.me.box(f, x, x + t, y, y + wh, z0, z1, frame, mesh.PZ | mesh.PX)
+    w.me.box(f, x + ww - t, x + ww, y, y + wh, z0, z1, frame, mesh.PZ | mesh.NX)
+    w.me.box(f, x, x + ww, y, y + t, z0, z1, frame, mesh.PZ | mesh.PY)
+    w.me.box(f, x, x + ww, y + wh - t, y + wh, z0, z1, frame, mesh.PZ | mesh.NY)
+    w.me.box(f, x + ww * 0.5 - 0.03, x + ww * 0.5 + 0.03, y, y + wh, z0, z1, frame, mesh.PZ | mesh.PX | mesh.NX)
+    w.me.box(f, x, x + ww, y + wh * 0.72, y + wh * 0.72 + 0.045, z0, z1, frame, mesh.PZ | mesh.PY | mesh.NY)
+    let bar = kit.plain(s.grille, mesh.GLOSS)
+    let nb: u32 = 8
+    for i in 1..nb { 
+        let bx = x + ww * i.to_f32() / nb.to_f32()
+        w.me.rod(f.at(bx, y, -0.05), f.at(bx, y + wh, -0.05), 0.008, 0.008, 4, bar)
+    }
+    for i in 1..4u32 { w.me.box(f, x, x + ww, y + wh * i.to_f32() / 4.0 - 0.01, y + wh * i.to_f32() / 4.0 + 0.01, -0.058, -0.046, mesh.Mat { dens: 0.3, ..bar }, mesh.PZ | mesh.PY) }
+    if r.chance(0.4) {
+        // shutters folded back against the wall
+        let k = mesh.Mat { wear: 120, reveal: kit.PLANK, ..kit.mat(kit.PLANK, s.shut) }
+        let lit = mesh.Mat { tint: m.hex(s.shut), layer: kit.ENAMEL, scale: 0.8, ..k }
+        for q in 0..2u32 {
+            let sx = if q == 0 { x - ww * 0.5 + 0.02 } else { x + ww - 0.02 }
+            w.me.box(f, sx, sx + ww * 0.5, y, y + wh, 0.015, 0.045, lit, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+            for i in 0..7u32 { w.me.box(f, sx + 0.06, sx + ww * 0.5 - 0.06, y + 0.10 + wh * 0.125 * i.to_f32(), y + 0.10 + wh * 0.125 * i.to_f32() + 0.07, 0.04, 0.056, lit, mesh.PZ | mesh.PY | mesh.NY) }
+        }
+    }
+    w.me.box(f, x - 0.06, x + ww + 0.06, y - 0.07, y, -0.02, 0.07, mesh.Mat { g1: 0.7, ..s.trim }, mesh.SIDES | mesh.PY)
+    if s.shade { w.me.cbox(f, x - 0.18, x + ww + 0.18, y + wh + 0.05, y + wh + 0.13, -0.02, 0.48, 0.01, mesh.Mat { g1: 0.8, g0: 0.5, ..s.trim }) }
+}
+
+pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: Style, kind: u32, lod: u32, mut r: m.Rng) {
+    let k = if kind == 1 { mesh.Mat { wear: 0, ..kit.mat(kit.BRICK, 0xe2cfc0) } } else if kind == 2 { mesh.Mat { wear: 120, reveal: kit.BRICKY, ..kit.mat(kit.DIRTY, 0xb8b0a2) } } else { s.wall }
+    if kind == 1 || kind == 2 {
+        wall(mut w, f, 0.0, wid, 0.0, top, top, k)
+        if kind == 1 && lod < 2 {
+            // concrete frame showing through the brick infill
+            let c = mesh.Mat { dens: 0.6, ..kit.mat(kit.CONC, 0xb7b0a3) }
+            let n = (top / 3.1).round().max(1.0)
+            for i in 1..n.to_u32() + 1 { w.me.box(f, 0.0, wid, top * i.to_f32() / n - 0.32, top * i.to_f32() / n - 0.02, 0.0, 0.03, c, mesh.PZ | mesh.PY | mesh.NY) }
+            w.me.box(f, 0.0, 0.25, 0.0, top, 0.0, 0.03, c, mesh.PZ | mesh.PX)
+            w.me.box(f, wid - 0.25, wid, 0.0, top, 0.0, 0.03, c, mesh.PZ | mesh.NX)
+        }
+        if lod == 0 {
+            let px = w.rng.r(0.6, wid - 0.6)
+            w.me.rod(f.at(px, 0.0, 0.09), f.at(px, top - 0.2, 0.09), 0.055, 0.055, 9, mesh.Mat { wear: 160, reveal: kit.RUST, ..kit.metal(0x8d8a80) })
+        }
+        return
+    }
+    let nf = (top / s.fh).round().max(1.0)
+    let fh = top / nf
+    let nb = ((wid - 0.6) / 2.55).floor().max(1.0)
+    let bay = wid / nb
+    let shops = r.chance(0.55)
+    for fi in 0..nf.to_u32() {
+        let y = fi.to_f32() * fh
+        if fi == 0 && shops {
+            // rolling shutters with a painted board over them
+            wall(mut w, f, 0.0, wid, fh - 0.55, fh, top, s.wall)
+            if lod > 1 { 
+                w.me.panel(f, 0.0, 0.0, wid, fh - 0.55, 0.0, kit.mat(kit.SHUTTER, SHUTS[r.n(6).to_u64()]))
+                continue
+            }
+            for b in 0..nb.to_u32() {
+                let x = b.to_f32() * bay
+                w.me.box(f, x, x + 0.16, 0.0, fh - 0.55, -0.12, 0.0, s.wall, mesh.PZ | mesh.PX)
+                w.me.box(f, x + bay - 0.16, x + bay, 0.0, fh - 0.55, -0.12, 0.0, s.wall, mesh.PZ | mesh.NX)
+                w.me.panel(f, x + 0.16, 0.0, x + bay - 0.16, fh - 0.55, -0.12, mesh.Mat { wear: 80, reveal: kit.RUST, ..kit.mat(kit.SHUTTER, SHUTS[r.n(6).to_u64()]) })
+            }
+            sign(mut w, f.moved(r.r(0.0, 0.2) * wid, fh - 0.62, 0.05), (wid * 0.8).min(4.6), r.n(8))
+            continue
+        }
+        // horizontal strips, then piers between the openings
+        let y0 = y + s.sill
+        let y1 = y0 + s.wh
+        wall(mut w, f, 0.0, wid, y, y0, top, s.wall)
+        wall(mut w, f, 0.0, wid, y1, y + fh, top, s.wall)
+        if lod > 0 { wall(mut w, f, 0.0, wid, y0, y1, top, s.wall) }
+        let x = 0.0f32
+        for b in 0..nb.to_u32() {
+            let wx = b.to_f32() * bay + (bay - s.ww) / 2.0
+            if lod == 0 { wall(mut w, f, x, wx, y0, y1, top, s.wall) }
+            x = wx + s.ww
+            window(mut w, f, wx, y0, s, lod, mut r)
+            if lod < 2 && r.chance(0.10) { w.prop(1, f.moved(wx + s.ww * 0.5, y0 - 0.72, 0.24), 0.52, 0xf4f1ea) }
+        }
+        if lod == 0 { wall(mut w, f, x, wid, y0, y1, top, s.wall) }
+        // floor band
+        if fi > 0 && lod < 2 { w.me.box(f, 0.0, wid, y - 0.09, y + 0.05, 0.0, 0.07, mesh.Mat { g1: 0.6, ..s.trim }, mesh.PZ | mesh.PY | mesh.NY) }
+        if fi > 0 && lod == 0 && r.chance(0.35) && wid > 5.0 { balcony(mut w, f.moved(bay * r.n(nb.to_u32()).to_f32() + 0.1, y, 0.0), bay - 0.2, s) }
+    }
+    if lod == 0 {
+        for q in 0..2u32 {
+            let px = if q == 0 { 0.22 } else { wid - r.r(0.3, 1.2) }
+            w.me.rod(f.at(px, 0.0, 0.08), f.at(px, top + 0.1, 0.08), 0.05, 0.05, 9, kit.plain(if q == 0 { 0xcfcabd } else { 0x9a9a96 }, mesh.GLOSS))
+        }
+        // drooping service cables
+        for q in 0..3u32 { w.me.wire(f.at(0.0, top - 1.0 - 0.13 * q.to_f32(), 0.05), f.at(wid, top - 1.1 - 0.2 * q.to_f32(), 0.05), r.r(0.1, 0.35), 0.011, 8, kit.plain(0x1c1b1a, 0)) }
+    }
+}
+
+priv fn balcony(mut w: kit.World, f: mesh.Fr, wid: f32, s: Style) {
+    w.me.cbox(f, 0.0, wid, -0.12, 0.0, 0.0, 0.85, 0.01, mesh.Mat { g1: 0.6, g0: 0.6, ..s.trim })
+    let bar = kit.metal(s.grille)
+    for q in 0..2u32 { w.me.box(f, 0.0, wid, 0.42 + 0.48 * q.to_f32(), 0.46 + 0.48 * q.to_f32(), 0.79, 0.83, bar, mesh.ALL) }
+    let n = (wid / 0.13).to_u32()
+    for i in 0..=n { w.me.rod(f.at(wid * i.to_f32() / n.to_f32(), 0.0, 0.81), f.at(wid * i.to_f32() / n.to_f32(), 0.92, 0.81), 0.009, 0.009, 4, bar) }
+    if w.rng.chance(0.6) { w.cloth(f.at(0.1, 0.95, 0.86), f.r, (wid * 0.6).min(1.3), 0.9, w.rng.n(8), kit.DYES[w.rng.n(10).to_u64()]) }
+    if w.rng.chance(0.6) { w.plant(f.moved(wid - 0.3, 0.0, 0.5), 1.0) }
+}
+
+/// Painted board from the sign atlas, 8 designs in a 2 x 4 grid.
+pub fn sign(mut w: kit.World, f: mesh.Fr, wid: f32, id: u32) {
+    let h = wid * 0.1875
+    let u = (id & 1).to_f32() * 0.5
+    let v = (id >> 1).to_f32() * 0.09375
+    w.me.box(f, 0.0, wid, 0.0, h, 0.0, 0.05, kit.metal(0x5a5a58), mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+    w.me.quad_uv(f.at(0.0, 0.0, 0.052), f.r.mul(wid), f.u.mul(h), u + 0.001, v + 0.0930, u + 0.499, v + 0.0006, mesh.Mat { flags: mesh.DECAL | mesh.CLOTH, wear: 0, ..kit.plain(0xffffff, 0) })
+}
+/// Atlas rectangle painted straight onto a surface.
+pub fn paint(mut w: kit.World, p: m.V3, a: m.V3, b: m.V3, u0: f32, v0: f32, u1: f32, v1: f32) {
+    let n = a.cross(b).norm()
+    w.me.quad_uv(p.mad(n, 0.004), a, b, u0, v1, u1, v0, mesh.Mat { flags: mesh.DECAL, wear: 0, layer: kit.FLAT })
+}
+
+/// Low wall with an eased top, axis aligned between two points, plus its collider.
+pub fn parapet(mut w: kit.World, x0: f32, z0: f32, x1: f32, z1: f32, y: f32, h: f32, k: mesh.Mat) {
+    let t: f32 = 0.09
+    let f = mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0)
+    if x1 - x0 + z1 - z0 < 0.2 { return }
+    w.block(f, x0 - (if x1 > x0 { 0.0 } else { t }), x1 + (if x1 > x0 { 0.0 } else { t }), y - 0.05, y + h, z0 - (if z1 > z0 { 0.0 } else { t }), z1 + (if z1 > z0 { 0.0 } else { t }), mesh.Mat { g0: 0.25, g1: 0.75, ..k }, kit.STONE)
+}
+
+pub fn slab(mut w: kit.World, l: Lot, layer: u32, tint: u32) {
+    let k = mesh.Mat { flags: mesh.FLOOR, wear: 120, reveal: kit.CRACK, ..kit.mat(layer, tint) }
+    // roofs are tiled in ~8 m charts so the bake keeps its resolution
+    let nx = ((l.x1 - l.x0) / 9.0).ceil()
+    let nz = ((l.z1 - l.z0) / 9.0).ceil()
+    let sx = (l.x1 - l.x0) / nx
+    let sz = (l.z1 - l.z0) / nz
+    for i in 0..nx.to_u32() { for j in 0..nz.to_u32() { w.me.quad(m.v(l.x0 + sx * i.to_f32(), l.y, l.z0 + sz * (j + 1).to_f32()), m.v(sx, 0.0, 0.0), m.v(0.0, 0.0, -sz), k) } }
+}
+
+/// Stair head: the little room every terrace is reached through.
+pub fn mumty(mut w: kit.World, f: mesh.Fr, wx: f32, wz: f32, h: f32, s: Style, door: u32) {
+    w.block(f, -wx / 2.0, wx / 2.0, 0.0, h, -wz / 2.0, wz / 2.0, mesh.Mat { g0: 0.15, g1: 0.85, ..s.wall }, kit.STONE)
+    w.block(f, -wx / 2.0 - 0.25, wx / 2.0 + 0.25, h, h + 0.12, -wz / 2.0 - 0.25, wz / 2.0 + 0.25, mesh.Mat { g0: 0.7, g1: 0.8, ..s.trim }, kit.STONE)
+    let hw = if (door & 1) == 0 { wz / 2.0 } else { wx / 2.0 }
+    let d = f.turn(door).moved(0.0, 0.0, hw)
+    let wood = mesh.Mat { wear: 90, reveal: kit.PLANK, ..kit.mat(kit.ENAMEL, s.shut) }
+    w.me.box(d, -0.50, 0.50, 0.0, 2.12, 0.0, 0.035, s.trim, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+    w.me.box(d, -0.42, 0.42, 0.02, 2.04, 0.02, 0.06, wood, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+    for i in 0..3u32 { w.me.box(d, -0.32, 0.32, 0.18 + 0.62 * i.to_f32(), 0.66 + 0.62 * i.to_f32(), 0.055, 0.072, wood, mesh.SIDES | mesh.PY | mesh.NY) }
+    w.me.rod(d.at(0.33, 1.02, 0.07), d.at(0.33, 1.14, 0.07), 0.012, 0.012, 6, kit.plain(0xb8a878, mesh.METAL | mesh.GLOSS))
+    w.me.box(d, -0.62, 0.62, 2.22, 2.29, 0.0, 0.45, mesh.Mat { g1: 0.8, g0: 0.6, ..s.trim }, mesh.ALL)
+}
+
+/// Lean-to with an asbestos or tin roof weighted down with bricks.
+pub fn shed(mut w: kit.World, f: mesh.Fr, wx: f32, wz: f32, h: f32, rise: f32, layer: u32) {
+    let post = kit.mat(kit.PLANK, 0xb59468)
+    for q in 0..4u32 {
+        let x = if (q & 1) == 0 { -wx / 2.0 + 0.1 } else { wx / 2.0 - 0.1 }
+        let back = q >= 2
+        let z = if back { -wz / 2.0 + 0.1 } else { wz / 2.0 - 0.1 }
+        w.me.rod(f.at(x, 0.0, z), f.at(x, h + (if back { rise } else { 0.0 }), z), 0.045, 0.040, 8, post)
+        w.solid(f, x - 0.05, x + 0.05, 0.0, h, z - 0.05, z + 0.05, kit.WOOD)
+    }
+    w.me.sheet(f.at(-wx / 2.0 - 0.15, h, wz / 2.0 + 0.2), f.r.mul(wx + 0.3), f.n.mul(-wz - 0.4).mad(f.u, rise * (wz + 0.4) / wz), 0.024, 0.15, mesh.Mat { wear: 70, reveal: if layer == kit.TIN { kit.RUST } else { kit.DIRTY }, flags: 0, g0: 0.2, g1: 0.5, ..kit.mat(kit.DIRTY, if layer == kit.TIN { 0xa9b0b2 } else { 0xb3aca0 }) })
+    w.me.panel(tipped(f.moved(0.0, h - 0.03, 0.0)), -wx / 2.0, -wz / 2.0, wx / 2.0, wz / 2.0, 0.0, kit.mat(kit.DIRTY, 0x8a8378))
+    w.cols.push(kit.Col { lo: f.at(-wx / 2.0 - 0.15, h - 0.10, -wz / 2.0 - 0.2), hi: f.at(wx / 2.0 + 0.15, h + 0.03, wz / 2.0 + 0.2), kind: kit.SHEET, dz: rise })
+    for i in 0..5u32 {
+        let x = w.rng.r(-0.45, 0.45) * wx
+        let t = w.rng.r(0.1, 0.9)
+        let b = f.moved(x, h + rise * t + 0.02, wz * (0.5 - t)).rot(w.rng.r(0.0, 3.0))
+        w.me.box(b, -0.11, 0.11, 0.0, 0.075, -0.05, 0.05, kit.mat(kit.BRICK, 0xe0c0b0), mesh.SIDES | mesh.PY)
+    }
+}
+pub fn tipped(f: mesh.Fr) -> mesh.Fr { mesh.Fr { o: f.o, r: f.r, u: f.n, n: f.u.mul(-1.0) } }
+
+/// Whatever ends up on a terrace nobody is running across.
+pub fn clutter(mut w: kit.World, l: Lot, s: Style, lod: u32, mut r: m.Rng) {
+    let wx = l.x1 - l.x0
+    let wz = l.z1 - l.z0
+    let o = m.v((l.x0 + l.x1) / 2.0, l.y, (l.z0 + l.z1) / 2.0)
+    let f = mesh.Fr.yaw(o, 0.0)
+    let side = if r.chance(0.5) { -1.0f32 } else { 1.0 }
+    let mx = side * (wx / 2.0 - 1.7)
+    let mz = (if r.chance(0.5) { -1.0f32 } else { 1.0 }) * (wz / 2.0 - 2.0)
+    if wx > 6.0 && wz > 6.5 {
+        if lod < 2 { mumty(mut w, f.moved(mx, 0.0, mz), 2.6, 3.0, 2.45, s, if side > 0.0 { 3 } else { 1 }) } else {
+            w.me.box(f.moved(mx, 0.0, mz), -1.3, 1.3, 0.0, 2.5, -1.5, 1.5, mesh.Mat { g1: 0.8, ..s.wall }, mesh.SIDES | mesh.PY)
+        }
+    }
+    let nt = 1 + r.n(2)
+    let tint = [0x17181au32, 0x1a1b1d, 0x202224, 0xe8e6de, 0x1b3f70][r.n(5).to_u64()]
+    for i in 0..nt {
+        let tx = -side * (wx / 2.0 - 1.1 - 1.7 * i.to_f32())
+        let tz = -mz.signum() * (wz / 2.0 - 1.1)
+        if lod < 2 { w.tank_stand(f.moved(tx, 0.0, tz), [0.0f32, 0.6, 1.1, 1.6][r.n(4).to_u64()], tint) } else {
+            w.me.lathe(f.moved(tx, 0.0, tz), [0.6, 0.0, 0.6, 1.4, 0.35, 1.6, 0.0, 1.65], 8, mesh.Mat { flags: mesh.GLOSS, ..kit.plain(tint, 0) })
+        }
+    }
+    if lod > 1 { return }
+    if r.chance(0.7) { w.dish(f.moved(r.r(-0.3, 0.3) * wx, 0.0, r.r(-0.4, 0.4) * wz).rot(-1.2), 0xd9d6ce) }
+    if r.chance(0.6) && wx > 6.0 { w.washing(f.moved(-wx * 0.3, 0.0, r.r(-0.2, 0.2) * wz), (wx * 0.6).min(6.0), 1.75, 6, 1.35) }
+    if r.chance(0.4) { for q in 0..4u32 { w.rebar(f.moved((if (q & 1) == 0 { -0.5f32 } else { 0.5 }) * (wx - 0.7), 0.0, (if q < 2 { -0.5f32 } else { 0.5 }) * (wz - 0.7)), 0.9) } }
+    for i in 0..r.n(6) { w.plant(f.moved(-wx / 2.0 + 0.4 + 0.5 * i.to_f32(), 0.0, wz / 2.0 - 0.42), r.r(0.8, 1.3)) }
+    if r.chance(0.35) { w.charpai(f.moved(r.r(-0.2, 0.2) * wx, 0.0, r.r(-0.3, 0.3) * wz).rot(r.r(0.0, 1.6)), 0xc8642c) }
+    if r.chance(0.5) { w.prop(0, f.moved(r.r(-0.3, 0.3) * wx, 0.0, r.r(-0.3, 0.3) * wz).rot(r.r(0.0, 6.0)), 1.0, if r.chance(0.5) { 0xffffff } else { 0x9fc0d8 }) }
+    if r.chance(0.5) { w.prop(1, f.moved(-side * (wx / 2.0 - 0.6), 0.0, r.r(-0.2, 0.2) * wz).rot(-side * 1.57), 0.55, 0xffffff) }
+}
+
+/// One building. `sides`: 2 bits per side (+z, +x, -z, -x): 0 windows, 1 bare brick, 2 bare plaster, 3 skip.
+pub fn building(mut w: kit.World, l: Lot, lod: u32, sides: u32, s: Style, furnish: bool, mut r: m.Rng) {
+    let keep = w.me.dens
+    w.me.dens = keep * [1.0f32, 0.55, 0.26, 0.12][lod.to_u64()]
+    let wx = l.x1 - l.x0
+    let wz = l.z1 - l.z0
+    let b = mesh.Fr.yaw(m.v(l.x0, 0.0, l.z1), 0.0)
+    for q in 0..4u32 {
+        let kind = (sides >> (q * 2)) & 3
+        if kind == 3 { continue }
+        let f = match q { 0 => b, 1 => b.moved(wx, 0.0, 0.0).turn(1), 2 => b.moved(wx, 0.0, -wz).turn(2), _ => b.moved(0.0, 0.0, -wz).turn(3) }
+        facade(mut w, f, if (q & 1) == 0 { wx } else { wz }, l.y, s, kind, lod, mut r)
+    }
+    if lod < 2 { w.solid(b, 0.0, wx, -1.0, l.y, -wz, 0.0, kit.STONE) }
+    let q = r.n(10)
+    slab(mut w, l, if q < 5 { kit.ROOF } else if q < 8 { kit.CRACK } else { kit.MOSAIC }, [0xc9c0b0u32, 0xb8b0a4, 0xd2c6b2, 0xc2a78f][r.n(4).to_u64()])
+    if furnish {
+        let ph = r.r(0.75, 1.1)
+        if lod < 2 {
+            let k = if r.chance(0.7) { s.wall } else { kit.mat(kit.BRICK, 0xe2cfc0) }
+            parapet(mut w, l.x0, l.z1 - 0.09, l.x1, l.z1 - 0.09, l.y, ph, k)
+            parapet(mut w, l.x0, l.z0 + 0.09, l.x1, l.z0 + 0.09, l.y, ph, k)
+            parapet(mut w, l.x0 + 0.09, l.z0 + 0.18, l.x0 + 0.09, l.z1 - 0.18, l.y, ph, k)
+            parapet(mut w, l.x1 - 0.09, l.z0 + 0.18, l.x1 - 0.09, l.z1 - 0.18, l.y, ph, k)
+        } else {
+            let k = mesh.Mat { g0: 0.5, g1: 0.9, ..s.wall }
+            w.me.box(b, 0.0, wx, l.y, l.y + ph, -0.2, 0.0, k, mesh.PZ | mesh.NZ | mesh.PY)
+            w.me.box(b, 0.0, wx, l.y, l.y + ph, -wz, -wz + 0.2, k, mesh.PZ | mesh.NZ | mesh.PY)
+            w.me.box(b, 0.0, 0.2, l.y, l.y + ph, -wz, 0.0, k, mesh.PX | mesh.NX | mesh.PY)
+            w.me.box(b, wx - 0.2, wx, l.y, l.y + ph, -wz, 0.0, k, mesh.PX | mesh.NX | mesh.PY)
+        }
+        clutter(mut w, l, s, lod, mut r)
+    }
+    w.me.dens = keep
+}

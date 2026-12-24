@@ -1,0 +1,183 @@
+/// The Charminar: four arches, four minarets, two arcaded galleries. Proportions follow the published
+/// 20 m plan, 11 m arches and ~56 m minarets; the ornament is simplified to what reads from a rooftop.
+namespace charminar
+
+priv fn stone(t: u32) -> mesh.Mat { mesh.Mat { wear: 70, reveal: kit.DIRTY, g0: 0.12, g1: 0.42, ..kit.mat(kit.GREY, t) } }
+
+/// Carved band: a projecting course with a row of dentils beneath.
+priv fn course(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, out: f32, n: u32, k: mesh.Mat) {
+    w.me.box(f, -half - out, half + out, y, y + h, -0.4, out, k, mesh.PZ | mesh.PY | mesh.NY | mesh.PX | mesh.NX)
+    if n == 0 { return }
+    let s = 2.0 * half / n.to_f32()
+    for i in 0..n {
+        let x = -half + s * (i.to_f32() + 0.5)
+        w.me.box(f, x - s * 0.24, x + s * 0.24, y - h * 1.1, y, -0.1, out * 0.8, k, mesh.PZ | mesh.PX | mesh.NX | mesh.NY)
+    }
+}
+/// Blind or open arcade of n arches with a dark gallery behind.
+priv fn arcade(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, n: u32, fill: f32, depth: f32, k: mesh.Mat, seg: u32) {
+    let s = 2.0 * half / n.to_f32()
+    let dark = kit.mat(kit.DIRTY, 0x5a5148)
+    for i in 0..n {
+        let g = f.moved(-half + s * (i.to_f32() + 0.5), y, 0.0)
+        w.me.arch_wall(g, s, h, s * fill, h * 0.42, h * 0.84, depth, seg, k, k)
+        if h > 2.0 {
+            // raised frame and roundels in the spandrels
+            w.me.box(g, -s * 0.5, -s * 0.5 + 0.12, 0.0, h, 0.0, 0.07, k, mesh.PZ | mesh.PX | mesh.NX)
+            for q in 0..2u32 {
+                let x = (q.to_f32() - 0.5) * s * 0.62
+                let e = mesh.Fr { o: g.at(x, h * 0.86, 0.0), r: g.r, u: g.n, n: g.u.mul(-1.0) }
+                w.me.lathe(e, [s * 0.075, 0.0, s * 0.07, 0.05, s * 0.05, 0.05, s * 0.04, 0.09, 0.001, 0.11], 10, k)
+            }
+        }
+    }
+    w.me.panel(f, -half, y, half, y + h, -depth, dark)
+}
+priv fn jali(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, n: u32, k: mesh.Mat) {
+    let s = 2.0 * half / n.to_f32()
+    w.me.box(f, -half, half, y, y + 0.14, -0.16, 0.0, k, mesh.PZ | mesh.NZ | mesh.PY)
+    w.me.box(f, -half, half, y + h - 0.16, y + h, -0.18, 0.03, k, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY)
+    for i in 0..=n {
+        let x = -half + s * i.to_f32()
+        w.me.box(f, x - 0.09, x + 0.09, y, y + h, -0.16, 0.02, k, mesh.PZ | mesh.NZ | mesh.PX | mesh.NX)
+        if i == n { break }
+        for q in 0..2u32 {
+            let a = f.at(x + 0.09, y + if q == 0 { 0.14 } else { h - 0.16 }, -0.08)
+            let b = f.at(x + s - 0.09, y + if q == 0 { h - 0.16 } else { 0.14 }, -0.08)
+            w.me.rod(a, b, 0.055, 0.055, 4, k)
+        }
+    }
+}
+
+/// Ring gallery on a minaret: flared brackets, arcade, cornice.
+priv fn gallery(mut w: kit.World, c: m.V3, y: f32, r0: f32, r1: f32, h: f32, n: u32, k: mesh.Mat) {
+    let f = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), 0.0)
+    let e = r1 - r0
+    w.me.lathe(f, [r0, -1.5, r0 + e * 0.15, -1.45, r0 + e * 0.15, -1.2, r0 + e * 0.45, -0.95, r0 + e * 0.45, -0.7, r0 + e * 0.8, -0.45, r0 + e * 0.85, -0.22, r1 + 0.25, -0.16, r1 + 0.28, 0.0, r1, 0.02, r1, 0.35], n * 2, k)
+    let half = r1 * std.f32.tan(std.f32.PI / n.to_f32())
+    for i in 0..n {
+        let a = i.to_f32() / n.to_f32() * std.f32.TAU
+        let g = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), a).moved(0.0, 0.35, r1)
+        w.me.arch_wall(g, half * 2.0, h - 0.35, half * 1.34, (h - 0.35) * 0.40, (h - 0.35) * 0.84, 0.35, 8, k, k)
+        w.me.box(g, half - 0.07, half + 0.07, 0.0, h - 0.35, -0.02, 0.09, k, mesh.PZ | mesh.PX | mesh.NX)
+        // hanging bracket under the balcony
+        let b = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), a)
+        w.me.box(b, -0.10, 0.10, -0.85, -0.12, r0 + e * 0.3, r1 + 0.12, k, mesh.PZ | mesh.PX | mesh.NX | mesh.NY)
+    }
+    w.me.lathe(f, [r0 + 0.02, 0.0, r0 + 0.02, h], n, kit.mat(kit.DIRTY, 0x6a6056))
+    w.me.lathe(f, [r1, h, r1 + 0.34, h + 0.12, r1 + 0.42, h + 0.32, r1 + 0.30, h + 0.40, r0 + 0.15, h + 0.46, r0 + 0.06, h + 0.75, r0 * 0.96, h + 0.8], n * 2, k)
+}
+
+priv fn minaret(mut w: kit.World, c: m.V3, k: mesh.Mat) {
+    let f = mesh.Fr.yaw(c, 0.0)
+    // 12-sided base shaft with ring mouldings up to the first gallery
+    w.me.lathe(f, [3.05, 0.0, 3.05, 1.6, 2.8, 1.9, 2.75, 7.2, 2.95, 7.3, 2.95, 7.7, 2.72, 7.85, 2.68, 14.2, 2.9, 14.3, 2.9, 14.7, 2.65, 14.85, 2.6, 21.2], 24, k)
+    for i in 0..12u32 {
+        let g = mesh.Fr.yaw(c, i.to_f32() / 12.0 * std.f32.TAU).moved(0.0, 0.0, 2.55)
+        w.me.arch_wall(g.moved(0.0, 8.4, 0.18), 1.35, 5.4, 0.95, 3.2, 4.7, 0.16, 6, k, k)
+        w.me.arch_wall(g.moved(0.0, 2.4, 0.25), 1.35, 4.5, 0.95, 2.6, 3.9, 0.16, 6, k, k)
+    }
+    gallery(mut w, c, 22.6, 2.55, 3.45, 2.7, 12, k)
+    gallery(mut w, c, 27.0, 2.45, 3.25, 2.3, 12, k)
+    w.me.lathe(f, [2.35, 30.0, 2.25, 34.6], 24, k)
+    for i in 0..12u32 {
+        let g = mesh.Fr.yaw(c, i.to_f32() / 12.0 * std.f32.TAU).moved(0.0, 30.6, 2.24)
+        w.me.box(g, -0.08, 0.08, 0.0, 2.6, 0.0, 0.10, k, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+    }
+    gallery(mut w, c, 35.0, 2.2, 3.0, 2.3, 12, k)
+    w.me.lathe(f, [2.08, 38.0, 2.0, 41.4], 24, k)
+    gallery(mut w, c, 42.0, 1.95, 2.65, 2.1, 12, k)
+    w.me.lathe(f, [1.85, 44.8, 1.8, 46.6, 2.1, 46.7, 2.2, 46.95, 1.9, 47.1], 24, k)
+    // petals, ribbed bulb dome, gilt finial
+    for i in 0..16u32 {
+        let g = mesh.Fr.yaw(c, i.to_f32() / 16.0 * std.f32.TAU).moved(0.0, 46.95, 1.75)
+        w.me.rod(g.at(0.0, 0.0, 0.05), g.at(0.0, 0.85, 0.42), 0.34, 0.08, 6, k)
+    }
+    w.me.lathe(f, [1.75, 47.1, 2.05, 47.9, 2.15, 48.7, 2.05, 49.6, 1.7, 50.5, 1.15, 51.2, 0.6, 51.7, 0.34, 52.1, 0.45, 52.3, 0.2, 52.5], 24, k)
+    let gilt = mesh.Mat { flags: mesh.METAL | mesh.GLOSS, wear: 20, ..kit.mat(kit.FLAT, 0xc9a04a) }
+    w.me.lathe(f, [0.16, 52.5, 0.36, 52.9, 0.12, 53.2, 0.28, 53.6, 0.09, 53.9, 0.18, 54.3, 0.05, 54.6, 0.001, 56.0], 10, gilt)
+}
+
+pub fn build(mut w: kit.World, c: m.V3, yaw: f32) {
+    let keep = w.me.dens
+    w.me.dens = 2.6
+    let k = stone(0xe9dcc2)
+    let trim = stone(0xf0e4cc)
+    let half: f32 = 9.6
+    let side: f32 = 7.4
+    let b = mesh.Fr.yaw(c, yaw)
+    for q in 0..4u32 {
+        let t = b.turn(q)
+        let f = t.moved(0.0, 0.0, half)
+        // great arch
+        w.me.arch_wall(f, side * 2.0, 20.8, 11.0, 8.6, 17.4, 2.6, 28, k, k)
+        for j in 0..3u32 {
+            let e = 0.30 + 0.34 * j.to_f32()
+            arch_ring(mut w.me, f, 11.0 + e * 2.0, 8.6, 17.4 + e * 1.15, 0.22, 0.16 - 0.03 * j.to_f32(), 24, trim)
+        }
+        w.me.box(f, -side, -side + 0.35, 0.0, 20.0, 0.0, 0.16, trim, mesh.PZ | mesh.PX | mesh.NX)
+        w.me.box(f, side - 0.35, side, 0.0, 20.0, 0.0, 0.16, trim, mesh.PZ | mesh.PX | mesh.NX)
+        course(mut w, f, side, 19.4, 0.30, 0.16, 0, trim)
+        for s in 0..2u32 {
+            let x = (s.to_f32() - 0.5) * 10.6
+            let e = mesh.Fr { o: f.at(x, 16.6, 0.0), r: f.r, u: f.n, n: f.u.mul(-1.0) }
+            w.me.lathe(e, [0.75, 0.0, 0.72, 0.10, 0.55, 0.10, 0.48, 0.2, 0.30, 0.16, 0.22, 0.28, 0.001, 0.32], 18, trim)
+        }
+        // first gallery
+        course(mut w, f, side, 21.0, 0.42, 0.75, 26, trim)
+        course(mut w, f, side, 21.42, 0.20, 0.95, 0, trim)
+        arcade(mut w, f.moved(0.0, 0.0, 0.25), side, 21.62, 4.5, 7, 0.60, 1.5, k, 14)
+        course(mut w, f.moved(0.0, 0.0, 0.25), side, 26.5, 0.36, 0.70, 30, trim)
+        // upper arcade and balustrade
+        arcade(mut w, f.moved(0.0, 0.0, 0.1), side, 26.9, 2.0, 16, 0.62, 0.9, k, 8)
+        course(mut w, f.moved(0.0, 0.0, 0.1), side, 29.3, 0.30, 0.60, 34, trim)
+        jali(mut w, f.moved(0.0, 0.0, 0.35), side, 29.6, 1.9, 13, trim)
+        // clock over the arch
+        let g = f.moved(0.0, 23.6, 0.55)
+        let e = mesh.Fr { o: g.o, r: g.r, u: g.n, n: g.u.mul(-1.0) }
+        w.me.lathe(e, [0.98, -0.6, 0.98, 0.10, 0.86, 0.12, 0.84, 0.06], 28, kit.metal(0x2a2622))
+        w.me.lathe(e, [0.85, 0.05, 0.001, 0.055], 28, kit.plain(0xf1ecdc, mesh.GLOSS))
+        w.me.box(g, -0.025, 0.025, 0.0, 0.62, 0.06, 0.08, kit.plain(0x14110f, 0), mesh.PZ)
+        w.me.box(g, 0.0, 0.42, -0.03, 0.03, 0.06, 0.08, kit.plain(0x14110f, 0), mesh.PZ)
+        // vault piers behind the arch
+        let i = t.moved(0.0, 0.0, half - 2.6)
+        w.me.panel(i.turn(2), -side, 0.0, -5.5, 20.0, 0.0, k)
+        w.me.panel(i.turn(2), 5.5, 0.0, side, 20.0, 0.0, k)
+        minaret(mut w, t.at(half, 0.0, half), k)
+        // roof mosque's corner cupolas
+        let d = t.moved(3.6, 30.6, 3.6)
+        w.me.lathe(d, [0.95, -1.0, 0.95, 1.4, 1.25, 1.5, 1.2, 1.7, 0.95, 1.8, 1.2, 2.4, 1.2, 3.0, 0.85, 3.7, 0.3, 4.2, 0.08, 4.6, 0.001, 5.4], 16, k)
+    }
+    let v = b.moved(0.0, 20.0, 0.0)
+    w.me.quad(v.at(-side - 2.0, 0.0, -side - 2.0), v.r.mul(side * 2.0 + 4.0), v.n.mul(side * 2.0 + 4.0), k)
+    w.me.quad(b.at(-half, 29.4, half), b.r.mul(half * 2.0), b.n.mul(-half * 2.0), kit.mat(kit.ROOF, 0xc8bca6))
+    // small mosque on the western half of the roof
+    let mq = b.moved(-1.5, 29.4, 0.0)
+    w.me.cbox(mq, -4.5, 3.2, 0.0, 3.4, -5.0, 5.0, 0.05, k)
+    for q in 0..5u32 { w.me.arch_wall(mq.turn(1).moved(-4.0 + 2.0 * q.to_f32(), 0.0, 3.25), 2.0, 3.3, 1.4, 1.5, 2.8, 0.02, 10, trim, trim) }
+    w.me.box(b, -11.5, 11.5, 0.0, 0.5, -11.5, 11.5, kit.mat(kit.DIRTY, 0xb0a898), mesh.SIDES | mesh.PY)
+    w.me.dens = keep
+}
+
+/// Raised moulding that follows an arch.
+pub fn arch_ring(mut me: mesh.Mesh, f: mesh.Fr, aw: f32, spring: f32, apex: f32, th: f32, out: f32, seg: u32, k: mesh.Mat) {
+    let hw = aw / 2.0
+    let base = me.v.len().to_u32()
+    for i in 0..=seg {
+        let x = -hw + aw * i.to_f32() / seg.to_f32()
+        let y = spring + (apex - spring) * mesh.arch((x / hw).abs())
+        let y2 = y + th * (1.0 + 1.6 * (x / hw).abs())
+        let x2 = x * (1.0 + th / hw * 0.6)
+        me.vl(f.at(x, y, 0.0), f.u.mul(-1.0), x, y, k, 0.1)
+        me.vl(f.at(x, y, out), f.n.mad(f.u, -0.6).norm(), x, y, k, 0.1)
+        me.vl(f.at(x2, y2, out), f.n.mad(f.u, 0.6).norm(), x, y + th, k, 0.2)
+        me.vl(f.at(x2, y2, 0.0), f.u, x, y + th, k, 0.3)
+    }
+    for i in 0..seg {
+        for j in 0..3u32 {
+            let q = base + i * 4 + j
+            me.tri(q, q + 4, q + 5, k)
+            me.tri(q, q + 5, q + 1, k)
+        }
+    }
+}

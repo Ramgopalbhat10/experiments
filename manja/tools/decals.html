@@ -1,0 +1,36 @@
+<!doctype html><meta charset=utf-8><style>
+@font-face{font-family:Rozha;src:url(NM/@fontsource/rozha-one/files/rozha-one-latin-400-normal.woff2)}
+@font-face{font-family:Baloo;src:url(NM/@fontsource/baloo-tamma-2/files/baloo-tamma-2-latin-800-normal.woff2)}
+@font-face{font-family:Tel;src:url(NM/@fontsource/noto-sans-telugu/files/noto-sans-telugu-telugu-700-normal.woff2)}
+@font-face{font-family:Urdu;src:url(NM/@fontsource/noto-nastaliq-urdu/files/noto-nastaliq-urdu-arabic-700-normal.woff2)}
+@font-face{font-family:Raj;src:url(NM/@fontsource/rajdhani/files/rajdhani-latin-700-normal.woff2)}
+body{margin:0;background:transparent}canvas{display:block}</style><canvas id=c width=2048 height=2048></canvas><script>
+const c=document.getElementById('c'),g=c.getContext('2d');let sd=7;const R=()=>(sd=(sd*16807)%2147483647)/2147483647
+const rect=(x,y,w,h,f)=>{g.fillStyle=f;g.fillRect(x,y,w,h)}
+const txt=(s,x,y,f,col,al='center',mw)=>{g.font=f;g.fillStyle=col;g.textAlign=al;g.textBaseline='middle';g.fillText(s,x,y,mw)}
+function wear(x,y,w,h,n,a=.35){g.save();g.beginPath();g.rect(x,y,w,h);g.clip();for(let i=0;i<n;i++){const px=x+R()*w,py=y+R()*h,r=1+R()*R()*14;g.globalAlpha=a*R();g.fillStyle=R()<.5?'#3a2c20':'#d8cdb8';g.beginPath();g.ellipse(px,py,r*.6,r*(1+R()*2),0,0,7);g.fill()}
+for(let i=0;i<w/14;i++){const px=x+R()*w,l=h*(.2+R()*.8);const q=g.createLinearGradient(0,y,0,y+l);q.addColorStop(0,'rgba(30,22,16,.4)');q.addColorStop(1,'rgba(30,22,16,0)');g.globalAlpha=.6*R();g.fillStyle=q;g.fillRect(px,y,2+R()*7,l)}g.restore()}
+const signs=[['SHAH KITE CENTRE','పతంగులు · మాంజా','شاہ پتنگ سینٹر','#c81e2b','#fff3c4','#ffd21e'],['DECCAN BANGLES','డెక్కన్ గాజులు','دکن چوڑیاں','#0d5c4b','#fff','#f7b52b'],['NEW IRANI CHAI','ఇరానీ చాయ్ · ఉస్మానియా బిస్కెట్','ایرانی چائے','#f2c21a','#7a1010','#1d1d1d'],['GOLCONDA PEARLS','ముత్యాలు','موتی','#1b2f73','#fff','#9fd0ff'],['CITY CYCLE WORKS','సైకిల్ రిపేర్','سائیکل ورکس','#e9e4d2','#0b4ea2','#c81e2b'],['LUCKY TAILORS','లక్కీ టైలర్స్','لکی ٹیلرز','#6b1d5c','#ffe9f7','#ffd21e'],['NOOR ATTAR & SURMA','అత్తరు','عطر و سرمہ','#0f3d2a','#f3e3a0','#fff'],['SRI SAI STEEL HOUSE','స్టీల్ సామాను','اسٹیل ہاؤس','#e8691b','#fff','#2a1405']]
+function draw(){g.clearRect(0,0,2048,2048)
+signs.forEach((s,i)=>{const x=(i%2)*1024,y=(i>>1)*192;rect(x,y,1024,192,s[3]);g.strokeStyle=s[5];g.lineWidth=6;g.strokeRect(x+9,y+9,1006,174);txt(s[0],x+512,y+70,(i%3==1?'84px Rozha':'86px Baloo'),s[4],'center',940);txt(s[1],x+40,y+146,'46px Tel',s[5],'left',520);txt(s[2],x+984,y+140,'40px Urdu',s[5],'right',400);wear(x,y,1024,192,120)})
+// kites: 8 faces, 256 px diamonds
+const P=[['#e5252a','#ffd23a'],['#1f57c8','#ffffff'],['#f58a1f','#5a1a8c'],['#e6268a','#26c6b0'],['#111111','#f2f2f2'],['#26a043','#ffe14d'],['#ffffff','#e5252a'],['#7a2bd0','#ffb02e']]
+P.forEach((p,i)=>{const x=(i%4)*256+128,y=768+(i>>2)*256+128,r=124;g.save();g.beginPath();g.moveTo(x,y-r);g.lineTo(x+r,y);g.lineTo(x,y+r);g.lineTo(x-r,y);g.closePath();g.clip();rect(x-r,y-r,2*r,2*r,p[0]);g.fillStyle=p[1]
+if(i==0){g.fillRect(x-r,y-r,r,2*r)}if(i==1){g.beginPath();g.arc(x,y-6,44,0,7);g.fill()}if(i==2){for(let k=-3;k<4;k+=2)g.fillRect(x-r,y+k*30-14,2*r,30)}if(i==3){g.beginPath();g.moveTo(x-r,y);g.lineTo(x,y);g.lineTo(x,y-r);g.fill();g.beginPath();g.moveTo(x+r,y);g.lineTo(x,y);g.lineTo(x,y+r);g.fill()}
+if(i==4){for(const d of[-46,46]){g.beginPath();g.arc(x+d,y-4,26,0,7);g.fill()}}if(i==5){g.fillRect(x-22,y-r,44,2*r)}if(i==6){g.beginPath();g.moveTo(x-r,y);g.lineTo(x+r,y);g.lineTo(x,y+r);g.fill()}if(i==7){g.beginPath();g.moveTo(x,y-62);g.lineTo(x+62,y);g.lineTo(x,y+62);g.lineTo(x-62,y);g.fill()}
+g.strokeStyle='rgba(60,30,10,.75)';g.lineWidth=4;g.beginPath();g.moveTo(x,y-r);g.lineTo(x,y+r);g.stroke();g.lineWidth=3;g.beginPath();g.moveTo(x-r,y);g.quadraticCurveTo(x,y-r*1.15,x+r,y);g.stroke();g.restore()})
+// posters
+const po=[['#d9b23a','#7a1010','MELA','SANKRANTI'],['#1d5c9b','#fff','DRIVE','LEARNERS'],['#efe6d0','#b3202a','COACHING','MATHS · PHYSICS'],['#2c7a3f','#fff7c2','CIRCUS','GRAND SHOW']]
+po.forEach((p,i)=>{const x=1024+i*256,y=768;rect(x,y,256,512,p[0]);rect(x+16,y+110,224,240,p[1]);for(let k=0;k<9;k++){g.globalAlpha=.8;g.fillStyle=`hsl(${R()*360},55%,${35+R()*35}%)`;g.beginPath();g.arc(x+40+R()*180,y+140+R()*180,12+R()*34,0,7);g.fill()}g.globalAlpha=1;txt(p[2],x+128,y+60,'70px Baloo',p[1],'center',230);txt(p[3],x+128,y+400,'44px Raj',p[1],'center',230);txt('ఈ రోజే రండి',x+128,y+455,'34px Tel',p[1],'center',220);wear(x,y,256,512,90,.5)})
+// rangoli (muggulu)
+for(let q=0;q<2;q++){const x=q*512+256,y=1280+256;g.save();g.translate(x,y);const n=q?8:12,cols=q?['#e2306f','#f6a81c','#2b8fd0','#f4f0e6']:['#f4781f','#d61f4e','#7bbf3a','#f7d033'];
+for(let L=4;L>=1;L--)for(let k=0;k<n;k++){g.save();g.rotate(k/n*6.283+(L%2)*3.1416/n);const r=L*58;g.beginPath();g.moveTo(r*.25,0);g.quadraticCurveTo(r*.7,-r*.42,r,0);g.quadraticCurveTo(r*.7,r*.42,r*.25,0);g.globalAlpha=.8;g.fillStyle=cols[L-1];g.fill();g.globalAlpha=1;g.strokeStyle='#fffdf5';g.lineWidth=4.5;g.stroke();g.beginPath();g.arc(r*.93+8,0,4,0,7);g.fillStyle='#fff';g.fill();g.restore()}
+g.beginPath();g.arc(0,0,22,0,7);g.fillStyle=cols[3];g.fill();g.stroke();g.globalCompositeOperation='destination-out';for(let i=0;i<2600;i++){g.globalAlpha=R()*.8;g.fillRect(R()*512-256,R()*512-256,1+R()*4,1+R()*4)}g.restore()}
+// saris: 4 cloths, border on both long sides
+const sa=[['#c2185b','#f7c948','#7a0f3a'],['#0f7a6c','#f2a51e','#0a4e46'],['#e2711d','#8c1c13','#ffd89a'],['#2b3a9b','#e6e6f5','#f0b429']]
+sa.forEach((p,i)=>{const x=1024+i*256,y=1280;rect(x,y,256,512,p[0]);for(let a=0;a<8;a++)for(let b=0;b<16;b++){g.fillStyle=p[1];g.globalAlpha=.85;g.beginPath();const px=x+16+a*32,py=y+16+b*32+(a%2)*16;if(i==0)g.arc(px,py,4,0,7);else if(i==1)g.rect(px-2,py-9,4,18);else if(i==2){g.moveTo(px,py-8);g.lineTo(px+6,py);g.lineTo(px,py+8);g.lineTo(px-6,py)}else g.rect(px-16,py-2,32,3);g.fill()}g.globalAlpha=1;for(const bx of[x,x+214]){rect(bx,y,42,512,p[2]);for(let b=0;b<32;b++){g.fillStyle=p[1];g.beginPath();g.moveTo(bx+4,y+b*16);g.lineTo(bx+38,y+b*16+8);g.lineTo(bx+4,y+b*16+16);g.fill()}}})
+// painted wall text
+txt('TO-LET  ·  9XXXX 00000',512,1792+70,'92px Raj','#12315e','center',980);txt('గోడపై అంటించరాదు',512,1792+180,'76px Tel','#8c1a1a','center',980)
+rect(1024+20,1792+16,984,224,'#e8d9a2');txt('CHARMINAR SOAP',1536,1792+92,'104px Rozha','#a3151b','center',940);txt('చార్మినార్ సబ్బు',1536,1792+190,'64px Tel','#17407a','center',900);g.globalCompositeOperation='destination-out';for(let i=0;i<5000;i++){g.globalAlpha=R()*.9;const r=R()*R()*9;g.beginPath();g.arc(R()*2048,1792+R()*256,r,0,7);g.fill()}g.globalCompositeOperation='source-over';g.globalAlpha=1}
+Promise.all(['86px Baloo','84px Rozha','46px Raj'].map(f=>document.fonts.load(f)).concat([document.fonts.load('46px Tel','ప'),document.fonts.load('46px Urdu','پ')])).then(()=>{draw();document.title='ok'})
+</script>

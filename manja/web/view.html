@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf8><style>body{margin:0;background:#000}canvas{display:block}</style><canvas id=c></canvas>
+<script type=module>
+globalThis.__shots = true;
+import { load, buildCity } from './blood.js'; import { createGfx } from './gfx.js';
+const A = '../assets/', c = document.getElementById('c');
+const J = async (u) => (await fetch(u)).json(), B = async (u) => (await fetch(u)).arrayBuffer();
+window.ready = (async () => {
+  c.width = innerWidth; c.height = innerHeight;
+  const b = await load(await B('manja.wasm')); const g = await createGfx(c, A);
+  const p = b.alloc(512 * 512 * 4); b.x.manja_noise(p, 512 * 512 * 4, 512); g.setNoise(b.u8(p, 512 * 512 * 4), 512);
+  const w = buildCity(b, await J(A + 'props.json'), await B(A + 'props.bin')); g.setWorld(w);
+  g.q.static = true;
+  const lm = await fetch(A + 'lm.json'); if (lm.ok) { const m = await lm.json(); const im = async (n) => createImageBitmap(await (await fetch(A + n)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (m.w === w.lw && m.h === w.lh) g.setLightmap(await im('lm.webp'), await im('lmv.webp'), m.max); else console.log('stale lightmap'); }
+  window.g = g;
+  window.shot = (o) => { Object.assign(g.q, o.q || {}); const yaw = o.yaw || 0, pi = o.pitch || 0, r = o.roll || 0; const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pi), sp = Math.sin(pi);
+    const f = [sy * cp, sp, -cy * cp], x = [cy, 0, sy], y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]].map((v) => v);
+    g.render({ eye: o.eye, x, y, z: f.map((v) => -v), fov: (o.fov || 62) * Math.PI / 180, time: o.t || 0, dt: .016, cut: o.cut !== false, blur: 0 }); g.gl.finish(); return { ...g.stats, err: g.gl.getError() }; };
+  return [w.nv, w.lw, w.lh];
+})();
+</script>

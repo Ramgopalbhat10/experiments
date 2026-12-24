@@ -1,0 +1,76 @@
+/// The host boundary: everything JavaScript may call.
+namespace app
+
+pub struct State { w: kit.World, b: bake.Scene }
+
+@export("manja_new")
+pub fn new() -> u64 {
+    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.new(), cols: [], zips: [], props: [], pv: [], pi: [], spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
+}
+@export("manja_prop")
+pub fn prop(h: u64, verts: [f32], idx: [u32]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    s.w.props.push(kit.Prop { v: (s.w.pv.len() / 8).to_u32(), nv: (verts.len() / 8).to_u32(), i: s.w.pi.len().to_u32(), ni: idx.len().to_u32() })
+    for x in verts { s.w.pv.push(x) }
+    for x in idx { s.w.pi.push(x) }
+}
+@export("manja_build")
+pub fn build(h: u64) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    town.build(mut s.w)
+}
+/// 0 vertices, 1 opaque, 2 alpha, 3 decal indices, 4 chunks, 5 lightmap w, 6 lightmap h, 7 charts, 8 colliders
+@export("manja_count")
+pub fn count(h: u64, what: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return 0 }
+    defer { std.hot.box_put<State>(h, move s) }
+    match what {
+        0 => s.w.me.v.len().to_u32(), 1 => s.w.me.io.len().to_u32(), 2 => s.w.me.ia.len().to_u32(), 3 => s.w.me.id.len().to_u32(),
+        4 => s.w.me.chunks.len().to_u32(), 5 => s.w.me.lw, 6 => s.w.me.lh, 7 => s.w.me.charts.len().to_u32(), _ => s.w.cols.len().to_u32(),
+    }
+}
+@export("manja_read_verts")
+pub fn read_verts(h: u64, mut out: [mesh.Vtx]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    for i in 0..out.len() { out[i] = s.w.me.v[i] }
+}
+@export("manja_read_index")
+pub fn read_index(h: u64, list: u32, mut out: [u32]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    for i in 0..out.len() { out[i] = match list { 0 => s.w.me.io[i], 1 => s.w.me.ia[i], _ => s.w.me.id[i] } }
+}
+@export("manja_read_chunks")
+pub fn read_chunks(h: u64, mut out: [mesh.Chunk]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    for i in 0..out.len() { out[i] = s.w.me.chunks[i] }
+}
+
+@export("manja_noise")
+pub fn noise(mut out: [u8], n: u32) { m.noise_tile(mut out, n) }
+
+/// Baker set-up. `sky` is sw x sh x rgb, `means` the layer albedos, `sun` = direction then irradiance.
+@export("manja_bake_init")
+pub fn bake_init(h: u64, sky: [f32], sw: u32, means: [f32], sun: [f32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return 0 }
+    defer { std.hot.box_put<State>(h, move s) }
+    for x in sky { s.b.sky.push(x) }
+    s.b.sw = sw
+    s.b.sh = (sky.len() / 3).to_u32() / sw
+    s.b.sun = m.v(sun[0], sun[1], sun[2])
+    s.b.esun = m.v(sun[3], sun[4], sun[5])
+    bake.gather(mut s.b, s.w.me, means)
+    bake.build(mut s.b)
+    s.b.nodes.len().to_u32()
+}
+/// `what`: 0 charts, 1 single-texel vertices. Handles every `step`-th item from `first`.
+@export("manja_bake")
+pub fn bake_run(h: u64, what: u32, first: u32, step: u32, spp: u32, top: f32, mut out: [u8]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    if what == 0 { bake.charts(s.b, s.w.me, first, step, spp, top, mut out) } else { bake.points(s.b, s.w.me, first, step, spp, top, mut out) }
+}
