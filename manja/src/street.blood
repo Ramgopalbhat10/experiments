@@ -286,7 +286,15 @@ priv fn awn(mut w: kit.World, g: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
 // ---------------------------------------------------------------- the part that moves
 
 priv fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, clip: u32, x: f32, z: f32, yaw: f32) {
-    v.push(Actor { fig, clip, at: m.v(x, 0.0, z), yaw, dress: folk.dress(fig, mut r), size: if fig < folk.BIKE { r.r(0.96, 1.04) } else { 1.0 }, t: r.r(0.0, 7.0), now: m.v(x, 0.0, z), face: yaw })
+    v.push(Actor { fig, clip: if fig < folk.BIKE { folk.suit(fig, clip) } else { clip }, at: m.v(x, 0.0, z), yaw, dress: folk.dress(fig, mut r), size: if fig < folk.BIKE { r.r(0.96, 1.04) } else { 1.0 }, t: r.r(0.0, 7.0), now: m.v(x, 0.0, z), face: yaw })
+}
+/// Two people captured together: `clip` and the one after it, both standing on the spot between them.
+priv fn pair(mut v: Vec<Actor>, mut r: m.Rng, one: u32, two: u32, clip: u32, x: f32, z: f32, yaw: f32) {
+    add(mut v, mut r, one, clip, x, z, yaw)
+    last(mut v, Actor { r: 0.72, size: 1.0, ..v[v.len() - 1] })
+    let t = v[v.len() - 1].t
+    add(mut v, mut r, two, clip + 1, x, z, yaw)
+    last(mut v, Actor { r: 0.0, size: 1.0, t, ..v[v.len() - 1] })
 }
 priv fn last(mut v: Vec<Actor>, f: Actor) { v[v.len() - 1] = f }
 
@@ -297,15 +305,14 @@ pub fn cast(mut v: Vec<Actor>) {
     last(mut v, Actor { r: 1.05, ..v[v.len() - 1] })
     add(mut v, mut r, folk.BIKE_RED, 0, -1.0, -287.8, 1.25)
     last(mut v, Actor { how: 4, r: 0.75, ..v[v.len() - 1] })
-    add(mut v, mut r, folk.SHIRT, folk.ARGUE, 0.75, -288.4, -1.75)
-    add(mut v, mut r, folk.POLO, folk.PROTEST, -0.35, -288.9, 1.2)
+    pair(mut v, mut r, folk.SHIRT, folk.POLO, folk.ARGUE, 0.2, -288.6, -2.0)
     add(mut v, mut r, folk.TEE, folk.PHONE, 1.6, -289.9, -1.2)
     add(mut v, mut r, folk.KURTA, folk.FOLDED, 1.3, -286.4, -2.2)
     add(mut v, mut r, folk.SARI, folk.POINT, -0.9, -285.4, 2.9)
-    add(mut v, mut r, folk.OLD, folk.PROTEST, -4.6, -287.2, 1.4)
+    pair(mut v, mut r, folk.KURTA, folk.OLD, folk.ARGUE2, -4.5, -286.9, -2.3)
     add(mut v, mut r, folk.BOY2, folk.STAND, -2.4, -285.9, 2.6)
     add(mut v, mut r, folk.KAMEEZ, folk.PHONE, -3.6, -285.6, 2.3)
-    add(mut v, mut r, folk.SHIRT, folk.ARGUE, -0.2, -291.4, -0.3)
+    add(mut v, mut r, folk.SHIRT, folk.LOOK, -0.2, -291.4, -0.3)
     // the driver stuck behind leans out of a long evening
     add(mut v, mut r, folk.SHIRT, folk.DRIVE, -6.0, -293.2, 0.35)
     last(mut v, Actor { how: 5, r: 0.0, at: m.v(0.0, 0.66, 0.42), ..v[v.len() - 1] })
@@ -321,11 +328,9 @@ pub fn cast(mut v: Vec<Actor>) {
     add(mut v, mut r, folk.BOY, folk.STAND, -3.6, -302.8, 1.3)
 
     // a shoving match by the fruit cart, friends pulling them apart
-    add(mut v, mut r, folk.TEE, folk.GRAPPLE, -5.4, -316.6, 1.57)
-    add(mut v, mut r, folk.POLO, folk.GRAPPLE, -4.62, -316.6, -1.57)
-    add(mut v, mut r, folk.SHIRT, folk.RESTRAIN, -6.15, -316.7, 1.57)
-    add(mut v, mut r, folk.KURTA, folk.RESTRAIN, -3.9, -316.5, -1.57)
-    add(mut v, mut r, folk.SARI2, folk.PROTEST, -5.0, -315.0, 3.0)
+    pair(mut v, mut r, folk.TEE, folk.POLO, folk.GRAPPLE, -5.0, -316.6, 1.57)
+    pair(mut v, mut r, folk.KURTA, folk.SHIRT, folk.TUG, -7.0, -317.0, 1.2)
+    add(mut v, mut r, folk.SARI2, folk.LISTEN, -4.6, -314.4, 3.0)
     add(mut v, mut r, folk.SHIRT, folk.PHONE, -3.4, -318.2, -0.7)
     add(mut v, mut r, folk.TEE, folk.PHONE, -6.6, -318.4, 0.7)
     add(mut v, mut r, folk.OLD, folk.POINT, -7.4, -315.2, 1.9)
@@ -344,7 +349,7 @@ pub fn cast(mut v: Vec<Actor>) {
         let z = walk[i * 4 + 1]
         let fig = folk.someone(mut r, 0.1)
         add(mut v, mut r, fig, folk.WALK, x, z, 0.0)
-        last(mut v, Actor { how: 1, to: m.v(walk[i * 4 + 2], 0.0, walk[i * 4 + 3]), speed: r.r(1.15, 1.45), ..v[v.len() - 1] })
+        last(mut v, Actor { how: 1, to: m.v(walk[i * 4 + 2], 0.0, walk[i * 4 + 3]), speed: folk.pace(v[v.len() - 1].clip) * r.r(0.92, 1.06) * (if fig >= folk.BOY { 0.8 } else { 1.0 }), ..v[v.len() - 1] })
     }
     // a cycle being pushed through it all
     add(mut v, mut r, folk.KURTA, folk.PUSH, 7.0, -300.6, 0.0)
@@ -352,9 +357,8 @@ pub fn cast(mut v: Vec<Actor>) {
     add(mut v, mut r, folk.CYCLE, 0, 0.42, 0.5, 0.0)
     last(mut v, Actor { how: 3, r: 0.3, ..v[v.len() - 1] })
     // two buying from the chaat cart, one waiting by the bamboos, and the man they belong to
-    add(mut v, mut r, folk.KAMEEZ2, folk.STAND, 4.3, -303.6, 1.9)
-    add(mut v, mut r, folk.SHIRT, folk.STAND, 4.5, -305.4, 1.2)
-    add(mut v, mut r, folk.OLD, folk.PROTEST, 0.4, -271.7, 0.6)
+    pair(mut v, mut r, folk.KAMEEZ2, folk.SHIRT, folk.TALK, 4.4, -304.5, 2.9)
+    add(mut v, mut r, folk.OLD, folk.LISTEN, 0.4, -271.7, 0.6)
     add(mut v, mut r, folk.TEE, folk.FOLDED, -5.0, -275.6, 2.7)
     add(mut v, mut r, folk.SHIRT, folk.SIT, 7.4, -269.6, -1.57)
     last(mut v, Actor { at: m.v(7.75, 0.52, -269.8), now: m.v(7.75, 0.52, -269.8), r: 0.0, ..v[v.len() - 1] })
@@ -426,8 +430,8 @@ pub fn live(mut v: Vec<Actor>, mut b: play.Body, dt: f32) -> u32 {
             5 => { a.now = mesh.Fr.yaw(m.v(-6.0, 0.0, -293.2), a.yaw).at(a.at.x, a.at.y, a.at.z) }
             _ => {
                 // people who see you coming flinch out of the way
-                let come = d2 < 7.0 && b.speed > 3.0 && b.p.y < 2.0 && (dx * b.v.x + dz * b.v.z) < 0.0 && a.fig < folk.BIKE && a.clip != folk.SIT
-                a.shy += ((if come && a.clip != folk.GRAPPLE { 1.0 } else { 0.0 }) - a.shy) * m.ease(if come { 9.0 } else { 2.0 }, dt)
+                let come = d2 < 7.0 && b.speed > 3.0 && b.p.y < 2.0 && (dx * b.v.x + dz * b.v.z) < 0.0 && a.fig < folk.BIKE && a.clip != folk.SIT && !folk.paired(a.clip)
+                a.shy += ((if come { 1.0 } else { 0.0 }) - a.shy) * m.ease(if come { 9.0 } else { 2.0 }, dt)
             }
         }
         if near && a.r > 0.0 {
@@ -481,14 +485,22 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, eye: m.V3, fwd: m
         let lod: u32 = if far < 4.5 { 0 } else if far < 24.0 { 1 } else { 2 }
         let f = mesh.Fr.yaw(a.now, a.face)
         if a.fig < folk.BIKE {
-            let still = match a.how { 1 => folk.STAND, _ => folk.FLINCH }
-            let t = if a.how == 1 { a.fear * a.speed / 1.35 + a.dress.low.to_f32() % 3.0 } else { a.t }
-            // one ball every few seconds, bowler and batter on the same clock
+            // a step a stride: feet stay where they are put
+            let t = if a.how == 1 { a.fear * a.speed / (folk.pace(a.clip) * folk.leg(s, a.fig) * a.size) + a.dress.low.to_f32() % 3.0 } else { a.t }
             if a.clip == folk.BOWL || a.clip == folk.BATTING {
+                // one ball every few seconds, bowler and batter on the same clock, then an easy walk back to the mark
                 t = a.t - (a.t / OVER).floor() * OVER
-                t = if a.clip == folk.BOWL { t.min(1.45) } else { (t - 0.30).clamp(0.0, 2.35) }
+                let k = ((t - OVER + 1.0) / 0.9).clamp(0.0, 1.0)
+                t = if a.clip == folk.BOWL { t.min(3.6) } else { (t - HIT + 1.45).clamp(0.0, 2.8) }
+                s.pose2(a.fig, a.clip, t, a.clip, 0.0, k * k * (3.0 - 2.0 * k))
+            } else if a.clip == folk.GRAPPLE || a.clip == folk.RESTRAIN || a.clip == folk.TUG || a.clip == folk.TUG + 1 {
+                // pulled one way, dragged back the other
+                s.pose(a.fig, a.clip, 1.2 - 1.2 * std.f32.cos(a.t * 0.9))
+            } else if a.how == 1 {
+                s.pose2(a.fig, a.clip, t, folk.idle(a.fig), a.t, a.shy)
+            } else {
+                s.pose2(a.fig, a.clip, t, folk.FLINCH, 1.5 + 0.85 * a.shy, a.shy)
             }
-            s.pose2(a.fig, a.clip, t, still, if a.how == 1 { a.t } else { 0.35 }, a.shy)
             s.wear(mut me, a.fig, f, a.size, a.dress, lod)
             if a.clip == folk.BATTING { bat(mut me, s, f, a.size) }
         } else if a.how == 4 {
@@ -510,7 +522,10 @@ priv fn bat(mut me: mesh.Mesh, s: folk.Set, f: mesh.Fr, size: f32) {
     let o = f.at(h.o.x * size, h.o.y * size, h.o.z * size)
     let e = s.turn[(HAND_R - 1).to_u64()]
     let arm = o.sub(f.at(e.o.x * size, e.o.y * size, e.o.z * size)).norm()
-    let d = arm.mad(m.v(0.0, -1.0, 0.0), 0.35).norm()
+    // the handle runs through both fists, the right one nearer the blade
+    let h2 = s.turn[HAND_L.to_u64()]
+    let two = o.sub(f.at(h2.o.x * size, h2.o.y * size, h2.o.z * size))
+    let d = arm.mul(0.7).mad(two.mul(1.0 / two.len().max(0.02)), 0.75).norm()
     let w = d.cross(f.r).norm()
     let g = mesh.Fr { o: o.mad(arm, 0.075), r: w, u: d.mul(-1.0), n: w.cross(d.mul(-1.0)) }
     let k = kit.mat(kit.PLANK, 0xe0c090)
@@ -518,7 +533,9 @@ priv fn bat(mut me: mesh.Mesh, s: folk.Set, f: mesh.Fr, size: f32) {
     me.cbox(g, -0.052, 0.052, -0.64, -0.12, -0.018, 0.022, 0.012, k)
 }
 const HAND_R: u32 = 20
-const OVER: f32 = 4.6
+const HAND_L: u32 = 17
+const OVER: f32 = 5.6
+const HIT: f32 = 2.91       // when bat meets ball
 
 /// A tennis ball on the bowler's clock: out of the hand, one bounce, off the bat and away, and somehow back.
 pub fn ball(mut me: mesh.Mesh, v: Vec<Actor>) {
@@ -528,10 +545,15 @@ pub fn ball(mut me: mesh.Mesh, v: Vec<Actor>) {
         let hand = a.now.add(m.v(0.0, 1.75, 0.5))
         let pitch = m.v(0.3, 0.035, -304.2)
         let at = m.v(0.55, 0.62, -301.7)
-        let p = if t < 0.62 || t > 2.9 { continue } else if t < 1.22 { let k = (t - 0.62) / 0.60
-            hand.lerp(pitch, k).add(m.v(0.0, 0.7 * k * (1.0 - k), 0.0)) } else if t < 1.46 { let k = (t - 1.22) / 0.24
-            pitch.lerp(at, k) } else { let k = (t - 1.46) / 1.44
+        let p = if t < 2.07 || t > 4.35 { continue } else if t < 2.67 { let k = (t - 2.07) / 0.60
+            hand.lerp(pitch, k).add(m.v(0.0, 0.7 * k * (1.0 - k), 0.0)) } else if t < HIT { let k = (t - 2.67) / 0.24
+            pitch.lerp(at, k) } else { let k = (t - HIT) / 1.44
             at.lerp(m.v(6.2, 0.04, -313.0), k).add(m.v(0.0, 9.0 * k * (1.0 - k), 0.0)) }
         me.lathe(mesh.Fr.yaw(p.add(m.v(0.0, -0.033, 0.0)), 0.0), [0.001, 0.0, 0.024, 0.010, 0.033, 0.033, 0.024, 0.056, 0.001, 0.066], 10, kit.plain(0xc8e04a, 0))
     }
+}
+/// Balls struck so far, so the knock can be heard.
+pub fn knocks(v: Vec<Actor>) -> f32 {
+    for a in v { if a.clip == folk.BOWL && a.fig < folk.BIKE { return ((a.t - HIT) / OVER).floor() + 1.0 } }
+    0.0
 }

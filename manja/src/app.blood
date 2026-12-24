@@ -74,12 +74,16 @@ pub fn bake_init(h: u64, sky: [f32], sw: u32, means: [f32], sun: [f32]) -> u32 {
     bake.build(mut s.b)
     s.b.nodes.len().to_u32()
 }
-/// `what`: 0 charts, 1 single-texel vertices. Handles every `step`-th item from `first`.
+/// `what`: 0 charts, 1 single-texel vertices, 2 their places and normals. Handles every `step`-th item from `first`.
 @export("manja_bake")
-pub fn bake_run(h: u64, what: u32, first: u32, step: u32, spp: u32, top: f32, mut out: [u8]) {
+pub fn bake_run(h: u64, what: u32, first: u32, step: u32, spp: u32, mut out: [f32]) {
     let .Some(s) = std.hot.try_box_take<State>(h) else { return }
     defer { std.hot.box_put<State>(h, move s) }
-    if what == 0 { bake.charts(s.b, s.w.me, first, step, spp, top, mut out) } else { bake.points(s.b, s.w.me, first, step, spp, top, mut out) }
+    match what {
+        0 => bake.charts(s.b, s.w.me, first, step, spp, mut out),
+        1 => bake.points(s.b, s.w.me, first, step, spp, mut out),
+        _ => bake.sites(s.w.me, mut out),
+    }
 }
 
 /// Everything the runner needs, flattened: 8 floats a collider, then 7 a cable, then 5 a spot.

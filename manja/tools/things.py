@@ -67,6 +67,11 @@ def thing(name, o):
         for p in prims: p['v'] = p['v']@R.T; p['n'] = p['n']@R.T
         A = np.concatenate([p['v'] for p in prims]); cut = A[:, 1].min()+np.ptp(A[:, 1])*.052   # and saw it off its base
         for p in prims: p['f'], p['v'], p['n'], p['uv'] = compact(p['f'][p['v'][p['f']][:, :, 1].min(1) > cut], p['v'], p['n'], p['uv'])
+    if o.get('cow'):   # what is left of the grass between the hooves
+        A = np.concatenate([p['v'] for p in prims]); y0, H = A[:, 1].min(), np.ptp(A[:, 1])/1.52; leg = A[(A[:, 1] > y0+.13*H) & (A[:, 1] < y0+.17*H)][:, [0, 2]]; C = leg[[leg[:, 0].argmin(), leg[:, 0].argmax(), leg[:, 1].argmin(), leg[:, 1].argmax()]]
+        for _ in range(12): k_ = np.linalg.norm(leg[:, None]-C[None], axis=2).argmin(1); C = np.array([leg[k_ == i].mean(0) if (k_ == i).any() else C[i] for i in range(4)])
+        print('hooves', np.round((C-C.mean(0))/H, 2).tolist())
+        for p in prims: m_ = p['v'][p['f']].mean(1); far_ = np.linalg.norm(m_[:, None][:, :, [0, 2]]-C[None], axis=2).min(1); p['f'], p['v'], p['n'], p['uv'] = compact(p['f'][~((m_[:, 1] < y0+.11*H) & (far_ > .075*H))], p['v'], p['n'], p['uv'])
     a = math.radians(o.get('turn', 0)); R = rot(UP, a) if a else np.eye(3)
     for p in prims: p['v'] = p['v']@R.T; p['n'] = p['n']@R.T if p['n'] is not None else vnorm(p['v'], p['f'])
     A = np.concatenate([p['v'] for p in prims]); lo, hi = A.min(0), A.max(0); ax_, sz = o['size']; axn = 'xyz'.index(ax_); ext = (hi-lo) if not a else (hi-lo); k = sz/ext[axn if not a or abs(o.get('turn', 0)) == 180 else (2-axn if axn != 1 else 1)]; c = np.array([(lo[0]+hi[0])/2, lo[1], (lo[2]+hi[2])/2]); parts = []; by = {}

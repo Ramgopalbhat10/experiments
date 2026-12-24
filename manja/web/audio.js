@@ -1,13 +1,13 @@
 // Plays what synth.blood renders. One graph: beds (city, wind, cable, slide) + one-shots + two music stems.
 const SR = 44100, BPM = 128, LOOP = 16 * 4 * 60 / BPM;
-const ONE = { step0: [0, .22, 4], step1: [1, .32, 4], step2: [2, .25, 4], land: [3, .7, 3], cloth: [5, .9, 2], wings: [7, 2.6, 1], spring: [12, .8, 1], climb: [13, .6, 2], win: [14, 2.8, 1] }, LOOPS = { slide: [4, 1.5], wind: [6, 7], cable: [8, 2], city: [9, 14], strings: [10, LOOP], drums: [11, LOOP] };
+const ONE = { step0: [0, .22, 4], step1: [1, .32, 4], step2: [2, .25, 4], land: [3, .7, 3], cloth: [5, .9, 2], wings: [7, 2.6, 1], spring: [12, .8, 1], climb: [13, .6, 2], win: [14, 2.8, 1], horn: [15, .6, 4], knock: [18, .2, 1] }, LOOPS = { slide: [4, 1.5], wind: [6, 7], cable: [8, 2], crowd: [16, 11], engine: [17, 2], city: [9, 14], strings: [10, LOOP], drums: [11, LOOP] };
 
 export function renderSounds(b) {
   const out = {}, make = (kind, sec, seed) => { const n = Math.round(sec * SR), p = b.alloc(n * 4); b.guard(() => b.x.manja_synth(kind, seed, p, n)); return b.f32(p, n).slice(); };
   return { out, jobs: [...Object.entries(ONE).flatMap(([k, [kind, sec, n]]) => Array.from({ length: n }, (_, i) => () => { (out[k] ||= []).push(make(kind, sec, i)); })), ...Object.entries(LOOPS).map(([k, [kind, sec]]) => () => { out[k] = [make(kind, sec, 0)]; })] };
 }
 export function createAudio(sounds) {
-  let cx, master, buf = {}, beds = {}, last = null, vol = .8, scene = 'menu', lastStep = -1, drive = 0;
+  let cx, master, buf = {}, beds = {}, last = null, vol = .8, scene = 'menu', lastStep = -1, drive = 0, honk = 3;
   const g = (v, to) => { const n = cx.createGain(); n.gain.value = v; n.connect(to); return n; };
   const to = (param, v, t = .12) => param.setTargetAtTime(v, cx.currentTime, t);
   function build() {
@@ -15,7 +15,7 @@ export function createAudio(sounds) {
     const lim = cx.createDynamicsCompressor(); lim.threshold.value = -9; lim.ratio.value = 6; lim.attack.value = .003; lim.release.value = .18; lim.connect(cx.destination); master = g(vol, lim);
     for (const [k, list] of Object.entries(sounds)) buf[k] = list.map((d) => { let pk = 0; for (const x of d) pk = Math.max(pk, Math.abs(x)); const q = cx.createBuffer(1, d.length, SR), c = q.getChannelData(0), s = pk > 0 ? .9 / pk : 1; for (let i = 0; i < d.length; i++) c[i] = d[i] * s; return q; });
     const t0 = cx.currentTime + .08;
-    for (const [k, v] of [['city', .30], ['wind', 0], ['slide', 0], ['cable', 0], ['strings', 0], ['drums', 0]]) {
+    for (const [k, v] of [['city', .30], ['wind', 0], ['slide', 0], ['cable', 0], ['crowd', 0], ['engine', 0], ['strings', 0], ['drums', 0]]) {
       const n = cx.createBufferSource(); n.buffer = buf[k][0]; n.loop = true; const f = cx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 18000; const a = g(v, master); n.connect(f); f.connect(a); n.start(t0); beds[k] = { n, a, f };
     }
   }
@@ -25,7 +25,7 @@ export function createAudio(sounds) {
   }
   return {
     start() { if (!cx) build(); cx.resume(); }, volume(v) { vol = v; if (master) to(master.gain, v, .05); },
-    scene(m) { scene = m; if (!cx) return; if (m === 'pause') to(master.gain, vol * .25, .1); else to(master.gain, vol, .1); if (m === 'menu' || m === 'pause') for (const k of ['slide', 'cable', 'wind']) to(beds[k].a.gain, 0); if (m === 'menu') { to(beds.drums.a.gain, 0, .5); to(beds.strings.a.gain, .16, .8); to(beds.strings.f.frequency, 900, .5); } last = null; },
+    scene(m) { scene = m; if (!cx) return; if (m === 'pause') to(master.gain, vol * .25, .1); else to(master.gain, vol, .1); if (m === 'menu' || m === 'pause') for (const k of ['slide', 'cable', 'wind', 'crowd', 'engine']) to(beds[k].a.gain, 0); if (m === 'menu') { to(beds.drums.a.gain, 0, .5); to(beds.strings.a.gain, .16, .8); to(beds.strings.f.frequency, 900, .5); } last = null; },
     update(p, dt) {
       if (!cx || cx.state !== 'running') { last = p; return; }
       const st = p[6], sp = Math.hypot(p[3], p[4], p[5]), run = p[10]; if (!last) last = p; const up = (i) => p[i] > last[i];
@@ -35,6 +35,10 @@ export function createAudio(sounds) {
       if (up(14)) hit('cloth', .3); if (up(9)) hit('cloth', .5, .7); if (p[26] > 0 && !(last[26] > 0)) hit('win', .9);
       to(beds.wind.a.gain, Math.min(.85, Math.max(0, (sp - 3) / 13) ** 1.4 * (st === 1 || st === 5 ? 1.25 : .8)), .15); to(beds.wind.f.frequency, 700 + sp * 420, .15);
       to(beds.slide.a.gain, st === 2 ? .5 : 0, .04); to(beds.cable.a.gain, st === 5 ? .55 : 0, .05); to(beds.cable.n.playbackRate, .7 + Math.max(0, p[27]) * .055, .1);
+      // the street: voices rise as you come down to it, engines round the monument, somebody always on the horn
+      const down = Math.min(1, Math.max(0, (-p[2] - 238) / 22)) * (p[1] < 3 ? 1 : .55); to(beds.crowd.a.gain, .42 * down, .5); to(beds.crowd.f.frequency, p[1] < 3 ? 9000 : 2200, .3); to(beds.engine.a.gain, .20 * down * (p[2] < -300 ? 1 : .6), .6);
+      if (up(28)) hit('cloth', .5, .8); if (up(29)) hit('horn', .55, 1, Math.random() * .8 - .4); if (up(30) && down > 0) { const d = Math.hypot(p[0], p[2] + 301); hit('knock', .7 / (1 + d * .12), 1, Math.max(-.7, Math.min(.7, -p[0] * .1))); }
+      if (down > 0) { honk -= dt; if (honk < 0) { honk = 1.6 + Math.random() * 5; hit('horn', .06 + .12 * Math.random() * down, .9 + Math.random() * .25, Math.random() * 1.6 - .8); } }
       // music thickens with momentum and thins when it is lost
       const want = st === 6 ? 0 : Math.min(1, run / 6.5); drive += (want - drive) * Math.min(1, dt * (want > drive ? .55 : .8)); const won = scene === 'end' || st === 7;
       to(beds.strings.a.gain, won ? .30 : .16 + .20 * drive, .3); to(beds.strings.f.frequency, won ? 6000 : 700 + 9000 * drive * drive, .3); to(beds.drums.a.gain, won ? 0 : .46 * Math.max(0, drive - .25) / .75, .3); last = p;

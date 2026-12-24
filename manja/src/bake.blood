@@ -333,10 +333,35 @@ pub fn light(s: Scene, p: m.V3, n: m.V3, both: bool, spp: u32, mut r: m.Rng) -> 
     Lit { e: e.mul(std.f32.PI / tot.to_f32()), vis: v.to_f32() / ns.to_f32(), ok: bad * 5 < tot }
 }
 
-priv fn enc(x: f32, top: f32) -> u8 { (std.f32.pow((x / top).clamp(0.0, 1.0), 1.0 / 2.6) * 255.0 + 0.5).to_u8() }
+priv fn keep(mut out: [f32], o: u64, l: Lit) {
+    out[o] = l.e.x
+    out[o + 1] = l.e.y
+    out[o + 2] = l.e.z
+    out[o + 3] = if l.ok { 1.0 + l.vis } else { -1.0 - l.vis }
+}
+/// Where every texel sits and which way it faces, six floats each, for the filter that follows.
+pub fn sites(me: mesh.Mesh, mut out: [f32]) {
+    for c in me.charts {
+        for y in 0..c.h { for x in 0..c.w {
+            let p = c.p.mad(c.a, (x.to_f32() / (c.w - 1).to_f32()).clamp(0.0, 1.0)).mad(c.b, (y.to_f32() / (c.h - 1).to_f32()).clamp(0.0, 1.0))
+            site(mut out, (((c.y + y) * me.lw + c.x + x) * 6).to_u64(), p, c.n)
+        } }
+    }
+    let t: u32 = 0
+    for i in 0..me.r.len() {
+        if me.r[i].chart != 0xffffffff { continue }
+        let v = me.v[i]
+        site(mut out, ((me.vt0 * me.lw + t) * 6).to_u64(), m.v(v.x, v.y, v.z), mesh.unpack_n(v.n))
+        t += 1
+    }
+}
+priv fn site(mut out: [f32], o: u64, p: m.V3, n: m.V3) {
+    let f = [p.x, p.y, p.z, n.x, n.y, n.z]
+    for i in 0..6u64 { out[o + i] = f[i] }
+}
 
-/// Bake every `step`-th chart starting at `first`, writing rgb = indirect, a = sun visibility into the atlas.
-pub fn charts(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, top: f32, mut out: [u8]) {
+/// Bake every `step`-th chart starting at `first`, writing rgb = indirect, a = 1 + sun visibility (negative where buried) into the atlas.
+pub fn charts(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, mut out: [f32]) {
     let ci = first
     while ci.to_u64() < me.charts.len() {
         let c = me.charts[ci.to_u64()]
@@ -379,32 +404,14 @@ pub fn charts(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, top: f32
             if todo == 0 { break }
         }
         for y in 0..h { for x in 0..w {
-            let e = m.v(0.0, 0.0, 0.0)
-            let v = 0.0f32
-            let k = 0.0f32
-            let here = buf[(y * w + x).to_u64()]
-            let hl = here.e.x + here.e.y + here.e.z
-            for dy in 0..3u32 { for dx in 0..3u32 {
-                if x + dx < 1 || y + dy < 1 || x + dx > w || y + dy > h { continue }
-                let b = buf[((y + dy - 1) * w + x + dx - 1).to_u64()]
-                let bl = b.e.x + b.e.y + b.e.z
-                // edge-stopping: keep contact shadows, average out the grain
-                let g = (if dx == 1 { 2.0f32 } else { 1.0 }) * (if dy == 1 { 2.0f32 } else { 1.0 }) * std.f32.exp(-(bl - hl).abs() / (hl * 0.35 + 0.02))
-                e = e.mad(b.e, g)
-                v += b.vis * g
-                k += g
-            } }
-            let o = (((c.y + y) * me.lw + c.x + x) * 4).to_u64()
-            out[o] = enc(e.x / k, top)
-            out[o + 1] = enc(e.y / k, top)
-            out[o + 2] = enc(e.z / k, top)
-            out[o + 3] = (v / k * 255.0 + 0.5).to_u8()
+            let l = buf[(y * w + x).to_u64()]
+            keep(mut out, (((c.y + y) * me.lw + c.x + x) * 4).to_u64(), l)
         } }
         ci += step
     }
 }
 /// The single-texel vertices.
-pub fn points(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, top: f32, mut out: [u8]) {
+pub fn points(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, mut out: [f32]) {
     let t: u32 = 0
     for i in 0..me.r.len() {
         if me.r[i].chart != 0xffffffff { continue }
@@ -416,11 +423,6 @@ pub fn points(s: Scene, me: mesh.Mesh, first: u32, step: u32, spp: u32, top: f32
         let r = m.Rng { s: m.hash(q + 77) }
         let l = light(s, m.v(v.x, v.y, v.z), mesh.unpack_n(v.n), (fl & (mesh.CLOTH | mesh.FOLIAGE)) != 0, spp, mut r)
         let o = ((me.vt0 * me.lw + q) * 4).to_u64()
-        // a vertex buried in its neighbour is better dim than black
-        let e = if l.ok { l.e } else { l.e.add(m.v(0.10, 0.11, 0.12)) }
-        out[o] = enc(e.x, top)
-        out[o + 1] = enc(e.y, top)
-        out[o + 2] = enc(e.z, top)
-        out[o + 3] = (l.vis * 255.0 + 0.5).to_u8()
+        keep(mut out, o, l)
     }
 }

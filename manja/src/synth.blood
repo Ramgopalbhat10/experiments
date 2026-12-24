@@ -124,8 +124,92 @@ priv fn music(mut out: [f32], layer: u32, mut r: m.Rng) {
     }
 }
 
+/// A street full of people: throats buzzing through two resonances, a syllable at a time, each voice its own pitch and place.
+priv fn murmur(mut out: [f32], mut r: m.Rng) {
+    let n = out.len()
+    for v in 0..13u32 {
+        let near = if v < 3 { 1.0f32 } else { 0.45 }
+        let base = if v % 3 == 1 { r.r(185.0, 245.0) } else { r.r(98.0, 150.0) }
+        let at = r.f() * SR
+        while at < n.to_f32() {
+            // a phrase: a few syllables on a falling line, the last one leaned on
+            let words = 3 + r.n(6)
+            let lift = r.r(1.0, 1.28)
+            for w in 0..words {
+                let len = r.r(0.085, 0.20) * (if w + 1 == words { 1.7 } else { 1.0 })
+                let k = w.to_f32() / words.to_f32()
+                let f0 = base * (lift - 0.22 * k) * r.r(0.95, 1.06)
+                let f1 = [310.0f32, 520.0, 720.0, 430.0][r.n(4).to_u64()]
+                let f2 = [2150.0f32, 1750.0, 1180.0, 850.0][r.n(4).to_u64()]
+                let a = Svf {}
+                let b = Svf {}
+                let ph = 0.0f32
+                let m0 = (len * SR).to_u64()
+                let hiss = r.chance(0.3)
+                for i in 0..m0 {
+                    let t = i.to_f32() / m0.to_f32()
+                    ph += f0 * (1.0 + 0.02 * std.f32.sin(t * 9.0)) / SR
+                    if ph > 1.0 { ph -= 1.0 }
+                    let buzz = (1.0 - 2.0 * ph) * 0.5 + (if ph < 0.08 { 0.8 } else { 0.0 })
+                    let x = buzz + white(mut r) * (if hiss && t < 0.3 { 0.8 } else { 0.05 })
+                    let _ = a.run(x, f1, 0.22)
+                    let _ = b.run(x, f2, 0.16)
+                    let e = std.f32.sin(t.min(1.0) * std.f32.PI)
+                    out[(at.to_u64() + i) % n] += (a.bd * 0.5 + b.bd * 0.22) * e * near * 0.22
+                }
+                at += (len + r.r(0.0, 0.05)) * SR
+            }
+            at += r.r(0.25, 1.8) * SR
+        }
+    }
+}
+/// Two reeds a rough third apart, the way small horns are tuned to be noticed.
+priv fn horn(mut out: [f32], seed: u32, mut r: m.Rng) {
+    let n = out.len()
+    let lo = [392.0f32, 455.0, 512.0, 345.0][(seed % 4).to_u64()]
+    let hi = lo * r.r(1.18, 1.27)
+    let f = Svf {}
+    let g = Svf {}
+    let twice = seed % 2 == 0
+    for i in 0..n {
+        let t = i.to_f32() / SR
+        let p = t * lo
+        let q = t * hi
+        let x = (if p - p.floor() < 0.32 { 1.0f32 } else { -0.45 }) + (if q - q.floor() < 0.28 { 0.8f32 } else { -0.35 })
+        let _ = f.run(x, 1250.0, 0.35)
+        let _ = g.run(x, 2900.0, 0.4)
+        let on = if twice { t < 0.13 || t > 0.20 && t < 0.52 } else { t < 0.42 }
+        let e = if on { 1.0f32 } else { 0.0 }
+        out[i] = (f.bd * 0.55 + g.bd * 0.35 + f.lo * 0.12) * e
+    }
+    // round the switch clicks off
+    let y = 0.0f32
+    for i in 0..n {
+        y += (out[i] - y) * 0.55
+        out[i] = y
+    }
+}
+/// A three-wheeler ticking over: one uneven cylinder and a loose panel.
+priv fn putter(mut out: [f32], mut r: m.Rng) {
+    let n = out.len()
+    let beats = 46u32
+    for k in 0..beats {
+        let at = (k.to_f32() + (if k % 2 == 1 { 0.08 } else { 0.0 })) / beats.to_f32() * n.to_f32()
+        let a = r.r(0.75, 1.0)
+        let f = Svf {}
+        let g = Svf {}
+        for i in 0..3200u64 {
+            let t = i.to_f32() / SR
+            let _ = f.run(white(mut r) * std.f32.exp(-t * 170.0) * 3.0, 190.0, 0.35)
+            let _ = g.run(white(mut r) * std.f32.exp(-t * 90.0), 1450.0, 0.25)
+            out[(at.to_u64() + i) % n] += (f.lo * 0.8 + std.f32.sin(t * 74.0 * std.f32.TAU) * std.f32.exp(-t * 42.0) * 0.5 + g.bd * 0.12) * a
+        }
+    }
+}
+
 /// kind: 0 step on concrete, 1 step on sheet metal, 2 step on wood, 3 landing, 4 slide loop, 5 cloth,
-/// 6 wind loop, 7 wings, 8 cable loop, 9 city loop, 10 strings, 11 drums, 12 spring, 13 climb, 14 catch
+/// 6 wind loop, 7 wings, 8 cable loop, 9 city loop, 10 strings, 11 drums, 12 spring, 13 climb, 14 catch,
+/// 15 horn, 16 crowd loop, 17 engine loop, 18 bat on ball
 @export("manja_synth")
 pub fn render(kind: u32, seed: u32, mut out: [f32]) {
     let r = m.Rng { s: 7919 * (seed + 1) + kind * 131 }
@@ -134,7 +218,10 @@ pub fn render(kind: u32, seed: u32, mut out: [f32]) {
     let g = Svf {}
     let dur = n.to_f32() / SR
     for i in 0..n { out[i] = 0.0 }
-    if kind == 10 { music(mut out, 0, mut r) } else if kind == 11 { music(mut out, 1, mut r) } else if kind <= 2 {
+    if kind == 10 { music(mut out, 0, mut r) } else if kind == 11 { music(mut out, 1, mut r) } else if kind == 15 { horn(mut out, seed, mut r) } else if kind == 16 { murmur(mut out, mut r) } else if kind == 17 { putter(mut out, mut r) } else if kind == 18 {
+        for i in 0..n { let t = i.to_f32() / SR
+            out[i] = (std.f32.sin(t * 470.0 * std.f32.TAU) * 0.7 + std.f32.sin(t * 1130.0 * std.f32.TAU) * 0.4) * std.f32.exp(-t * 75.0) + white(mut r) * 0.6 * std.f32.exp(-t * 400.0) }
+    } else if kind <= 2 {
         // heel then toe, grit in between
         let body = [78.0f32, 118.0, 96.0][kind.to_u64()] * r.r(0.9, 1.12)
         let gap = r.r(0.038, 0.055)

@@ -3,9 +3,9 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { load, buildCity } from '../web/blood.js';
 const root = fileURLToPath(new URL('..', import.meta.url)), A = root + 'assets/', TOP = 5, spp = +(process.argv[2] || 64);
 if (isMainThread) {
-  const n = Math.min(4, os.availableParallelism()); const t = Date.now(); let out = null, meta;
-  await Promise.all(Array.from({ length: n }, (_, i) => new Promise((ok, no) => { const w = new Worker(fileURLToPath(import.meta.url), { workerData: { i, n, spp }, argv: [spp] }); w.on('message', (m) => { if (m.log) return console.log(m.log); meta = m.meta; if (!out) out = m.px; else for (let k = 0; k < out.length; k++) out[k] |= m.px[k]; ok(); }); w.on('error', no); })));
-  const tmp = os.tmpdir() + '/manja_lm.raw'; fs.writeFileSync(tmp, out);
+  const n = Math.min(4, os.availableParallelism()); const t = Date.now(); let out = null, meta; const tmp = os.tmpdir() + '/manja_lm.raw';
+  await Promise.all(Array.from({ length: n }, (_, i) => new Promise((ok, no) => { const w = new Worker(fileURLToPath(import.meta.url), { workerData: { i, n, spp }, argv: [spp] }); w.on('message', (m) => { if (m.log) return console.log(m.log); meta = m.meta; if (m.sites) fs.writeFileSync(tmp + '.sites', m.sites); if (!out) out = m.px; else for (let k = 0; k < out.length; k++) out[k] += m.px[k]; ok(); }); w.on('error', no); })));
+  fs.writeFileSync(tmp, out); out = null; execFileSync('python3', [root + 'tools/denoise.py', tmp, tmp + '.sites', meta.w, meta.h, TOP], { stdio: 'inherit' }); fs.unlinkSync(tmp + '.sites');
   execFileSync('python3', ['-c', `import sys,numpy as np;from PIL import Image
 a=np.fromfile(sys.argv[1],np.uint8).reshape(int(sys.argv[3]),int(sys.argv[2]),4)
 v=int(sys.argv[5]);o=sys.argv[4]
@@ -22,8 +22,9 @@ Image.fromarray(a[v:,:,:3]).save(o+'lmp.webp',lossless=True,method=3);Image.from
   const raw = new Set([3, 4, 9, 11, 17, 18, 19]), NM = 90 * 3, mp = b.alloc(NM * 4), m = new Float32Array(NM).fill(1); tex.forEach((t, k) => { if (raw.has(k)) m.set(t.mean, k * 3); }); m.fill(.02, 66, 69); m.fill(.35, 72); b.f32(mp, NM).set(m);
   const az = Math.atan2(-Math.sin(65 * Math.PI / 180), -Math.cos(65 * Math.PI / 180)), el = sky.el * Math.PI / 180, up = b.alloc(24); b.f32(up, 6).set([Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az), ...sky.E_sun]);
   let t = Date.now(); const nodes = b.guard(() => b.x.manja_bake_init(c.h, sp, s.length, W, mp, NM, up, 6)); if (!i) parentPort.postMessage({ log: `bvh ${nodes} nodes ${Date.now() - t} ms, ${c.charts} charts, atlas ${c.lw}x${c.lh}` });
-  const nb = c.lw * c.lh * 4, op = b.alloc(nb); b.u8(op, nb).fill(0); t = Date.now(); const S = 64; // slices, for progress
-  for (let q = 0; q < S; q++) { b.guard(() => b.x.manja_bake(c.h, 0, i + q * n, n * S, spp, TOP, op, nb)); if (!i && q % 8 === 0) parentPort.postMessage({ log: `charts ${q + 1}/${S} ${((Date.now() - t) / 1000).toFixed(0)} s` }); }
-  t = Date.now(); for (let q = 0; q < S; q++) b.guard(() => b.x.manja_bake(c.h, 1, i + q * n, n * S, spp, TOP, op, nb)); if (!i) parentPort.postMessage({ log: `points ${((Date.now() - t) / 1000).toFixed(0)} s` });
-  parentPort.postMessage({ px: b.u8(op, nb).slice(), meta: { w: c.lw, h: c.lh, nv: c.nv, vt0: c.vt0 } });
+  const nb = c.lw * c.lh * 4, op = b.alloc(nb * 4); b.f32(op, nb).fill(0); t = Date.now(); const S = 64; // slices, for progress
+  for (let q = 0; q < S; q++) { b.guard(() => b.x.manja_bake(c.h, 0, i + q * n, n * S, spp, op, nb)); if (!i && q % 8 === 0) parentPort.postMessage({ log: `charts ${q + 1}/${S} ${((Date.now() - t) / 1000).toFixed(0)} s` }); }
+  t = Date.now(); for (let q = 0; q < S; q++) b.guard(() => b.x.manja_bake(c.h, 1, i + q * n, n * S, spp, op, nb)); if (!i) parentPort.postMessage({ log: `points ${((Date.now() - t) / 1000).toFixed(0)} s` });
+  const px = b.f32(op, nb).slice(); let sites; if (!i) { const ns = c.lw * c.lh * 6, q = b.alloc(ns * 4); b.f32(q, ns).fill(0); b.guard(() => b.x.manja_bake(c.h, 2, 0, 0, 0, q, ns)); sites = b.f32(q, ns).slice(); }
+  parentPort.postMessage({ sites, px, meta: { w: c.lw, h: c.lh, nv: c.nv, vt0: c.vt0 } });
 }

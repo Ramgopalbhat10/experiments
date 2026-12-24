@@ -33,11 +33,12 @@ class Src:
             if p < 0: GR[i], GT[i], RR[i], RT[i] = r, tl, R0[i], T0[i]
             else: GR[i] = qm(GR[p], r); GT[i] = GT[p]+qv(GR[p], tl); RR[i] = qm(RR[p], R0[i]); RT[i] = RT[p]+qv(RR[p], T0[i])
         id_ = {n: i for i, n in enumerate(name)}; s.pos = {n: GT[i] for n, i in id_.items()}; s.D = {}; s.leg = RT[id_['pelvis']][1]-RT[id_['ball_l']][1]
-        nxt = dict(thigh='calf', calf='foot', foot='ball', upperarm='lowerarm', lowerarm='hand', spine_01='spine_02', spine_02='spine_03', spine_03='neck_01', neck_01='head', clavicle='upperarm', hand='middle_01')
+        nxt = dict(pelvis='spine_01', thigh='calf', calf='foot', foot='ball', upperarm='lowerarm', lowerarm='hand', spine_01='spine_02', spine_02='spine_03', spine_03='neck_01', neck_01='head', clavicle='upperarm', hand='middle_01')
         for k, b_ in enumerate(B):
             if b_ not in id_: continue
             i = id_[b_]; d = qm(GR[i], qi(RR[i])); base, sd = (b_[:-2], b_[-2:]) if b_[-2:] in ('_l', '_r') else (b_, '')
-            if base in nxt and nxt[base]+sd in id_: a = J[B.index(nxt[base]+sd)]-J[k]; c = RT[id_[nxt[base]+sd]]-RT[i]; d = qm(d, between(a, c)) if base not in ('foot', 'spine_01', 'spine_02', 'spine_03', 'neck_01') else d
+            if base in nxt and nxt[base]+sd in id_: a = J[B.index(nxt[base]+sd)]-J[k]; c = RT[id_[nxt[base]+sd]]-RT[i]; d = d if base == 'foot' else qm(d, between(np.array([0, 1., 0]) if base.startswith(('spine', 'neck', 'pelvis')) else a, c))   # their spine is a straight stack, ours is a back
+            if b_ == 'head': d = qm(d, np.array([math.sin(-.05), 0, 0, math.cos(.05)]))
             s.D[b_] = d
         s.root = GT[id_['pelvis']]; s.n = n_
 MINE = J[B.index('pelvis')][1]-J[B.index('ball_l')][1]
@@ -53,18 +54,19 @@ def local(s, a, b, curl):
         else: G[k] = gp
     return L
 def feat(s): return np.concatenate([(s.pos[n]-s.root*[1, 0, 1])*w for n, w in (('hand_l', 1), ('hand_r', 1), ('head', 1), ('foot_l', 2), ('foot_r', 2), ('lowerarm_l', 1), ('lowerarm_r', 1))], 1)
-def loop(ss, lo, hi, rng, drift=False):
+def loop(ss, lo, hi, rng, drift=0):
     F = np.concatenate([feat(s)[:min(x.n for x in ss)] for s in ss], 1); n = len(F); V = np.gradient(F, axis=0)*FPS*.25; a0, b0 = [int(x*FPS) for x in rng] if rng else (int(n*.06), int(n*.94)); b0 = min(b0, n-1); best = None
     for i in range(a0, b0-int(lo*FPS), 1 if n < 500 else 2):
         j = np.arange(i+int(lo*FPS), min(i+int(hi*FPS), b0)); 
         if len(j) == 0: continue
         e = ((F[j]-F[i])**2).sum(1)+((V[j]-V[i])**2).sum(1)
-        if not drift: e = e+sum(((s.root[j]-s.root[i])**2).sum(1)*2 for s in ss)
+        if drift: sp = np.linalg.norm((ss[0].root[j]-ss[0].root[i])*[1, 0, 1], axis=1)/((j-i)/FPS); e = e+np.where(sp < drift, 99, 0)
+        else: e = e+sum(((s.root[j]-s.root[i])**2).sum(1)*2 for s in ss)
         q = e.argmin()
         if best is None or e[q] < best[0]: best = (e[q], i, int(j[q]))
     return best or (loop(ss, lo*.6, hi, rng, drift) if lo > .3 else (0, 1, n-1))
 CL = []
-def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', once=False, seat=False, blend=.5):
+def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', once=False, seat=False, blend=.5, arms=None, legs=None):
     """One clip per source; several sources share a stage, so what they do to each other still meets."""
     ss = [Src(n) for n in srcs]; e, a, b = (0, int(rng[0]*FPS), int(rng[1]*FPS)) if once else loop(ss, lo, hi, rng, walk); k = MINE/ss[0].leg; mid = np.mean([s.root[a:b].mean(0) for s in ss], 0)*[1, 0, 1]
     if walk: d = ss[0].root[b]-ss[0].root[a]; turn = -math.atan2(d[0], d[2]); sp = math.hypot(d[0], d[2])*k/((b-a)/FPS)
@@ -73,6 +75,12 @@ def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', onc
         f = sum(qv(ss[0].D['pelvis'][a:b], np.array([0, 0, 1.]))); turn = -math.atan2(f[0], f[2]); sp = 0
     Y = yaw(turn)
     for nm, s in zip(names, ss):
+        for (up, lo_), us in (((arms or (0, 0)), ('upperarm', 'lowerarm')), ((legs or (0, 0)), ('thigh', 'calf'))):   # hold the bars, sit on the seat: capture keeps the body alive, these say where the limbs go
+            if not up: continue
+            for sd, sg in (('_l', 1), ('_r', -1)):
+                for bn_, dr, ch_ in ((us[0], up, us[1]), (us[1], lo_, 'hand' if us[0] == 'upperarm' else 'foot')): a_ = J[B.index(ch_+sd)]-J[B.index(bn_+sd)]; q_ = qm(np.broadcast_to(qi(Y), (s.n, 4)), np.broadcast_to(between(a_, np.array(dr)*[sg, 1, 1]), (s.n, 4))); sway = qm(s.D['spine_03'], qi(np.broadcast_to(qn(s.D['spine_03'].mean(0)), (s.n, 4)))); s.D[bn_+sd] = qn(qm(qn(sway*.25+np.array([0, 0, 0, .75])), q_)) if us[0] == 'upperarm' else q_
+                e_ = ('hand' if us[0] == 'upperarm' else 'foot')+sd; s.D[e_] = s.D[us[1]+sd] if us[0] == 'upperarm' else np.broadcast_to(qi(Y), (s.n, 4))
+                if us[0] == 'thigh' and 'ball'+sd in s.D: s.D['ball'+sd] = s.D[e_]
         L = local(s, a, b, CURL.get(curl, curl)); L[:, 0] = [0, 0, 0, 1]; pi_ = B.index('pelvis'); g = qm(np.broadcast_to(Y, (b-a, 4)), s.D['pelvis'][a:b]); L[:, pi_] = g; r = qv(np.broadcast_to(Y, (b-a, 4)), (s.root[a:b]-mid))*k; r[:, 1] -= 0
         if walk: r[:, 2] -= np.linspace(0, sp*(b-a)/FPS, b-a, endpoint=False); r -= r.mean(0)*[1, 0, 1]
         y = r[:, 1]+0; low = None
@@ -89,16 +97,16 @@ def emit(names, srcs, lo, hi, rng=None, face=None, walk=False, curl='loose', onc
         feet = np.minimum(*[P[B.index(x)][:, 1] for x in ('ball_l', 'ball_r')]); rest = J[B.index('ball_l')][1]; hip = P[pi_][:, 1]
         if seat: dy = -hip; r[:, [0, 2]] *= .35; r[:, 1] = dy+0
         else: base = r[:, 1]-J[pi_][1]; fl = feet+base; r[:, 1] = base+(rest-np.percentile(fl, 8)); lift = np.maximum(rest-.004-(feet+r[:, 1]), 0); r[:, 1] += lift
-        CL.append(dict(name=nm, dur=(b-a)/FPS, loop=0 if once else 1, speed=round(sp, 3), keys=[[float(r[i, 1]), float(r[i, 2]), float(r[i, 0]), *L[i].ravel().tolist()] for i in range(b-a)])); print(f'{nm:10} {srcs[names.index(nm)]} {a/FPS:.1f}..{b/FPS:.1f}s err {e:.3f} speed {sp:.2f}', flush=True)
+        CL.append(dict(name=nm, dur=(b-a)/FPS, loop=0 if once else 1, speed=round(sp, 3), keys=[[round(float(z), 4) for z in (r[i, 1], r[i, 2], r[i, 0], *L[i].ravel())] for i in range(b-a)])); print(f'{nm:10} {srcs[names.index(nm)]} {a/FPS:.1f}..{b/FPS:.1f}s err {e:.3f} speed {sp:.2f}', flush=True)
 # order matters: src/folk.blood names clips by number
-emit(['stand'], ['137_28'], 5, 12); emit(['walk'], ['137_29'], .9, 1.5, walk=True); emit(['run'], ['16_35'], .5, .95, walk=True); emit(['kite'], ['13_27'], 4, 9); emit(['point'], ['14_24'], 3, 8)
+emit(['stand'], ['137_28'], 5, 12); emit(['walk'], ['07_01'], .8, 1.4, walk=.8); emit(['run'], ['16_35'], .5, .95, walk=.8); emit(['kite'], ['13_27'], 4, 9); emit(['point'], ['14_24'], 3, 8)
 emit(['argue', 'protest'], ['18_10', '19_10'], 5, 12, curl='open'); emit(['grapple', 'restrain'], ['18_03', '19_03'], 2.5, 7, curl='fist')
-emit(['bat'], ['124_07'], 0, 0, rng=(0, 3.4), once=True, curl='fist'); emit(['bowl'], ['124_01'], 0, 0, rng=(0, 3.6), once=True); emit(['keeper'], ['77_01'], 4, 9)
-emit(['ride'], ['113_11'], 2, 6, seat=True, curl='fist'); emit(['pillion'], ['114_05'], 3, 8, seat=True); emit(['drive'], ['79_76'], 3, 8, seat=True, curl='fist'); emit(['sit'], ['13_04'], 3, 8, seat=True)
-emit(['push'], ['137_33'], .9, 1.6, walk=True, curl='fist'); emit(['phone'], ['79_36'], 3, 8, curl='fist'); emit(['folded'], ['40_10'], 5, 11); emit(['flinch'], ['142_16'], 0, 0, rng=(0, 2.4), once=True, curl='open')
+emit(['bat'], ['124_07'], 0, 0, rng=(1.35, 4.2), once=True, curl='fist'); emit(['bowl'], ['124_01'], 0, 0, rng=(1.6, 5.3), once=True); emit(['keeper'], ['77_01'], 4, 9)
+emit(['ride'], ['82_05' if 0 else '140_06'], 2, 7, seat=True, curl='fist', arms=[(.30, -.42, .86), (-.10, -.30, .95)], legs=[(.24, -.22, .95), (.02, -.95, -.30)]); emit(['pillion'], ['77_01'], 4, 9, seat=True, arms=[(.18, -.95, .30), (-.12, -.45, .88)], legs=[(.20, -.30, .93), (.02, -.93, -.36)]); emit(['drive'], ['140_06'], 3, 8, seat=True, curl='fist', arms=[(.22, -.62, .75), (-.08, -.02, 1.)], legs=[(.16, -.16, .97), (.02, -.95, .20)]); emit(['sit'], ['13_04'], 3, 8, seat=True)
+emit(['push'], ['35_01'], .8, 1.4, walk=.8, curl='fist', arms=[(.16, -.55, .80), (.02, -.10, 1.)]); emit(['phone'], ['79_36'], 3, 8, curl='fist'); emit(['folded'], ['40_10'], 5, 11); emit(['flinch'], ['142_16'], 0, 0, rng=(0, 2.4), once=True, curl='open')
 emit(['argue2', 'protest2'], ['18_11', '19_11'], 5, 12, curl='open'); emit(['tug', 'tugged'], ['18_05', '19_05'], 2.5, 7, curl='fist'); emit(['talk', 'listen'], ['18_08', '19_08'], 6, 13, curl='open')
 emit(['wait_lady'], ['137_23'], 5, 11); emit(['wait_old'], ['137_32'], 5, 11); emit(['wait_teen'], ['137_19'], 4, 10); emit(['look'], ['141_20'], 5, 11)
-emit(['walk_lady'], ['137_24'], .9, 1.5, walk=True); emit(['walk_old'], ['137_33'], .9, 1.8, walk=True); emit(['walk_teen'], ['137_20'], .8, 1.5, walk=True); emit(['walk_big'], ['17_08'], .9, 1.6, walk=True)
+emit(['walk_lady'], ['137_24'], .9, 1.5, walk=.8); emit(['walk_old'], ['12_01'], .9, 1.5, walk=.6); emit(['walk_teen'], ['16_15'], .8, 1.5, walk=.8); emit(['walk_big'], ['17_08'], .9, 1.6, walk=.6)
 json.dump(CL, open(work+'/clips.json', 'w')); print(len(CL), sum(len(c['keys']) for c in CL), 'keys')
 if len(sys.argv) > 3:
     from PIL import Image, ImageDraw

@@ -1,7 +1,7 @@
 // Decimate the figures from folk.py, pack them with their rig and clips, and encode their atlases. usage: node folk_pack.mjs FOLK_WORK THINGS_WORK OUT NODE_MODULES
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url'
 const [work, twork, out, nm] = process.argv.slice(2); const { MeshoptSimplifier: S } = await import(pathToFileURL(path.join(nm, 'meshoptimizer/index.js'))); await S.ready
-const things = JSON.parse(fs.readFileSync(twork + '/things.json')); const rig = JSON.parse(fs.readFileSync(work + '/rig.json')), clips = JSON.parse(fs.readFileSync(work + '/clips.json')); const st = 12, NEAR = 8200, FAR = 760
+const things = JSON.parse(fs.readFileSync(twork + '/things.json')); const rig = JSON.parse(fs.readFileSync(work + '/rig.json')), clips = JSON.parse(fs.readFileSync(work + '/clips.json')); const st = 12, NEAR = 11000, FAR = 760
 // thin foliage by dropping whole cards and growing the ones that stay
 function thin(ix, pos, want, V) {
   const par = new Map(), key = (x) => `${pos[x * 3].toFixed(4)},${pos[x * 3 + 1].toFixed(4)},${pos[x * 3 + 2].toFixed(4)}`, id = new Map(), up = (a) => { while (par.get(a) !== a) { par.set(a, par.get(par.get(a))); a = par.get(a) } return a }
@@ -25,5 +25,5 @@ for (const [dir, name] of [...rig.figures.map((n) => [work, n]), ...things.map((
   meta.figures.push({ name, layer: meta.figures.length, lods, joints: putF(j.joints.flat()) }); console.log(name, lods.map((l) => `${l.nv}v ${l.ni / 3}+${l.na / 3}t`).join('  '))
 }
 for (const [name, of] of [['bike_red', 'bike'], ['bike_black', 'bike'], ['scooter_grey', 'scooter'], ['car_white', 'ambassador']]) meta.figures.push({ ...meta.figures.find((f) => f.name === of), name, layer: meta.figures.length })
-for (const c of clips) meta.clips.push({ name: c.name, dur: c.dur, n: c.keys.length, loop: c.loop ? 1 : 0, f: putF(c.keys.flatMap((k) => [k.y, k.z, ...k.q.flat()])) })
+for (const c of clips) meta.clips.push({ name: c.name, dur: c.dur, n: c.keys.length, loop: c.loop ? 1 : 0, f: putF(c.keys.flat()) })
 meta.nf = nf; meta.ni = ni; fs.writeFileSync(out + '/folk.bin', Buffer.concat([...f32, ...idx].map((a) => Buffer.from(a.buffer)))); fs.writeFileSync(out + '/folk.json', JSON.stringify(meta)); console.log('folk.bin', ((nf + ni) * 4 / 1e6).toFixed(2), 'MB')

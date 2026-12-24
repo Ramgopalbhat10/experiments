@@ -42,9 +42,11 @@ float cascade(int c, vec3 p, vec3 n, float ndl){
   for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++){ float k = float((2-abs(i))*(2-abs(j))); r += k*texture(uShadow, vec4(s.xy+vec2(i,j)*t*w, float(c), s.z)); }
   return r/16.;
 }
+// people beyond the first cascade: their own layer over the second one's view, redrawn every frame
+float crowd(vec3 p, vec3 n){ vec3 q = p + n*uTexel[1]*1.8; vec3 s = (uSh[1]*vec4(q,1.)).xyz*.5+.5; vec2 t = vec2(.7/2048.); float r = 0.; for(int i=0;i<4;i++) r += texture(uShadow, vec4(s.xy+(vec2(i&1,i>>1)*2.-1.)*t, 3., s.z-.0001)); return r*.25; }
 float sunVis(vec3 p, vec3 n, float ndl, float d, float baked){
-  if(d < uSplit.x){ float a = cascade(0,p,n,ndl); float f = smoothstep(uSplit.x*.82, uSplit.x, d); return f>0. ? mix(a, cascade(1,p,n,ndl), f) : a; }
-  if(d < uSplit.y){ float a = cascade(1,p,n,ndl); float f = smoothstep(uSplit.y*.85, uSplit.y, d); return f>0. ? mix(a, cascade(2,p,n,ndl), f) : a; }
+  if(d < uSplit.x){ float a = cascade(0,p,n,ndl); float f = smoothstep(uSplit.x*.82, uSplit.x, d); return f>0. ? mix(a, cascade(1,p,n,ndl)*crowd(p,n), f) : a; }
+  if(d < uSplit.y){ float a = cascade(1,p,n,ndl)*crowd(p,n); float f = smoothstep(uSplit.y*.85, uSplit.y, d); return f>0. ? mix(a, cascade(2,p,n,ndl), f) : a; }
   if(d < uSplit.z){ return mix(cascade(2,p,n,ndl), baked, smoothstep(uSplit.z*.8, uSplit.z, d)); }
   return baked;
 }
@@ -99,8 +101,8 @@ void main(){
   bool thin = foliage || cloth; if(thin && dot(Ng,V)*dot(N,Ng) < 0.) N = foliage ? N : -N;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
-  float flod = 0., sss = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
-  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=15 && (L<28 || L>=52); if(who) sss = t.a; else met = t.a;
+  float flod = 0., sss = 0., fuzz = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
+  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=15 && (L<28 || L>=52); if(who){ sss = clamp(t.a*2.-1.,0.,1.); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a;
     ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
   else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
@@ -140,7 +142,7 @@ void main(){
   ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float sh = clamp((a-.5)/fw+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   float pud = 0.;
-  if(floorF && vN.y > .9 && !prop && !decal){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.62+w1.g*.26+w0.b*.18+(lum(alb)-.25)*.22; pud = 1.-smoothstep(.405,.425,hgt); float damp = 1.-smoothstep(.41,.55,hgt+(w1.b-.5)*.10);
+  if(floorF && vN.y > .9 && !prop && !decal){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-smoothstep(.352,.382,hgt); float damp = 1.-smoothstep(.37,.52,hgt+(w1.b-.5)*.09);
     alb *= mix(vec3(1.), vec3(.50,.48,.46), damp*.9); rough = mix(mix(rough,.40,damp*.75), .035, pud); alb = mix(alb, alb*.62, pud); nm.xy *= (1.-pud)*(1.-pud); }
   // normal mapping from screen-space derivatives
   if(!foliage && dist < 60. && dot(nm.xy,nm.xy) > 1e-5){
@@ -149,7 +151,7 @@ void main(){
   }
   vec3 S = uSun.xyz; float ndl = dot(N,S), ngl = dot(normalize(vN),S); if(cloth) ngl = ndl;
   vec3 E; float bv; vec3 Nb = normalize(vN);
-  if(vDyn > .5){ E = shE(N)*uMisc.z; bv = 1.; }
+  if(vDyn > .5){ E = shE(N)*uMisc.z; bv = 1.; if(vP.y < 2.2 && uEye.y < 40.){ float g = smoothstep(-.1,1.5,vP.y); E *= mix(vec3(.46,.43,.40), vec3(.86), g)*(.80+.20*N.y); } }
   else { if(vPt > .5){ E = vE.rgb*uMisc.x; bv = vE.a; } else { E = pow(texture(uLM, vLm).rgb, vec3(2.6))*uMisc.x; bv = texture(uLV, vLm).r; }
     if(foliage) E = mix(E, shE(N)*.8, .22); else { float q = clamp(lum(shE(N))/max(lum(shE(cloth?N:Nb)),.05), .55, 1.6); E *= mix(1., q, .8); } }
   E = mix(vec3(lum(E)), E, .78)*vec3(1.04,1.,.95); float vis = 0.; if(ngl > 0. || thin) vis = sunVis(vP, foliage ? S*.6 : cloth ? S*2.2+Nb*sign(dot(Nb,S))*1.2 : Nb, clamp(ngl,0.,1.), dist, bv);
@@ -157,13 +159,15 @@ void main(){
   // specular antialiasing: widen the lobe by how fast the normal turns across a pixel
   vec3 dn = fwidth(N); rough = clamp(sqrt(rough*rough + min(.25, dot(dn,dn)*.35)), .045, 1.);
   float ndv = max(dot(N,V), 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
-  vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018);
+  vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018); if(fuzz > .5) F = vec3(.012)+.05*pow(1.-vh,5.);
   vec3 col = (dif/PI*(1.-F) + min(D*G,40.)*F)*nl*vis*uSunE.rgb;
   if(L==23 && !prop) sss = 1.; if(sss > .1){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.22,.66,.46)/PI*max(wr,0.)*vis*uSunE.rgb*.5*sss; }
+  // light creeps round the edge of woven cloth, and its nap catches a little at grazing angles
+  if(fuzz > .5){ float wr = clamp((ndl+.22)/1.22,0.,1.); col += dif/PI*(max(wr*wr-nl,0.)*.55+.10*pow(1.-ndv,3.)*nl)*vis*uSunE.rgb; }
   if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.12,1.22,.50) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;
-  vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ);
+  vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ)*(fuzz > .5 ? .35 : 1.);
   if(pud > .02 && dist < 70.){ vec3 rr2 = reflect(-V, normalize(vec3((texture(uNoise,vP.xz*.9+uEye.w*.012).rg-.5)*.012,1.).xzy)); vec4 h2 = ssr(vP, rr2, ign(gl_FragCoord.xy,uMisc.y)); float fr = .02+.98*pow(1.-max(V.y,0.),5.); vec3 sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, h2.rgb, h2.a)*fr, pud); }
   if(glass) sp *= 1.25; if(foliage) sp *= .45;
   col += sp + emit;
