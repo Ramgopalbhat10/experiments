@@ -24,14 +24,14 @@ export async function load(bytes) {
 }
 
 /** Builds the city in Blood and copies the finished buffers out. */
-export function buildCity(b, propsJson, propsBin) {
+export function buildCity(b, props, propsBin, people, peopleBin) {
   const x = b.x;
   return b.guard(() => {
     const h = x.manja_new();
-    for (const p of propsJson) {
+    for (const [list, propsBin_] of [[props, propsBin], [people, peopleBin]]) for (const p of list) {
       const v = b.alloc(p.nv * 32), i = b.alloc(p.ni * 4);
-      b.u8(v, p.nv * 32).set(new Uint8Array(propsBin, p.v, p.nv * 32));
-      b.u8(i, p.ni * 4).set(new Uint8Array(propsBin, p.i, p.ni * 4));
+      b.u8(v, p.nv * 32).set(new Uint8Array(propsBin_, p.v, p.nv * 32));
+      b.u8(i, p.ni * 4).set(new Uint8Array(propsBin_, p.i, p.ni * 4));
       x.manja_prop(h, v, p.nv * 8, i, p.ni);
     }
     x.manja_build(h);

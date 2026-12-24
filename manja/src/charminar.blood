@@ -2,7 +2,7 @@
 /// 20 m plan, 11 m arches and ~56 m minarets; the ornament is simplified to what reads from a rooftop.
 namespace charminar
 
-priv fn stone(t: u32) -> mesh.Mat { mesh.Mat { wear: 70, reveal: kit.DIRTY, g0: 0.12, g1: 0.42, ..kit.mat(kit.GREY, t) } }
+priv fn stone(t: u32) -> mesh.Mat { mesh.Mat { wear: 24, reveal: kit.DIRTY, g0: 0.04, g1: 0.34, ..kit.mat(kit.GREY, t) } }
 
 /// Carved band: a projecting course with a row of dentils beneath.
 priv fn course(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, out: f32, n: u32, k: mesh.Mat) {

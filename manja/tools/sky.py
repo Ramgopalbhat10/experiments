@@ -14,8 +14,27 @@ E_sun = (sun*dw[:, None, None]).sum((0, 1)); sk = h-sun
 sk = np.minimum(sk, 9.0)
 up = el > 0; E_sky = (sk[up]*(dw*np.sin(el))[up][:, None, None]).sum((0, 1))
 print('E_sun(normal)', E_sun, 'E_sky(horizontal)', E_sky, 'max sky', sk[up].max((0, 1)))
+# high thin cloud, which this capture lacks: fibrous sheets on a plane 9 km up, thinning overhead, lit from the low sun
+def cirrus():
+    Wn, Hn = 4096, 1024; rng = np.random.default_rng(11); e = np.pi/2-(np.arange(Hn)+.5)/Hn*np.pi/2; p = ((np.arange(Wn)+.5)/Wn-.25)*2*np.pi; E, P = np.meshgrid(e, p, indexing='ij')
+    t = 1/np.maximum(np.sin(E)+.035, .04); x = t*np.cos(E)*np.cos(P); z = t*np.cos(E)*np.sin(P); from scipy.ndimage import map_coordinates
+    tex = rng.random((512, 512))
+    def n(u, v): return map_coordinates(tex, [(v*512) % 512, (u*512) % 512], order=3, mode='wrap')
+    def fb(u, v, o=6):
+        r = 0; a = .5
+        for i in range(o): r = r+a*n(u*2**i/64+i*.37, v*2**i/64+i*.71); a *= .52
+        return r
+    a = math.radians(24); u = x*math.cos(a)+z*math.sin(a); v = -x*math.sin(a)+z*math.cos(a); w = fb(u*1.1, v*1.1, 5)
+    fib = fb(u*.8+w*.9, v*9+w*1.5, 6); mass = fb(u*.42+9, v*1.05+3, 4); d = np.clip((mass-.45)*4.2, 0, 1)*np.clip((fib-.33)*2.6, 0, 1); puff = np.clip((fb(u*3.1+w*.5, v*4.6+7, 6)-.50)*3, 0, 1)*np.clip((mass-.42)*4, 0, 1)
+    return np.clip(d*.50+puff*.28, 0, .62)*np.clip((np.sin(E)-.02)/.10, 0, 1), E, P
+cl, E, P = cirrus(); from scipy.ndimage import zoom
+f = 4096/W; vis = np.dstack([zoom(np.concatenate([sk[:H//2], sk[H//2-1:H//2]]), (f, f, 1), order=1)[:1024, :4096][..., i] for i in range(3)]) if f > 1 else sk[:H//2][::int(1/f), ::int(1/f)]
+ang2 = np.arccos(np.clip(np.sin(E)*math.sin(se)+np.cos(E)*math.cos(se)*np.cos(P), -1, 1)); warm = np.array([1.0, .80, .58]); tint = np.array([1.0, .93, .84])*(.62+2.0*np.exp(-ang2/.5)[..., None])+vis*.75
+vis = vis*(1-cl[..., None])+tint*cl[..., None]
+# the lowest few degrees glow warmer towards the sun
+low = np.exp(-np.maximum(E, 0)/.13)[..., None]*np.exp(-(ang2/1.5)**2)[..., None]; vis = vis*(1+low*np.array([.42, .20, -.02]))
 # visible sky: rows from the zenith to 4 deg below the horizon mirrored
-rows = H//2; vis = sk[:rows]; M = 6.0
+rows = H//2; M = 6.0
 enc = np.clip(vis/M, 0, 1)**(1/2.6); rng = np.random.default_rng(1)
 Image.fromarray(np.clip(enc*255+rng.random(enc.shape), 0, 255).astype(np.uint8)).save(out+'/sky.webp', quality=94, method=6)
 # environment with a dusty city lower half

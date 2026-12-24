@@ -1,0 +1,254 @@
+/// Every sound in the game, computed from nothing: noise, filters, plucked strings and struck skins.
+namespace synth
+
+const SR: f32 = 44100.0
+
+/// Two-pole band/low filter state (Chamberlin, stable for the cutoffs used here).
+@derive(Copy)
+priv struct Svf { lo: f32 = 0.0, bd: f32 = 0.0 }
+priv fn Svf.run(mut s: Svf, x: f32, hz: f32, q: f32) -> f32 {
+    let f = 2.0 * std.f32.sin(std.f32.PI * (hz / SR).min(0.16))
+    s.lo += f * s.bd
+    let hi = x - s.lo - q * s.bd
+    s.bd += f * hi
+    s.lo
+}
+@inline priv fn white(mut r: m.Rng) -> f32 { r.f() * 2.0 - 1.0 }
+
+/// Karplus-Strong string with a bright, slightly buzzing bridge.
+priv fn pluck(mut out: [f32], at: f32, hz: f32, dur: f32, amp: f32, bright: f32, mut r: m.Rng) {
+    let n = (SR / hz).to_u64().max(8)
+    let frac = SR / hz - n.to_f32()
+    let line: Vec<f32> = Vec.with_capacity<f32>(n + 1)
+    let lp = 0.0f32
+    for i in 0..n + 1 {
+        lp += (white(mut r) - lp) * bright
+        // plucked at a fifth of its length
+        line.push(lp * (if i < n / 5 { 1.0 } else { 0.55 }))
+    }
+    let start = (at * SR).to_u64()
+    let len = (dur * SR).to_u64()
+    let w: u64 = 0
+    let y1 = 0.0f32
+    let loss = std.f32.exp(-5.5 / (hz * dur))
+    for i in 0..len {
+        let q = start + i
+        let a = line[w % (n + 1)]
+        let b = line[(w + 1) % (n + 1)]
+        let y = a + (b - a) * (1.0 - frac)
+        let s = (y * 0.5 + y1 * 0.5) * loss
+        y1 = y
+        line[w % (n + 1)] = s
+        w += 1
+        // wraps so that the tail of a loop rings into its start
+        let e = (1.0 - i.to_f32() / len.to_f32()).min(1.0)
+        out[q % out.len()] += (y + 0.35 * (y * 3.0).clamp(-0.6, 0.6)) * amp * e
+    }
+}
+/// Struck membrane: falling pitch, a couple of inharmonic modes and stick noise.
+priv fn skin(mut out: [f32], at: f32, hz: f32, drop: f32, dur: f32, amp: f32, slap: f32, mut r: m.Rng) {
+    let start = (at * SR).to_u64()
+    let len = (dur * SR).to_u64()
+    let p = 0.0f32
+    let s = Svf {}
+    for i in 0..len {
+        let t = i.to_f32() / SR
+        let e = std.f32.exp(-t * 5.2 / dur)
+        p += hz * (1.0 + drop * std.f32.exp(-t * 38.0)) / SR
+        let a = p * std.f32.TAU
+        let tone = std.f32.sin(a) + 0.42 * std.f32.sin(a * 1.59) * std.f32.exp(-t * 22.0) + 0.25 * std.f32.sin(a * 2.14) * std.f32.exp(-t * 30.0)
+        let _ = s.run(white(mut r), 2600.0, 0.7)
+        let click = s.bd * std.f32.exp(-t * 95.0) * slap
+        out[(start + i) % out.len()] += (tone * e + click) * amp * (t * 900.0).min(1.0)
+    }
+}
+priv fn note(deg: i32) -> f32 {
+    // D, on a minor scale with a raised sixth
+    let st = [0.0f32, 2.0, 3.0, 5.0, 7.0, 9.0, 10.0]
+    let o = (deg + 70) / 7 - 10
+    let k = ((deg + 70) % 7).to_u64()
+    146.83 * std.f32.exp2(o.to_f32() + st[k] / 12.0)
+}
+
+pub const BPM: f32 = 128.0
+/// 0 drone and strings, 1 drums. 16 bars of 4/4.
+priv fn music(mut out: [f32], layer: u32, mut r: m.Rng) {
+    let b = 60.0 / BPM
+    if layer == 0 {
+        // the drone: four strings in slow rotation
+        let k: u32 = 0
+        while k < 32 {
+            let hz = [73.42f32, 146.83, 146.4, 110.0][(k & 3).to_u64()]
+            pluck(mut out, k.to_f32() * b * 2.0, hz, 6.5, 0.15, 0.35, mut r)
+            k += 1
+        }
+        // melody in eighths; 99 rests. Two phrases answered twice.
+        let mel = [
+            7i32, 99, 9, 10, 11, 99, 10, 9, 7, 99, 8, 9, 7, 99, 99, 4, 5, 99, 7, 8, 9, 99, 8, 7, 5, 99, 4, 5, 7, 99, 99, 99,
+            7, 99, 9, 10, 11, 99, 12, 11, 14, 99, 13, 11, 12, 11, 9, 99, 11, 9, 10, 8, 9, 7, 8, 5, 7, 99, 7, 99, 7, 99, 99, 99,
+            14, 99, 14, 13, 11, 99, 12, 11, 9, 99, 11, 12, 11, 99, 99, 9, 10, 99, 9, 8, 7, 99, 9, 8, 7, 5, 4, 5, 7, 99, 99, 99,
+            4, 5, 7, 99, 5, 7, 8, 99, 7, 8, 9, 99, 8, 9, 11, 99, 14, 13, 11, 9, 12, 11, 9, 8, 11, 9, 8, 7, 7, 99, 99, 99,
+        ]
+        for i in 0..128u32 {
+            let d = mel[i.to_u64()]
+            if d == 99 { continue }
+            let at = i.to_f32() * b * 0.5 + (if (i & 1) == 1 { 0.012 } else { 0.0 }) + r.r(0.0, 0.006)
+            let acc = if (i & 3) == 0 { 1.0f32 } else { 0.76 }
+            pluck(mut out, at, note(d), 1.1, 0.20 * acc, 0.62, mut r)
+            pluck(mut out, at + 0.004, note(d) * 2.004, 0.7, 0.055 * acc, 0.8, mut r)
+        }
+    } else {
+        // frame-drum street band: a low skin, a mid skin and iron castanets
+        for bar in 0..16u32 {
+            let t0 = bar.to_f32() * b * 4.0
+            let lowp = [1.0f32, 0.0, 0.0, 0.7, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.8, 0.0, 1.0, 0.0, 0.0, 0.0]
+            let midp = [0.0f32, 0.0, 0.8, 0.0, 0.9, 0.0, 0.3, 0.7, 0.0, 0.5, 0.0, 0.7, 0.0, 0.4, 0.9, 0.5]
+            for s in 0..16u32 {
+                let at = t0 + s.to_f32() * b * 0.25 + (if (s & 1) == 1 { 0.010 } else { 0.0 }) + r.r(0.0, 0.004)
+                let q = s.to_u64()
+                if lowp[q] > 0.0 { skin(mut out, at, 71.0, 0.9, 0.42, 0.52 * lowp[q], 0.35, mut r) }
+                if midp[q] > 0.0 { skin(mut out, at, r.r(236.0, 246.0), 0.25, 0.16, 0.17 * midp[q] * r.r(0.8, 1.1), 1.1, mut r) }
+                if bar % 4 == 3 && s >= 12 { skin(mut out, at, 180.0 + 22.0 * (s - 12).to_f32(), 0.3, 0.2, 0.24, 0.8, mut r) }
+                if (s & 1) == 0 || bar % 2 == 1 {
+                    // castanet: two detuned metal partials
+                    let st = (at * SR).to_u64()
+                    let a = if (s & 3) == 2 { 0.050f32 } else { 0.026 }
+                    for i in 0..2600u64 {
+                        let t = i.to_f32() / SR
+                        out[(st + i) % out.len()] += (std.f32.sin(t * 27100.0) + std.f32.sin(t * 38650.0) * 0.8 + white(mut r) * 0.5) * a * std.f32.exp(-t * 95.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// kind: 0 step on concrete, 1 step on sheet metal, 2 step on wood, 3 landing, 4 slide loop, 5 cloth,
+/// 6 wind loop, 7 wings, 8 cable loop, 9 city loop, 10 strings, 11 drums, 12 spring, 13 climb, 14 catch
+@export("manja_synth")
+pub fn render(kind: u32, seed: u32, mut out: [f32]) {
+    let r = m.Rng { s: 7919 * (seed + 1) + kind * 131 }
+    let n = out.len()
+    let f = Svf {}
+    let g = Svf {}
+    let dur = n.to_f32() / SR
+    for i in 0..n { out[i] = 0.0 }
+    if kind == 10 { music(mut out, 0, mut r) } else if kind == 11 { music(mut out, 1, mut r) } else if kind <= 2 {
+        // heel then toe, grit in between
+        let body = [78.0f32, 118.0, 96.0][kind.to_u64()] * r.r(0.9, 1.12)
+        let gap = r.r(0.038, 0.055)
+        for i in 0..n {
+            let t = i.to_f32() / SR
+            let w = white(mut r)
+            let _ = f.run(w, 900.0 + 500.0 * r.f(), 0.9)
+            let grit = (w - f.lo) * 0.10 * std.f32.exp(-t * 26.0) * (if r.f() < 0.35 { 1.0 } else { 0.25 })
+            let heel = std.f32.sin(t * body * std.f32.TAU) * std.f32.exp(-t * 46.0)
+            let toe = if t > gap { f.bd * std.f32.exp(-(t - gap) * 70.0) * 0.55 } else { 0.0 }
+            let tap = f.bd * std.f32.exp(-t * 120.0) * 0.9
+            let s = heel * 0.62 + tap + toe + grit
+            if kind == 1 { s = s * 0.7 + (std.f32.sin(t * 2060.0) + std.f32.sin(t * 3391.0) * 0.7 + std.f32.sin(t * 5277.0) * 0.4) * 0.16 * std.f32.exp(-t * 17.0) }
+            if kind == 2 { s = s * 0.8 + std.f32.sin(t * 1190.0) * 0.26 * std.f32.exp(-t * 40.0) }
+            out[i] = s * 0.7
+        }
+    } else if kind == 3 {
+        for i in 0..n {
+            let t = i.to_f32() / SR
+            let _ = f.run(white(mut r), 420.0, 0.8)
+            out[i] = std.f32.sin(std.f32.TAU * (58.0 * t + 1.1 * (1.0 - std.f32.exp(-t * 40.0)))) * std.f32.exp(-t * 15.0) * 0.8 + f.lo * std.f32.exp(-t * 21.0) * 1.1 + f.bd * 0.5 * std.f32.exp(-t * 9.0) * (if r.f() < 0.2 { 1.0 } else { 0.2 })
+        }
+    } else if kind == 4 {
+        for i in 0..n {
+            let t = i.to_f32() / SR
+            let w = white(mut r)
+            let _ = f.run(w, 1500.0 + 500.0 * std.f32.sin(t * 31.0), 1.0)
+            out[i] = f.bd * 0.34 + (if r.f() < 0.004 { w * 0.5 } else { 0.0 })
+        }
+    } else if kind == 5 || kind == 7 {
+        // flaps: a train of soft puffs; wings are quicker and many
+        let rate = if kind == 5 { 11.0f32 } else { 17.0 }
+        let birds = if kind == 5 { 1u32 } else { 9 }
+        for k in 0..birds {
+            let ph = r.f()
+            let rt = rate * r.r(0.85, 1.15)
+            let d0 = if kind == 5 { 0.0 } else { r.r(0.0, 0.35) }
+            let s = Svf {}
+            for i in 0..n {
+                let t = i.to_f32() / SR - d0
+                if t < 0.0 { continue }
+                let e = std.f32.pow((std.f32.sin((t * rt + ph) * std.f32.TAU) * 0.5 + 0.5), 5.0) * std.f32.exp(-t * (if kind == 5 { 4.5 } else { 1.7 }))
+                let _ = s.run(white(mut r), if kind == 5 { 700.0 } else { 1150.0 }, 1.0)
+                out[i] += s.bd * e * (if kind == 5 { 0.9 } else { 0.30 })
+            }
+        }
+    } else if kind == 6 || kind == 9 {
+        // looping beds: periodic modulation so that the ends meet
+        let h1 = Svf {}
+        for i in 0..n {
+            let t = i.to_f32() / n.to_f32()
+            let a = t * std.f32.TAU
+            let gust = 0.55 + 0.25 * std.f32.sin(a * 3.0) + 0.20 * std.f32.sin(a * 7.0 + 1.0)
+            let w = white(mut r)
+            if kind == 6 {
+                let _ = f.run(w, 330.0 + 420.0 * gust, 0.75)
+                let _ = g.run(w, 1500.0, 0.5)
+                out[i] = f.bd * gust * 0.42 + g.lo * 0.035
+            } else {
+                let _ = f.run(w, 130.0, 0.9)
+                let _ = g.run(w, 520.0 + 90.0 * std.f32.sin(a * 11.0), 0.45)
+                let _ = h1.run(w, 1150.0, 0.5)
+                let babble = (std.f32.sin(a * 151.0) * std.f32.sin(a * 97.0) * 0.5 + 0.5)
+                out[i] = f.lo * 0.9 + g.bd * 0.055 * babble + h1.bd * 0.018 * (1.0 - babble)
+            }
+        }
+        if kind == 9 {
+            // two-stroke horns, a bicycle bell and crows, all far off
+            for k in 0..16u32 {
+                let at = r.f() * dur
+                let what = r.n(5)
+                let amp = r.r(0.008, 0.026)
+                let hz = r.r(410.0, 560.0)
+                for i in 0..(0.9 * SR).to_u64() {
+                    let t = i.to_f32() / SR
+                    let s = 0.0f32
+                    if what < 2 {
+                        let on = if t < 0.16 || t > 0.24 && t < 0.46 { 1.0f32 } else { 0.0 }
+                        s = ((t * hz * 6.2832).sin() + (t * hz * 1.26 * 6.2832).sin()).clamp(-0.7, 0.7) * on
+                    } else if what == 2 { s = (t * 14900.0).sin() * std.f32.exp(-(t - (t * 9.0).floor() / 9.0) * 26.0) * std.f32.exp(-t * 3.0) * 0.8 } else {
+                        let c = (t * 2.6).fract()
+                        let v = 640.0 + 170.0 * std.f32.sin(c * 9.0)
+                        s = ((t * v * 6.2832).sin() * 1.8).clamp(-0.6, 0.6) * (0.4 + 0.6 * r.f()) * std.f32.sin((c * 2.1).min(1.0) * 3.14159).max(0.0)
+                    }
+                    out[((at * SR).to_u64() + i) % n] += s * amp
+                }
+            }
+        }
+        // cross-fade the seam
+        let x: u64 = 6000
+        for i in 0..x {
+            let k = i.to_f32() / x.to_f32()
+            out[n - x + i] = out[n - x + i] * (1.0 - k) + out[x - 1 - i] * k
+        }
+    } else if kind == 8 {
+        for i in 0..n {
+            let t = i.to_f32() / n.to_f32() * std.f32.TAU
+            let _ = f.run(white(mut r), 2300.0, 0.25)
+            out[i] = f.bd * 0.12 + (t * 420.0).sin() * 0.05 * (0.7 + 0.3 * (t * 37.0).sin()) + (t * 633.0).sin() * 0.03
+        }
+    } else if kind == 12 {
+        for i in 0..n {
+            let t = i.to_f32() / SR
+            let _ = f.run(white(mut r), 800.0, 0.9)
+            out[i] = std.f32.sin(std.f32.TAU * (92.0 * t + 34.0 * t * t)) * std.f32.exp(-t * 8.0) * 0.6 + f.bd * std.f32.exp(-t * 16.0) * 0.5 * (0.5 + 0.5 * std.f32.sin(t * 260.0))
+        }
+    } else if kind == 13 {
+        for i in 0..n {
+            let t = i.to_f32() / SR
+            let _ = f.run(white(mut r), 700.0 + 800.0 * t, 0.9)
+            let slap = std.f32.exp(-t * 60.0) + 0.7 * (if t > 0.09 { std.f32.exp(-(t - 0.09) * 60.0) } else { 0.0 })
+            out[i] = f.bd * slap * 0.8 + f.lo * 0.25 * std.f32.exp(-(t - 0.2).abs() * 14.0)
+        }
+    } else {
+        for k in 0..5u32 { pluck(mut out, k.to_f32() * 0.085, note([7i32, 9, 11, 14, 18][k.to_u64()]), 2.2, 0.26, 0.7, mut r) }
+        skin(mut out, 0.0, 71.0, 0.9, 0.5, 0.4, 0.3, mut r)
+    }
+}

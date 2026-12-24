@@ -109,6 +109,8 @@ export async function createGfx(canvas, base, progress = () => {}) {
   const dt3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const splits = [13, 52, 190]; const casc = splits.map(() => ({ m: null, c: null, age: 0 })); let prevVP = null;
 
+  const camVP = (cam, w, h) => { const th = Math.tan(cam.fov / 2), ta = th * w / h; return M4.mul(new Float32Array([1 / ta, 0, 0, 0, 0, 1 / th, 0, 0, 0, 0, -(FAR + NEAR) / (FAR - NEAR), -1, 0, 0, -2 * FAR * NEAR / (FAR - NEAR), 0]), M4.view(cam.eye, cam.x, cam.y, cam.z)); };
+  g.motionFrom = (cam) => { prevVP = camVP(cam, canvas.width, canvas.height); };
   /** cam: {eye, x, y, z, fov (vertical, rad), time, dt, blur} — axes are the camera's right, up and back vectors. */
   g.render = (cam, W = canvas.width, H = canvas.height) => {
     const s = g.q.scale, w = Math.max(16, Math.round(W * s)), h = Math.max(16, Math.round(H * s)); const t = targets(w, h, g.q.msaa); frame++; g.stats.tris = g.stats.calls = 0;
@@ -124,7 +126,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
       c.r = r; c.c = ctr; c.tx = tx; c.m = new Float32Array([lx[0] / r, ly[0] / r, -sun[0] / Z, 0, lx[1] / r, ly[1] / r, -sun[1] / Z, 0, lx[2] / r, ly[2] / r, -sun[2] / Z, 0, -a / r, -b / r, d / Z, 1]); todo.push(i);
     });
     fd.set(vp, 0); fd.set(prevVP, 16); casc.forEach((c, i) => fd.set(c.m, 32 + i * 16)); let o = 80; const v4 = (...a) => { fd.set(a, o); o += 4; };
-    v4(...e, cam.time); v4(...sun, g.q.expo); v4(...sky.E_sun, .00125); v4(...cam.x.map((v) => v * ta), 1 / w); v4(...cam.y.map((v) => v * th), 1 / h); v4(...cam.z, NEAR);
+    v4(...e, cam.time); v4(...sun, g.q.expo); v4(...sky.E_sun, .00082); v4(...cam.x.map((v) => v * ta), 1 / w); v4(...cam.y.map((v) => v * th), 1 / h); v4(...cam.z, NEAR);
     v4(...splits, casc[0].tx); v4(...casc.map((c) => c.tx), 2 * th / h); v4(g.lmMax, g.q.static ? 0 : frame, cam.amb ?? .8, g.q.debug || 0); for (const c of sky.sh) v4(...c, 0);
     gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, fd); prevVP = vp;
 

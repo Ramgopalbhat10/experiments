@@ -102,7 +102,7 @@ pub fn sky_kites(mut me: mesh.Mesh, fl: Vec<Flyer>, eye: m.V3, t: f32) {
         // nose turns towards where it is going, like a real patang
         let up = m.v(0.0, 1.0, 0.0).mad(v, 0.16)
         kite(mut me, p, up, back.mad(m.v(0.0, -1.0, 0.0), 0.25), f.size, f.face)
-        if p.sub(eye).len() < 75.0 { me.wire(f.a, p, f.len * 0.025, 0.0008, 10, line) }
+        if f.a.sub(eye).len() < 20.0 { me.wire(f.a, p, f.len * 0.025, 0.0008, 10, line) }
     }
 }
 

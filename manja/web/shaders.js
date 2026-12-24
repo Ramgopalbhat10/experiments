@@ -88,9 +88,9 @@ void main(){
   bool thin = foliage || cloth; if(thin && dot(Ng,V)*dot(N,Ng) < 0.) N = foliage ? N : -N;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
-  vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
+  float flod = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
   if(prop){ alb = texture(uPAlb, vec3(vUv,float(L))).rgb*vCol.rgb; vec3 t = texture(uPNrm, vec3(vUv,float(L))).rgb; nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; if(L==6) met = 1.; }
-  else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.1; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+lod*.28); trans = .85; rough = .52; }
+  else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .50; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.;
     if(!cloth){ vec4 w = texture(uNoise, vP.xz*.21+vP.y*.17); a *= smoothstep(.30,.62,w.g*.6+w.b*.6)*.9; } }
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3(.02); }
@@ -112,14 +112,14 @@ void main(){
   // monsoon staining: runs down walls from every ledge, pools on flat concrete
   if(!prop && !foliage && !glass && !(cloth) && L!=22){
     float g = vCol.a; 
-    if(abs(vN.y) < .6){ float h = dot(vP.xz, normalize(vec2(-vN.z, vN.x)+1e-5));
+    if(abs(vN.y) < .6){ float h = vP.x+vP.z*.97;
       vec4 s = texture(uNoise, vec2(h*.31, vP.y*.018)), s2 = texture(uNoise, vec2(h*.075+.3, vP.y*.03+.1));
-      float st = s.g*.62+s.b*.25+s2.r*.4; float k = smoothstep(1.12-g*.92, 1.42-g*.70, st+g*.10); 
+      vec4 s3 = texture(uNoise, vec2(h*1.9, vP.y*.11)); float st = s.g*.56+s.b*.2+s2.r*.36+(s3.g-.5)*.34; float k = smoothstep(1.16-g*.86, 1.50-g*.62, st+g*.10)*.72; 
       float foot = smoothstep(1.1,0.,vP.y)*(.35+.6*s2.g); k = max(k*.88, foot*.75);
       alb = mix(alb, alb*GRIME*1.15+GRIME*.028, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.053), s2 = texture(uNoise, vP.zx*.29+.2); float k = smoothstep(.40,.86, s.r*.75+s2.g*.35+g*.22-.12); alb *= mix(vec3(1.06), vec3(.50,.47,.43), k*(floorF?.85:.75)); rough = mix(rough, .92, k*.5); }
   }
-  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); a = clamp((a-.5)/fw+.5, 0., 1.); if(a < .02) discard;` : ''}
+  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float sh = clamp((a-.5)/fw+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // normal mapping from screen-space derivatives
   if(!foliage && dist < 60. && dot(nm.xy,nm.xy) > 1e-5){
     vec3 r1 = cross(dy, N), r2 = cross(N, dx); vec3 T = r1*ux.x + r2*uy.x, B = r1*ux.y + r2*uy.y; float inv = inversesqrt(max(dot(T,T),dot(B,B))+1e-20);
@@ -138,7 +138,7 @@ void main(){
   vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.);
   vec3 col = (dif/PI*(1.-F) + min(D*G,40.)*F)*nl*vis*uSunE.rgb;
   if(L==23 && !prop){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.5,.55,.34)/PI*max(wr,0.)*vis*uSunE.rgb*.62; }
-  if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.25,1.35,.55) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }
+  if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.12,1.22,.50) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;
   vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ);
@@ -204,18 +204,18 @@ void main(){ vec3 c = s(vec2(0))*.125 + (s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,
 export const UP_FS = COMMON + `in vec2 vUv; uniform sampler2D uC; uniform vec4 uP; layout(location=0) out vec4 o;
 void main(){ vec3 c = vec3(0); for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) c += texture(uC, vUv+vec2(i,j)*uP.xy).rgb*float((2-abs(i))*(2-abs(j))); o = vec4(c/16.*uP.z, 1.); }`;
 export const EXPO_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uPrev; uniform float uK; layout(location=0) out vec4 o;
-void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = 1.-.5*length(u-.5); s += log2(lum(texture(uC,u).rgb)+1e-3)*g; w += g; } float L = exp2(s/w); float t = clamp(.30/L, .62, 2.1); t = mix(1., t, .72); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
+void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = 1.-.5*length(u-.5); s += log2(lum(texture(uC,u).rgb)+1e-3)*g; w += g; } float L = exp2(s/w); float t = clamp(.34/L, .62, 2.2); t = mix(1., t, .72); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
 
 export const FINAL_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uBloom, uExp; uniform vec4 uFx; layout(location=0) out vec4 o;
 vec3 agxC(vec3 x){ vec3 x2 = x*x, x4 = x2*x2; return 15.5*x4*x2 - 40.14*x4*x + 31.96*x4 - 6.868*x2*x + .4298*x2 + .1191*x - .00232; }
 vec3 agx(vec3 v){ const mat3 A = mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
   const mat3 I = mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
   v = A*v; v = clamp((log2(max(v,1e-10))+12.47393)/(4.026069+12.47393), 0., 1.); v = agxC(v);
-  float l = lum(v); v = pow(max(v,0.), vec3(1.16)); v = l + (v-l)*1.24; v = I*v; return pow(max(v,0.), vec3(2.2)); }
+  float l = lum(v); v = pow(max(v,0.), vec3(1.30)); v = l + (v-l)*1.30; v = I*v; return pow(max(v,0.), vec3(2.2)); }
 float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
 void main(){ vec2 r = vUv-.5; vec3 c = texture(uC, vUv).rgb; 
   // light unsharp keeps texture detail through the resolve
   vec2 px = vec2(uX.w,uY.w); vec3 b4 = (min(texture(uC,vUv+vec2(px.x,0.)).rgb,8.)+min(texture(uC,vUv-vec2(px.x,0.)).rgb,8.)+min(texture(uC,vUv+vec2(0.,px.y)).rgb,8.)+min(texture(uC,vUv-vec2(0.,px.y)).rgb,8.))*.25; if(lum(c)<6.) c = max(c+(c-b4)*uFx.w, c*.6);
   c = mix(c, texture(uBloom, vUv).rgb, .055); c *= texture(uExp, vec2(.5)).r*uSun.w*uFx.z;
-  float vg = 1.-dot(r,r)*.62; c *= vg*vg; c = agx(c);
+  float vg = 1.-dot(r,r)*.62; c *= vg*vg; c *= vec3(1.045,1.,.945); c = agx(c);
   c = pow(c, vec3(1./2.2)); c += (h(gl_FragCoord.xy+uFx.x*61.)-.5)*(1./255.+uFx.y*(1.-lum(c)*.6)); o = vec4(c, 1.); }`;

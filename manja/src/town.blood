@@ -48,7 +48,7 @@ pub fn route(mut w: kit.World) {
     let st: Vec<city.Style> = []
     for i in 0..STOPS { st.push(city.style(mut r)) }
     // a few chosen paints so that neighbouring stops never match
-    let paints = [0xe6d2a4u32, 0xe9e2d2, 0x9fc9c0, 0xdcae94, 0xe8e0cc, 0xc2d3b0, 0xf0e6cf, 0x9dbcce, 0xe4c987, 0xe7dccb, 0xdfd3b8]
+    let paints = [0xe6d8b4u32, 0xe9e2d2, 0xa9c8c0, 0xdab9a2, 0xe8e0cc, 0xcbd3bb, 0xf0e6cf, 0xaac0cc, 0xdfc894, 0xe7dccb, 0xe3dac4]
     for i in 0..STOPS {
         let q = i.to_u64()
         st[q].wall = mesh.Mat { wear: 80 + (i * 37) % 90, reveal: kit.DIRTY, ..kit.mat(if i % 3 == 2 { kit.GREY } else { kit.PAINT }, paints[q]) }
@@ -75,9 +75,9 @@ pub fn route(mut w: kit.World) {
     city.paint(mut w, m.v(-1.7, l.y, -2.9), m.v(2.8, 0.0, 0.0), m.v(0.0, 0.0, -2.8), 0.0, 0.625, 0.25, 0.875)
     for i in 0..7u32 { w.plant(put(l, -6.05, -7.6 - 0.72 * i.to_f32()), 0.9 + 0.12 * (i % 3).to_f32()) }
     for i in 0..5u32 { spool(mut w, put(l, -5.4 + 0.34 * i.to_f32(), -0.1 + 0.11 * (i & 1).to_f32()), i) }
-    w.bunting(m.v(-6.4, 12.4, 4.6), m.v(3.0, 12.5, 4.6), 0.5)
+    w.bunting(m.v(-6.4, 12.9, 4.6), m.v(3.0, 12.7, 1.8), 0.45)
     w.bulbs(m.v(-6.4, 12.7, 3.2), m.v(3.2, 12.45, 7.4), 0.35, 16)
-    w.me.rod(m.v(-6.4, 10.0, 4.6), m.v(-6.4, 12.8, 4.6), 0.03, 0.025, 8, kit.mat(kit.PLANK, 0xcaa878))
+    w.me.rod(m.v(-6.4, 10.0, 4.6), m.v(-6.4, 13.0, 4.6), 0.03, 0.025, 8, kit.mat(kit.PLANK, 0xcaa878))
 
     // 1: washing day. Saris to brush through, a tank platform to slide beneath.
     l = stop(1)
@@ -405,7 +405,7 @@ pub fn streets(mut w: kit.World) {
     let keep = w.me.dens
     let r = m.Rng { s: 33 }
     w.me.dens = 1.2
-    let road = mesh.Mat { wear: 160, reveal: kit.CRACK, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xd8ccb8) }
+    let road = mesh.Mat { wear: 40, reveal: kit.CRACK, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xf4ead8) }
     for i in 0..12u32 { for j in 0..24u32 { w.me.quad(m.v(-132.0 + 22.0 * i.to_f32(), 0.0, 62.0 - 21.0 * j.to_f32()), m.v(22.0, 0.0, 0.0), m.v(0.0, 0.0, -21.0), road) } }
     w.me.dens = 0.05
     for i in 0..10u32 { for j in 0..10u32 { w.me.quad(m.v(-2000.0 + 400.0 * i.to_f32(), -0.6, 1800.0 - 400.0 * j.to_f32()), m.v(400.0, 0.0, 0.0), m.v(0.0, 0.0, -400.0), kit.mat(kit.DIRTY, 0xa8987c)) } }
@@ -461,13 +461,13 @@ pub fn greenery(mut w: kit.World) {
         let x = (if (i & 1) == 0 { -1.0f32 } else { 1.0 }) * r.r(24.0, 118.0)
         let z = r.r(-400.0, 40.0)
         if z > -140.0 && z < -116.0 { continue }
-        w.tree(m.v(x, 0.0, z), r.r(11.0, 17.0), r.r(3.4, 5.2), if r.chance(0.7) { 0 } else { 4 }, 1)
+        w.tree(m.v(x, 0.0, z), r.r(11.0, 17.0), r.r(3.8, 5.6), if r.chance(0.6) { 0 } else { 4 }, 1)
     }
-    for i in 0..9u32 { w.tree(m.v(-46.0 + 11.5 * i.to_f32(), 0.0, MINAR_Z + 38.0 + r.r(-4.0, 4.0)), r.r(9.0, 12.0), 4.0, 0, 1) }
+    for i in 0..9u32 { w.tree(m.v(-46.0 + 11.5 * i.to_f32(), 0.0, MINAR_Z + 38.0 + r.r(-4.0, 4.0)), r.r(9.0, 12.0), 4.0, 0, 0) }
     for i in 0..130u32 {
         let a = r.r(0.0, 6.28)
         let d = r.r(260.0, 640.0)
-        w.tree(m.v(std.f32.sin(a) * d, 0.0, std.f32.cos(a) * d - 180.0), r.r(11.0, 18.0), r.r(4.0, 6.5), 0, 1)
+        w.tree(m.v(std.f32.sin(a) * d, 0.0, std.f32.cos(a) * d - 180.0), r.r(11.0, 18.0), r.r(4.6, 7.0), 0, 2)
     }
 }
 

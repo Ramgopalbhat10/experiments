@@ -96,6 +96,37 @@ pub fn World.prop(mut w: World, id: u32, f: mesh.Fr, s: f32, tint: u32) {
     }
 }
 
+priv fn shade(c: u32, k: f32) -> u32 {
+    let r = ((c & 255).to_f32() * k).min(255.0).to_u32()
+    let g = (((c >> 8) & 255).to_f32() * k).min(255.0).to_u32()
+    let b = (((c >> 16) & 255).to_f32() * k).min(255.0).to_u32()
+    r | (g << 8) | (b << 16) | (c & 0xff000000)
+}
+/// A dressed figure. Vertex uv carry (part, shade); parts are skin, hair, top, bottom, shoes, eyes, accent.
+pub fn World.figure(mut w: World, id: u32, f: mesh.Fr, s: f32, skin: u32, top: u32, low: u32, accent: u32, near: bool) {
+    let q = 30 + id + (if near { 0 } else { 12 })
+    if q.to_u64() >= w.props.len() { return }
+    let p = w.props[q.to_u64()]
+    let cloth = mesh.Mat { wear: 0, scale: 6.0, wind: 0.0, ..mat(LINEN, top) }
+    let ks = [mesh.Mat { wear: 0, ..mat(SKIN, skin) }, plain(0x16110f, 0), cloth, mesh.Mat { tint: m.hex(low), ..cloth }, plain(0x33231a, 0), plain(0xd8d2c8, mesh.GLOSS), mesh.Mat { tint: m.hex(accent), ..cloth }]
+    let base = w.me.v.len().to_u32()
+    for j in 0..p.nv {
+        let q = ((p.v + j) * 8).to_u64()
+        let n = f.dir(m.v(w.pv[q + 3], w.pv[q + 4], w.pv[q + 5])).norm()
+        let k = ks[w.pv[q + 6].to_u64().min(6)]
+        let x = w.pv[q]
+        let y = w.pv[q + 1]
+        let z = w.pv[q + 2]
+        w.me.vl(f.at(x * s, y * s, z * s), n, (x + z) * 2.0, y * 2.0, mesh.Mat { tint: shade(k.tint, w.pv[q + 7]), ..k }, 0.0)
+    }
+    let j: u32 = 0
+    while j < p.ni {
+        let q = (p.i + j).to_u64()
+        w.me.tri(base + w.pi[q], base + w.pi[q + 1], base + w.pi[q + 2], cloth)
+        j += 3
+    }
+}
+
 /// Rotomoulded water tank, the silhouette of every Indian roof.
 pub fn World.tank(mut w: World, f: mesh.Fr, r: f32, h: f32, tint: u32) {
     let k = mesh.Mat { flags: mesh.GLOSS, wear: 90, reveal: DIRTY, g1: 0.35, ..mat(FLAT, tint) }
@@ -295,33 +326,42 @@ pub fn World.plant(mut w: World, f: mesh.Fr, s: f32) {
     }
 }
 
-/// Broadleaf street tree (neem or mango) grown by recursive branching; leaves sit on the outer twigs.
+/// Broadleaf street tree. A bent trunk forks into limbs, each limb carries a lobe of foliage, and every
+/// lobe is filled with twig-and-leaf cards that face outwards, sparser underneath so sky shows through.
 pub fn World.tree(mut w: World, p: m.V3, h: f32, spread: f32, tile: u32, lod: u32) {
-    let bark = mesh.Mat { wear: 0, ..mat(BARK, 0xd0c4b4) }
-    let top = p.add(m.v(w.rng.r(-0.6, 0.6), h * 0.42, w.rng.r(-0.6, 0.6)))
-    w.me.rod(p, top, 0.20 + h * 0.012, 0.13 + h * 0.008, if lod == 0 { 9 } else { 5 }, bark)
-    let c = p.add(m.v(0.0, h * 0.66, 0.0))
-    let nb: u32 = if lod == 0 { 8 } else { 5 }
-    let greens = [0xf0ffd0u32, 0xd8f0b0, 0xffffd8, 0xc8e0a8]
+    let bark = mesh.Mat { wear: 0, ..mat(BARK, 0xa89c8c) }
+    let near = lod == 0
+    let r0 = 0.10 + h * 0.013
+    let mid = p.add(m.v(w.rng.r(-0.35, 0.35), h * 0.20, w.rng.r(-0.35, 0.35)))
+    let top = mid.add(m.v(w.rng.r(-0.6, 0.6), h * 0.17, w.rng.r(-0.6, 0.6)))
+    w.me.rod(p.add(m.v(0.0, -0.1, 0.0)), mid, r0 * 1.25, r0, if near { 11 } else { 6 }, bark)
+    w.me.rod(mid, top, r0, r0 * 0.82, if near { 11 } else { 6 }, bark)
+    let c = p.add(m.v(0.0, h * 0.60, 0.0))
+    let nb: u32 = if near { 11 } else if lod == 1 { 9 } else { 6 }
+    let greens = [0xc8d2b4u32, 0xb4c49c, 0xd2d6b0, 0xa6b892]
     for i in 0..nb {
-        let a = i.to_f32() * 2.399 + w.rng.r(-0.3, 0.3)
-        let el = w.rng.r(0.15, 1.25)
-        let d = m.v(std.f32.cos(a) * std.f32.cos(el) * spread, std.f32.sin(el) * h * 0.46, std.f32.sin(a) * std.f32.cos(el) * spread)
-        let e = top.mad(d, 0.72)
-        w.me.rod(top, e, 0.085, 0.045, if lod == 0 { 6 } else { 4 }, bark)
-        let nt: u32 = if lod == 0 { 7 } else { 3 }
-        for j in 0..nt {
-            let q = m.v(w.rng.r(-1.0, 1.0), w.rng.r(-0.45, 0.9), w.rng.r(-1.0, 1.0)).norm()
-            let e2 = e.mad(q, w.rng.r(0.5, 1.1) * spread * 0.36)
-            if lod == 0 { w.me.rod(e, e2, 0.035, 0.014, 4, bark) }
-            let nl: u32 = if lod == 0 { 9 } else { 5 }
-            for l in 0..nl {
-                let o = m.v(w.rng.r(-1.0, 1.0), w.rng.r(-0.5, 1.0), w.rng.r(-1.0, 1.0)).norm()
-                let g = e2.sub(c).norm().mad(o, 0.95).norm()
-                let sz = (if lod == 0 { w.rng.r(0.75, 1.25) } else { w.rng.r(1.5, 2.3) }) * (0.6 + spread * 0.11)
-                let sd = g.cross(m.v(w.rng.r(-1.0, 1.0), w.rng.r(-0.6, 1.0), w.rng.r(-1.0, 1.0)))
-                w.leaf(e2.mad(o, 0.32).mad(g, -0.2 * sz), g, sd, sz, tile + w.rng.n(2), c, greens[w.rng.n(4).to_u64()], 0.35)
-            }
+        let a = i.to_f32() * 2.399 + w.rng.r(-0.35, 0.35)
+        let k = (i.to_f32() + 0.5) / nb.to_f32()
+        // lower limbs reach out, upper ones climb
+        let y = -0.12 + 1.02 * k
+        let rad = (1.0 - (k - 0.28) * (k - 0.28) * 1.35).max(0.12) * w.rng.r(0.62, 0.92)
+        let e = m.v(p.x + std.f32.cos(a) * spread * rad, p.y + h * (0.44 + 0.46 * y), p.z + std.f32.sin(a) * spread * rad)
+        let from = if k < 0.5 { mid.lerp(top, 0.6 + 0.8 * k) } else { top }
+        let el = from.lerp(e, 0.5).add(m.v(w.rng.r(-0.3, 0.3), h * 0.035, w.rng.r(-0.3, 0.3)))
+        w.me.rod(from, el, r0 * 0.52, r0 * 0.34, if near { 7 } else { 4 }, bark)
+        w.me.rod(el, e, r0 * 0.34, r0 * 0.16, if near { 6 } else { 4 }, bark)
+        let lobe = spread * w.rng.r(0.36, 0.50) * (1.12 - 0.35 * k)
+        let nl: u32 = if near { 74 } else if lod == 1 { 34 } else { 12 }
+        for j in 0..nl {
+            // points on a flattened ball, few of them on the underside
+            let o = m.v(w.rng.r(-1.0, 1.0), w.rng.r(-0.62, 1.0), w.rng.r(-1.0, 1.0)).norm()
+            let d = lobe * (0.50 + 0.50 * w.rng.f().sqrt())
+            let q = e.add(m.v(o.x * d, o.y * d * 0.72, o.z * d))
+            let g = o.mul(0.8).mad(q.sub(c).norm(), 0.45).add(m.v(w.rng.r(-0.5, 0.5), w.rng.r(-0.25, 0.45), w.rng.r(-0.5, 0.5))).norm()
+            let sz = if near { w.rng.r(0.85, 1.35) } else if lod == 1 { w.rng.r(1.25, 1.95) } else { w.rng.r(2.2, 3.2) }
+            let sd = g.cross(m.v(w.rng.r(-1.0, 1.0), w.rng.r(-1.0, 1.0), w.rng.r(-1.0, 1.0)))
+            if near && j % 9 == 0 { w.me.rod(e, q, r0 * 0.12, 0.010, 4, bark) }
+            w.leaf(q.mad(g, -0.45 * sz), g, sd, sz, tile + w.rng.n(2), e.lerp(c, 0.45).add(m.v(0.0, -lobe * 0.4, 0.0)), greens[w.rng.n(4).to_u64()], 0.35)
         }
     }
 }
@@ -394,7 +434,7 @@ pub fn World.bunting(mut w: World, a: m.V3, b: m.V3, sag: f32) {
     w.me.wire(a, b, sag, 0.004, 14, plain(0xd8d2c0, 0))
     let l = b.sub(a).len()
     let d = b.sub(a).norm()
-    let n = (l / 0.34).to_u32()
+    let n = (l / 0.24).to_u32()
     let nn = d.cross(m.v(0.0, 1.0, 0.0)).norm()
     let cols = [0xd8322au32, 0xf2b418, 0x1f8f55, 0x1f62b0, 0xe8e2d2, 0xd84a92]
     for i in 1..n {
@@ -402,9 +442,9 @@ pub fn World.bunting(mut w: World, a: m.V3, b: m.V3, sag: f32) {
         let p = a.lerp(b, t)
         p.y -= sag * 4.0 * t * (1.0 - t)
         let k = mesh.Mat { wear: 0, scale: 1.0, ..mesh.Mat { flags: mesh.CLOTH, ..mat(LINEN, cols[(i % 6).to_u64()]) } }
-        let i0 = w.me.vl(p.mad(d, -0.12), nn, 0.0, 0.0, k, 0.0)
-        let i1 = w.me.vl(p.add(m.v(0.0, -0.26, 0.0)), nn, 0.1, 0.3, mesh.Mat { wind: 0.5, ..k }, 0.0)
-        let i2 = w.me.vl(p.mad(d, 0.12), nn, 0.2, 0.0, k, 0.0)
+        let i0 = w.me.vl(p.mad(d, -0.075), nn, 0.0, 0.0, k, 0.0)
+        let i1 = w.me.vl(p.add(m.v(0.0, -0.17, 0.0)), nn, 0.1, 0.3, mesh.Mat { wind: 0.5, ..k }, 0.0)
+        let i2 = w.me.vl(p.mad(d, 0.075), nn, 0.2, 0.0, k, 0.0)
         w.me.tri(i0, i1, i2, k)
     }
 }

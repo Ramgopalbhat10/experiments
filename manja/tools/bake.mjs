@@ -12,7 +12,7 @@ Image.fromarray(a[...,:3]).save(sys.argv[4]+'lm.webp',quality=93,method=4);Image
   fs.writeFileSync(A + 'lm.json', JSON.stringify({ ...meta, max: TOP, spp })); console.log('baked', meta, ((Date.now() - t) / 1000).toFixed(0) + ' s');
 } else {
   const { i, n } = workerData; const b = await load(fs.readFileSync(root + 'web/manja.wasm')); const ab = (f) => { const x = fs.readFileSync(A + f); return x.buffer.slice(x.byteOffset, x.byteOffset + x.length); };
-  const c = buildCity(b, JSON.parse(fs.readFileSync(A + 'props.json')), ab('props.bin')); const sky = JSON.parse(fs.readFileSync(A + 'sky.json')), tex = JSON.parse(fs.readFileSync(A + 'tex/meta.json'));
+  const c = buildCity(b, JSON.parse(fs.readFileSync(A + 'props.json')), ab('props.bin'), JSON.parse(fs.readFileSync(A + 'people.json')), ab('people.bin')); const sky = JSON.parse(fs.readFileSync(A + 'sky.json')), tex = JSON.parse(fs.readFileSync(A + 'tex/meta.json'));
   const h16 = new Uint16Array(ab('env.bin')), half = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e ? s * 2 ** (e - 15) * (1 + m / 1024) : s * 2 ** -14 * m / 1024; };
   const W = 256, H = 128, sp = b.alloc(W * H * 12), s = new Float32Array(W * H * 3); for (let k = 0; k < W * H; k++) for (let q = 0; q < 3; q++) s[k * 3 + q] = half(h16[k * 4 + q]); b.f32(sp, s.length).set(s);
   // mean albedo a paint tint is multiplied by: neutral layers are normalised in the shader, scans keep their own colour

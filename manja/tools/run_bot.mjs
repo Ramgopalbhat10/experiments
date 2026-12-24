@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import { load, buildCity, makeGame } from '../web/blood.js';
 const A = new URL('../assets/', import.meta.url), v = process.argv.includes('-v'), fps = +(process.argv.find((x) => /^\d+$/.test(x)) || 60);
 const wasm = fs.readFileSync(new URL('../web/manja.wasm', import.meta.url)), pb = fs.readFileSync(new URL('props.bin', A));
-const b = await load(wasm); const c = buildCity(b, JSON.parse(fs.readFileSync(new URL('props.json', A))), pb.buffer.slice(pb.byteOffset, pb.byteOffset + pb.length));
+const b = await load(wasm); const c = buildCity(b, JSON.parse(fs.readFileSync(new URL('props.json', A))), pb.buffer.slice(pb.byteOffset, pb.byteOffset + pb.length), JSON.parse(fs.readFileSync(new URL('people.json', A))), new Uint8Array(fs.readFileSync(new URL('people.bin', A))).buffer);
 const g = makeGame(await load(wasm), c.level); const N = ['run', 'air', 'slide', 'climb', 'wall', 'zip', 'down', 'won']; let last = -1, ls = -1, f = 0;
 for (; f < fps * 120; f++) {
   g.tick({ auto: true, clock: true }, 1 / fps); const p = g.peek();

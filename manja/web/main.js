@@ -13,7 +13,7 @@ async function boot() {
   let n = 0; const wasm = await ab('web/manja.wasm'); step(6);
   gfx = await createGfx(canvas, A, () => step(6 + ++n)); step(80, 'Laying out the terraces'); await new Promise((r) => setTimeout(r, 30));
   let city = await load(wasm); const np = city.alloc(512 * 512 * 4); city.x.manja_noise(np, 512 * 512 * 4, 512); gfx.setNoise(city.u8(np, 512 * 512 * 4), 512);
-  const w = buildCity(city, await js(A + 'props.json'), await ab(A + 'props.bin')); gfx.setWorld(w); const lev = w.level; step(90, 'Lighting the evening');
+  const w = buildCity(city, await js(A + 'props.json'), await ab(A + 'props.bin'), await js(A + 'people.json'), await ab(A + 'people.bin')); gfx.setWorld(w); const lev = w.level; step(90, 'Lighting the evening');
   const lm = await js(A + 'lm.json'); if (lm.w === w.lw && lm.h === w.lh && lm.nv === w.nv) gfx.setLightmap(await img('lm.webp'), await img('lmv.webp'), lm.max); else console.warn('lightmap does not match this build of the city; run tools/bake.mjs');
   city = null; const play = await load(wasm); game = makeGame(play, lev); game.setHand(await ab(A + 'hand.bin')); audio = createAudio(play); step(100);
   globalThis.G = { gfx, game, frame, setMode, get mode() { return mode; }, look: (y, p) => { yaw = y; pitch = p; } };
