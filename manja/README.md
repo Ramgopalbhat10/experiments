@@ -63,7 +63,7 @@ node tools/run_bot.mjs
 After any change to the city's geometry the light has to be baked again (the argument is samples per point):
 
 ```bash
-node tools/bake.mjs 49
+node tools/bake.mjs 48
 ```
 
 ### Assets
@@ -75,6 +75,7 @@ node tools/bake.mjs 49
 | `assets.py`, `sky.py`, `props.mjs`, `foliage.py`, `decals.*` | surface scans, sky light, small props, leaves, signs |
 | `folk.py`, `attire.py` | the thirteen townspeople and the runner's arms: body and face shape, painted skin, hair and beards of strands, jewellery, garments cut in one piece |
 | `drape.py`, `drape_sim.py` | hangs those garments with Blender's cloth solver (`BPY_PYTHON` must point at a Python with `bpy`) and bakes the folds |
+| `skirt.py` | marks the cloth that hangs from the hips, so the game can drape it over both legs as people walk |
 | `mocap.py` | fits captured motion to their skeleton and cuts loops |
 | `things.py` | vehicles, carts, animals, trees |
 | `folk_pack.mjs`, `ptex.py` | levels of detail, packing, texture layers |

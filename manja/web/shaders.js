@@ -72,7 +72,7 @@ vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21
 
 export const MAIN_VS = COMMON + WIND + `
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUv; layout(location=3) in vec2 aLm; layout(location=4) in vec4 aCol; layout(location=5) in uint aMat;
-out vec3 vP; out vec3 vN; out vec2 vUv; out vec2 vLm; out vec4 vCol; flat out uint vMat; flat out float vDyn; out vec4 vE; flat out float vPt;
+out vec3 vP; centroid out vec3 vN; centroid out vec2 vUv; out vec2 vLm; out vec4 vCol; flat out uint vMat; flat out float vDyn; out vec4 vE; flat out float vPt;
 uniform sampler2D uLM, uLV; uniform float uPt;
 void main(){ uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat); vP = p; vN = aN.xyz; vUv = aUv; vLm = aLm; vDyn = (aLm.x > .99999 && aLm.y > .99999) ? 1. : 0.;
   vCol = vec4(pow(aCol.rgb, vec3(2.2)), aCol.a); vMat = aMat; gl_Position = uVP*vec4(p,1.);
@@ -80,7 +80,7 @@ void main(){ uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat
   vPt = vDyn < .5 && aLm.y > uPt ? 1. : 0.; vE = vec4(0.); if(vPt > .5){ ivec2 q = ivec2(aLm*vec2(textureSize(uLM,0))); vE = vec4(pow(texelFetch(uLM,q,0).rgb, vec3(2.6)), texelFetch(uLV,q,0).r); } }`;
 
 export const MAIN_FS = (alpha) => COMMON + ENV + SHADOW + `
-in vec3 vP; in vec3 vN; in vec2 vUv; in vec2 vLm; in vec4 vCol; flat in uint vMat; flat in float vDyn; in vec4 vE; flat in float vPt;
+in vec3 vP; centroid in vec3 vN; centroid in vec2 vUv; in vec2 vLm; in vec4 vCol; flat in uint vMat; flat in float vDyn; in vec4 vE; flat in float vPt;
 uniform highp sampler2D uDepth; uniform sampler2D uPrevC; const float FAR = 3200.;
 float lin(float z){ float n = uZ.w; return n*FAR/(FAR - z*(FAR-n)); }
 // what a mirror at p sees: march the previous frame, colour in rgb, confidence in a
@@ -103,7 +103,7 @@ void main(){
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
   float flod = 0., sss = 0., fuzz = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
   if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=15 && (L<28 || L>=52); if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L < 52) alb *= 1.+.13*sss; met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a;
-    ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
+    ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who){ c = vec4(textureLod(uPAlb, vec3(vUv,float(L)), 0.).rgb, textureLod(uPAlb, vec3(vUv,float(L)), min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureLod(uPNrm, vec3(vUv,float(L)), 0.); rough = t.z; } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
   else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
     if(!cloth){ vec4 w = texture(uNoise, vP.xz*.21+vP.y*.17); a *= smoothstep(.30,.62,w.g*.6+w.b*.6)*.9; } }
@@ -139,7 +139,7 @@ void main(){
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.043), s2 = texture(uNoise, vP.zx*.23+.2); float k = smoothstep(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3(1.05), vec3(.62,.59,.55), k*(floorF?.62:.75)); rough = mix(rough, .92, k*.4); }
   }
-  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float sh = clamp((a-.5)/fw+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
+  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float at = prop && L>=15 && L<28 ? mix(.42,.10,smoothstep(2.,8.,dist)) : .5; float sh = clamp((a-at)/(at < .3 ? min(fw,.12) : fw)+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   float pud = 0.;
   if(floorF && vN.y > .9 && !prop && !decal){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-smoothstep(.352,.382,hgt); float damp = 1.-smoothstep(.37,.52,hgt+(w1.b-.5)*.09);
@@ -158,10 +158,12 @@ void main(){
   if(!thin) vis *= smoothstep(0., .06, ngl);
   // specular antialiasing: widen the lobe by how fast the normal turns across a pixel
   vec3 dn = fwidth(N); rough = clamp(sqrt(rough*rough + min(.25, dot(dn,dn)*.35)), .045, 1.);
-  float ndv = max(dot(N,V), 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
+  bool lock = ${alpha === 1 ? 'prop && L>=15 && L<28' : 'false'}; if(lock){ sss = 0.; met = 0.; fuzz = 0.; rough = .55; }
+  float ndv = max(dot(N,V), lock ? .45 : 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
   vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018); if(fuzz > .5) F = vec3(.012)+.05*pow(1.-vh,5.);
-  bool lock = prop && L>=15 && L<28 && sss < .1 && met < .1 && fuzz < .5 && max(alb.r,max(alb.g,alb.b)) < .10; if(lock){ rough = max(rough,.5); F *= .5; }
-  vec3 col = (dif/PI*(1.-F) + min(D*G,40.)*F)*nl*vis*uSunE.rgb;
+  // hair: a broad dull sheen; strands seen edge-on must not flash
+  if(lock) F = vec3(.012);
+  vec3 col = (dif/PI*(1.-F) + min(D*G,lock?1.6:40.)*F)*nl*vis*uSunE.rgb;
   if(L==23 && !prop) sss = 1.; if(sss > .1){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.22,.66,.46)/PI*max(wr,0.)*vis*uSunE.rgb*.5*sss; }
   // light creeps round the edge of woven cloth, and its nap catches a little at grazing angles
   if(fuzz > .5){ float wr = clamp((ndl+.22)/1.22,0.,1.); col += dif/PI*(max(wr*wr-nl,0.)*.55+.10*pow(1.-ndv,3.)*nl)*vis*uSunE.rgb; }
@@ -169,7 +171,7 @@ void main(){
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;
   vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ)*(fuzz > .5 ? .35 : lock ? .22 : 1.);
-  if(pud > .02 && dist < 70.){ vec3 rr2 = reflect(-V, normalize(vec3((texture(uNoise,vP.xz*.9+uEye.w*.012).rg-.5)*.008,1.).xzy)); vec4 h2 = ssr(vP, rr2, .5); float fr = .02+.98*pow(1.-max(V.y,0.),5.); vec3 sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, h2.rgb, h2.a)*fr, pud); }
+  if(pud > .02 && dist < 70.){ vec3 rr2 = reflect(-V, normalize(vec3((texture(uNoise,vP.xz*.9+uEye.w*.012).rg-.5)*.008,1.).xzy)); vec4 h2 = ssr(vP, rr2, .5); float fr = .02+.98*pow(1.-max(V.y,0.),5.); vec3 sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, h2.rgb, h2.a*(1.-.85*smoothstep(16.,34.,dist)))*fr, pud); }
   if(glass) sp *= 1.25; if(foliage) sp *= .45;
   col += sp + emit;
   float am = airmass(uEye.y, vP.y, dist); float T = exp(-am); col = mix(haze(-V), col, T);

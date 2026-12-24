@@ -181,8 +181,14 @@ priv fn trench(mut w: kit.World, mut r: m.Rng) {
     // the broken edge of the road
     for q in 0..2u32 { for i in 0..46u32 {
         let z = if q == 0 { TRENCH_A } else { TRENCH_B }
-        let s = r.r(0.10, 0.30)
-        w.me.cbox(mesh.Fr.yaw(m.v(-8.9 + 0.39 * i.to_f32() + r.r(-0.1, 0.1), -0.08, z + r.r(-0.10, 0.10)), r.r(0.0, 3.0)), -s, s, 0.0, r.r(0.07, 0.10), -s * 0.7, s * 0.7, 0.02, mesh.Mat { tint: kit.shade(m.hex(0x9a938a), r.r(0.6, 1.0)), ..kit.mat(kit.CONC, 0xffffff) })
+        // chunks of the old surface, tipped every way: tar on top, pale stone where it snapped
+        for _j in 0..2u32 {
+            let s = r.r(0.05, 0.17)
+            let a = r.r(0.0, 6.28)
+            let u = m.v(r.r(-0.30, 0.30), 1.0, r.r(-0.30, 0.30)).norm()
+            let e = u.cross(m.v(std.f32.cos(a), 0.0, std.f32.sin(a))).norm()
+            w.me.cbox(mesh.Fr { o: m.v(-8.9 + 0.39 * i.to_f32() + r.r(-0.2, 0.2), -0.05, z + r.r(-0.22, 0.22)), r: e, u, n: e.cross(u) }, -s, s * r.r(0.6, 1.0), 0.0, r.r(0.07, 0.12), -s * 0.6, s * r.r(0.4, 0.9), 0.018, mesh.Mat { tint: kit.shade(m.hex(0x8a8279), r.r(0.45, 0.85)), ..kit.mat(kit.ROAD, 0xffffff) })
+        }
     } }
     // spoil heaps at both ends, a plank for the patient, and the pipe it was all for
     for i in 0..230u32 {
@@ -238,7 +244,7 @@ priv fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
             while x < wid / 2.0 - 0.28 {
                 let hh = r.r(0.14, 0.34)
                 let rr = r.r(0.05, 0.10)
-                if r.chance(0.5) { w.me.lathe(g.moved(x, 0.83 + 0.55 * j.to_f32(), 0.15), [rr, 0.0, rr, hh * 0.8, rr * 0.5, hh * 0.9, rr * 0.5, hh, 0.001, hh], 8, kit.plain([0xd8b83au32, 0xc8342a, 0x3a7ab8, 0x4a9a4a, 0xe8e0d0, 0xe07a1c][r.n(6).to_u64()], mesh.GLOSS)) } else { w.me.box(g.moved(x, 0.83 + 0.55 * j.to_f32(), 0.15), -rr, rr, 0.0, hh, -0.07, 0.07, kit.plain([0xd8b83au32, 0xc8342a, 0x3a7ab8, 0x4a9a4a, 0xe8e0d0, 0xb83a7a][r.n(6).to_u64()], 0), mesh.SIDES | mesh.PY) }
+                if r.chance(0.5) { w.me.lathe(g.moved(x, 0.83 + 0.55 * j.to_f32(), 0.15), [rr, 0.0, rr, hh * 0.8, rr * 0.5, hh * 0.9, rr * 0.5, hh, 0.001, hh], 8, kit.plain([0xb89c58u32, 0x9c4a3e, 0x5a7690, 0x6a8662, 0xd8d0c0, 0xa8683a][r.n(6).to_u64()], mesh.GLOSS)) } else { w.me.box(g.moved(x, 0.83 + 0.55 * j.to_f32(), 0.15), -rr, rr, 0.0, hh, -0.07, 0.07, kit.plain([0xd8b83au32, 0xc8342a, 0x3a7ab8, 0x4a9a4a, 0xe8e0d0, 0xb83a7a][r.n(6).to_u64()], 0), mesh.SIDES | mesh.PY) }
                 x += rr * 2.0 + r.r(0.02, 0.10)
             }
         }
@@ -246,6 +252,8 @@ priv fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
     }
     let board = [0xc8302au32, 0x1f4f8a, 0xe8c030, 0x2a7a4a, 0xf0ead8, 0x8a2a5a][r.n(6).to_u64()]
     w.me.cbox(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 2.62, 3.36, 0.0, 0.14, 0.01, mesh.Mat { wear: 40, reveal: kit.RUST, ..kit.mat(kit.ENAMEL, board) })
+    let bw = (wid * 0.72).min(2.7)
+    city.sign(mut w, g.moved(-bw * 0.5, 2.99 - bw * 0.094, 0.146), bw, (g.o.z.abs() * 0.33 + if g.o.x > 0.0 { 3.0 } else { 0.0 }).to_u32() % 8)
     awn(mut w, g, wid, c, mut r)
     if r.chance(0.75) {
         w.me.cbox(g.moved(0.0, 0.0, 0.85), -wid * 0.38, wid * 0.38, 0.0, 0.62, -0.32, 0.32, 0.02, kit.mat(kit.PLANK, 0xb89878))
@@ -496,12 +504,20 @@ priv fn carry(mut a: Actor, q: Actor) {
 /// Stamp whoever can be seen from `eye`, looking along `fwd`.
 pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, eye: m.V3, fwd: m.V3) {
     if s.figs.len() == 0 { return }
+    let fl = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
+    let fx = fwd.x / fl
+    let fz = fwd.z / fl
     for i in 0..v.len() {
         let a = v[i]
         let d = a.now.sub(eye)
         let far = (d.x * d.x + d.z * d.z).sqrt()
-        if far > 85.0 || d.dot(fwd) < -4.0 && far > 4.0 { continue }
-        let lod: u32 = if far < (if a.fig < folk.BIKE { 7.0f32 } else { 13.0 }) { 0 } else if far < 26.0 { 1 } else { 2 }
+        if far > 85.0 { continue }
+        // outside the view, and too far to the sunward side for its shadow to reach in
+        let ahead = d.x * fx + d.z * fz
+        let side = d.z * fx - d.x * fz
+        let wide = 2.2 + 1.35 * ahead.max(0.0)
+        if far > 3.0 && (ahead < -2.0 || side > wide || side < -wide - 8.0) { continue }
+        let lod: u32 = if far < (if a.fig < folk.BIKE { 5.0f32 } else { 11.0 }) { 0 } else if far < 21.0 { 1 } else { 2 }
         let f = mesh.Fr.yaw(a.now, a.face)
         if a.fig < folk.BIKE {
             // a step a stride: feet stay where they are put

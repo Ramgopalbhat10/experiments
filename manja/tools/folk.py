@@ -582,7 +582,7 @@ def arm(skin, tone, dst):
     with open(out+'/hand.bin', 'wb') as o_: np.array([len(P_), F.size], np.uint32).tofile(o_); np.concatenate([np.ravel(bones), np.ravel(axes), E]).astype(np.float32).tofile(o_); np.hstack([P_, N_, U, t, ww]).astype(np.float32).tofile(o_); F.astype(np.uint32).tofile(o_)
     print('arm', len(P_), 'verts', len(F), 'tris, forearm', round(float(np.linalg.norm(E)), 3), 'hand', round(float(P_[:, 2].max()), 3))
 TS, POLO, BD, BOHO = 'toigo_basic_tucked_t-shirt', 'namuhekam_male_polo_shirt', 'elvs_male_shirt_untucked_bd1', 'elvs_male_boho_top1'; TR, JN, SH, SANDAL = 'elvs_male_trouser', 'punkduck_male_classic_jeans', 'elvs_male_trouser_short_1', 'elvs_male_flip_flop_sandals1'
-sandal = ('fit', SANDAL, 0, dict(dens=150, mul=(.45, .33, .26), imp=.12)); jeans = ('fit', JN, 0, dict(mul=(.62, .66, .78))); pant = ('fit', TR, 2, {}); MU, BE = 'rehmanpolanski_moustache_viking', 'wdg_scruffy_beard'
+sandal = ('fit', SANDAL, 0, dict(dens=150, mul=(.45, .33, .26), imp=.12)); jeans = ('fit', JN, 0, dict(mul=(.62, .66, .78))); pant = ('fit', TR, 2, {})
 LEGS = ('legs', .11, 'plain', 2, .012); CH = lambda **k: ('sew', k)
 FIG = dict(
   m_shirt=dict(seed=3, skin='middleage_asian_male', tone=(124, 80, 56), hair='side', brow='eyebrow004', stache=1., stubble=.55, look={'stomach/stomach-pregnant-incr': .30, 'head/head-age-incr': .5, 'head/head-fat-incr': .25}, gold=('watch',), wear=(pant, CH(pat='check', hem=.80, pocket=True, sleeve='half'), sandal)),

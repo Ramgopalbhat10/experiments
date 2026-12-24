@@ -287,10 +287,13 @@ pub fn draw(h: u64, mut out: [f32]) {
 pub fn read_mesh(h: u64, mut v: [mesh.Vtx], mut idx: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
     defer { std.hot.box_put<Game>(h, move g) }
-    for i in 0..v.len() { v[i] = g.dyn.v[i] }
+    let a = g.dyn.v[0..v.len()]
+    for i in 0..a.len() { v[i] = a[i] }
     let n = g.dyn.io.len()
-    for i in 0..n { idx[i] = g.dyn.io[i] }
-    for i in 0..g.dyn.ia.len() { idx[n + i] = g.dyn.ia[i] }
+    let b = g.dyn.io[0..n]
+    for i in 0..n { idx[i] = b[i] }
+    let c = g.dyn.ia[0..g.dyn.ia.len()]
+    for i in 0..c.len() { idx[n + i] = c[i] }
 }
 /// Menu camera drift, and starting over.
 @export("manja_game_reset")

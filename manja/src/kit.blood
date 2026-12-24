@@ -96,7 +96,7 @@ pub fn World.prop(mut w: World, id: u32, f: mesh.Fr, s: f32, tint: u32) {
     }
 }
 
-pub fn shade(c: u32, k: f32) -> u32 {
+@inline pub fn shade(c: u32, k: f32) -> u32 {
     let r = ((c & 255).to_f32() * k).min(255.0).to_u32()
     let g = (((c >> 8) & 255).to_f32() * k).min(255.0).to_u32()
     let b = (((c >> 16) & 255).to_f32() * k).min(255.0).to_u32()

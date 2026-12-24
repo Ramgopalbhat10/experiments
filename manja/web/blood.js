@@ -68,7 +68,7 @@ export function buildCity(b, props, propsBin, folk, folkBin) {
 /** The playing half: its own small instance, fed only the colliders, cables and spots. */
 export function makeGame(b, lev) {
   const x = b.x, lp = b.alloc(lev.data.length * 4); b.f32(lp, lev.data.length).set(lev.data);
-  const h = b.guard(() => x.manja_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 200000, MI = 900000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4);
+  const h = b.guard(() => x.manja_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 360000, MI = 1500000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4);
   return {
     b, h,
     tick(i, dt) { b.f32(ip, 8).set([i.mx || 0, i.mz || 0, i.yaw || 0, i.pitch || 0, i.jump ? 1 : 0, i.duck ? 1 : 0, i.auto ? 1 : 0, i.clock ? 1 : 0]); b.guard(() => x.manja_game_tick(h, ip, 8, dt)); },
@@ -77,7 +77,7 @@ export function makeGame(b, lev) {
     setHand(ab) { const p = b.alloc(ab.byteLength); b.u8(p, ab.byteLength).set(new Uint8Array(ab)); const n = ab.byteLength >> 2; b.guard(() => x.manja_game_hand(h, p, n, p, n)); },
     /** Rebuild the moving geometry, hand it to the renderer and return the camera. */
     draw(gfx, dt) {
-      b.guard(() => x.manja_game_draw(h, op, 19)); const o = b.f32(op, 19).slice(), nv = o[16], no = o[17], ni = no + o[18]; if (nv > MV || ni > MI) throw new Error('moving geometry overflow');
+      b.guard(() => x.manja_game_draw(h, op, 19)); const o = b.f32(op, 19).slice(), nv = o[16], no = o[17], ni = no + o[18]; if (nv > MV || ni > MI) throw new Error('moving geometry overflow ' + nv + ' ' + ni);
       b.guard(() => x.manja_game_mesh(h, vp, nv, xp, ni)); gfx.setDynamic(b.u8(vp, nv * 36), b.u32(xp, ni), no);
       return { eye: [o[0], o[1], o[2]], x: [o[3], o[4], o[5]], y: [o[6], o[7], o[8]], z: [o[9], o[10], o[11]], fov: o[12], cut: o[13] > .5, fade: 1 - o[14], time: o[15], dt };
     },

@@ -109,6 +109,16 @@ pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32,
 /// A vertex that owns a single lightmap texel.
 @inline pub fn Mesh.vl(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32) -> u32 { me.vert(p, n, u, v, k, g, Ref { chart: NOCHART }) }
 
+/// The same for skinned figures, tens of thousands a frame: colour and material word ready made, normal of any length.
+@inline pub fn Mesh.vs(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, col: u32, word: u32) {
+    let k = 127.0 / (n.x * n.x + n.y * n.y + n.z * n.z).max(0.000001).sqrt()
+    let x = (n.x * k + 128.5).to_u32() + 128
+    let y = (n.y * k + 128.5).to_u32() + 128
+    let z = (n.z * k + 128.5).to_u32() + 128
+    me.v.push(Vtx { x: p.x, y: p.y, z: p.z, n: (x & 255) | ((y & 255) << 8) | ((z & 255) << 16), u: u, v: v, lm: me.free, col: col, mat: word })
+    me.r.push(Ref { chart: NOCHART })
+}
+
 pub fn Mesh.reset(mut me: Mesh) {
     me.v.clear()
     me.r.clear()
