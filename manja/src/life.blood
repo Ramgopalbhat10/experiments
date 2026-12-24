@@ -93,7 +93,7 @@ pub fn flyer_at(f: Flyer, t: f32) -> m.V3 {
     f.a.add(m.v(std.f32.cos(az) * c, std.f32.sin(el), std.f32.sin(az) * c - 0.25 * c).mul(f.len))
 }
 pub fn sky_kites(mut me: mesh.Mesh, fl: Vec<Flyer>, eye: m.V3, t: f32) {
-    let line = kit.plain(0xd8d4cc, 0)
+    let line = kit.mat(kit.THREAD, 0x5e5a54)
     for f in fl {
         let p = flyer_at(f, t)
         let q = flyer_at(f, t + 0.12)

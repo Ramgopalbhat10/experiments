@@ -88,33 +88,83 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
         if left { me.tri(base + h.i[j], base + h.i[j + 1], base + h.i[j + 2], skin) } else { me.tri(base + h.i[j], base + h.i[j + 2], base + h.i[j + 1], skin) }
         j += 3
     }
-    // kurta sleeve, rucked towards the elbow, with a turned cuff
-    let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xd9a441) }
+    // kurta sleeve: folds gather at the elbow and bunch behind a turned cuff
+    let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xc9973f) }
     let ax = q.p.sub(q.e)
     let len = ax.len()
     let d = ax.norm()
     let u = d.cross(m.v(0.0, 1.0, 0.01)).norm()
     let v = u.cross(d)
     let b2 = me.v.len().to_u32()
-    let ns: u32 = 22
-    let nr: u32 = 26
+    let ns: u32 = 30
+    let nr: u32 = 46
+    let sd = if left { 0.0f32 } else { 2.3 }
     for j in 0..=nr {
         let s = j.to_f32() / nr.to_f32()
-        let end = std.f32.smoothstep(0.90, 0.94, s) 
         for i in 0..=ns {
             let a = i.to_f32() / ns.to_f32() * std.f32.TAU
-            let ruck = std.f32.sin(s * 46.0 + std.f32.sin(a + 0.6) * 1.9 + t * 0.6) * 0.0040 + std.f32.sin(a * 3.0 + s * 17.0) * 0.0028
-            let r = 0.060 - 0.022 * s + ruck * (1.15 - s) + end * 0.0028
-            if j == nr { r -= 0.008 }
+            let r = sleeve(s, a, sd, len)
+            let e = 0.012f32
+            let dr = (sleeve(s + e, a, sd, len) - sleeve(s - e, a, sd, len)) / (2.0 * e * len)
+            let da = (sleeve(s, a + 0.06, sd, len) - sleeve(s, a - 0.06, sd, len)) / (0.12 * r)
             let o = u.mul(std.f32.cos(a)).mad(v, std.f32.sin(a) * 0.88)
+            let w = v.mul(std.f32.cos(a)).mad(u, -std.f32.sin(a))
             let g = q.e.mad(d, s * (len + 0.022)).mad(o, r)
-            let dr = std.f32.cos(s * 46.0 + std.f32.sin(a + 0.6) * 1.9 + t * 0.6) * 0.62 * (1.15 - s)
-            me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, 0.09 - dr).norm()), i.to_f32() / ns.to_f32() * 0.34, s * len, cloth, 0.0)
+            let shade = (0.93 + (r - sleeve0(s)) * 26.0).clamp(0.62, 1.0)
+            me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, -dr * 1.2).mad(w, -da * 1.1).norm()), i.to_f32() / ns.to_f32() * 0.34, s * len, mesh.Mat { tint: kit.shade(cloth.tint, shade), ..cloth }, 0.0)
         }
     }
     for j in 0..nr { for i in 0..ns {
         let a = b2 + j * (ns + 1) + i
         me.tri(a, a + ns + 1, a + 1, cloth)
         me.tri(a + 1, a + ns + 1, a + ns + 2, cloth)
+    } }
+}
+priv fn sleeve0(s: f32) -> f32 { 0.062 - 0.023 * s }
+/// Sleeve radius at `s` along the forearm (0 elbow, 1 cuff) and angle `a`.
+priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
+    let x = s * len * 118.0
+    let c = std.f32.cos(a + sd)
+    // sharp-crested wrinkles that wander, split and die out round the arm
+    let w1 = std.f32.sin(x * 0.62 + c * 2.1 + std.f32.sin(a * 2.0 + sd) * 1.1)
+    let w2 = std.f32.sin(x * 1.07 - c * 2.7 + 1.3 + std.f32.sin(a + s * 5.0) * 1.6)
+    let w3 = std.f32.sin(a * 3.0 + x * 0.21 + sd)
+    let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * std.f32.sin(a + sd + s * 3.0)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * std.f32.sin(a * 1.0 + sd + s * 4.0)) * 0.8
+    let g = 0.35 + 0.65 * (std.f32.smoothstep(0.55, 0.0, s) + std.f32.smoothstep(0.62, 0.86, s) * 0.8).min(1.0)
+    let r = sleeve0(s) + (k * 0.0105 - 0.0035) * g + w3 * 0.0018
+    let cuff = std.f32.smoothstep(0.885, 0.90, s)
+    r = r * (1.0 - cuff) + (0.0435 + 0.0006 * w3) * cuff
+    if s > 0.985 { r -= 0.010 * (s - 0.985) / 0.015 }
+    r
+}
+
+/// A cotton towel slung over the cable, its ends wrapped in the fists.
+pub fn towel(mut me: mesh.Mesh, a: m.V3, top: m.V3, b: m.V3, along: m.V3) {
+    let k = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xb5452f) }
+    let base = me.v.len().to_u32()
+    let n: u32 = 28
+    let w: u32 = 10
+    for i in 0..=n {
+        let t = i.to_f32() / n.to_f32() * 2.0 - 1.0
+        let e = if t < 0.0 { a } else { b }
+        // straight and tight on each side, rolling over the wire at the top
+        let s = t.abs()
+        let c = top.lerp(e, s).add(m.v(0.0, -0.012 * (1.0 - (1.0 - s * 7.0).max(0.0)), 0.0))
+        let dn = e.sub(top).norm()
+        let o = dn.cross(along).norm().mul(if t < 0.0 { 1.0 } else { -1.0 })
+        for j in 0..=w {
+            let x = j.to_f32() / w.to_f32() - 0.5
+            let wid = 0.10 - 0.055 * s
+            let f = std.f32.sin(x * 22.0 + s * 2.0)
+            let p = c.mad(along, x * wid).mad(o, 0.010 + 0.0045 * f)
+            let stripe = if (j == 2 || j == 8) || (s * 26.0).fract() < 0.10 { 0xe8dcc4u32 } else { 0xb5452f }
+            me.vl(p, o.mad(along, -std.f32.cos(x * 22.0 + s * 2.0) * 0.7).norm(), x * 0.1, t * 0.4, mesh.Mat { tint: m.hex(stripe), ..k }, 0.0)
+        }
+    }
+    let kk = mesh.Mat { flags: mesh.CLOTH, ..k }
+    for i in 0..n { for j in 0..w {
+        let q = base + i * (w + 1) + j
+        me.tri(q, q + 1, q + w + 2, kk)
+        me.tri(q, q + w + 2, q + w + 1, kk)
     } }
 }

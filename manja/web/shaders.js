@@ -65,17 +65,20 @@ vec3 sway(vec3 p, vec4 n, uint fl){
   return p + o*w*1.6;
 }
 // thin cables keep at least ~a pixel so they never crawl or vanish
-vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21u || (m&255u) == 24u)){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*((m&255u) == 24u ? .95 : .55); p += n*max(0., px-r); } return p; }
+vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21u || (m&255u) == 24u)){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*((m&255u) == 24u && r > .0015 ? .95 : .55); p += n*max(0., px-r); } return p; }
 `;
 
 export const MAIN_VS = COMMON + WIND + `
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUv; layout(location=3) in vec2 aLm; layout(location=4) in vec4 aCol; layout(location=5) in uint aMat;
-out vec3 vP; out vec3 vN; out vec2 vUv; out vec2 vLm; out vec4 vCol; flat out uint vMat; flat out float vDyn;
+out vec3 vP; out vec3 vN; out vec2 vUv; out vec2 vLm; out vec4 vCol; flat out uint vMat; flat out float vDyn; out vec4 vE; flat out float vPt;
+uniform sampler2D uLM, uLV; uniform float uPt;
 void main(){ uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat); vP = p; vN = aN.xyz; vUv = aUv; vLm = aLm; vDyn = (aLm.x > .99999 && aLm.y > .99999) ? 1. : 0.;
-  vCol = vec4(pow(aCol.rgb, vec3(2.2)), aCol.a); vMat = aMat; gl_Position = uVP*vec4(p,1.); }`;
+  vCol = vec4(pow(aCol.rgb, vec3(2.2)), aCol.a); vMat = aMat; gl_Position = uVP*vec4(p,1.);
+  // vertex-lit geometry owns one texel per vertex: fetch it here and interpolate the light, never the coordinate
+  vPt = vDyn < .5 && aLm.y > uPt ? 1. : 0.; vE = vec4(0.); if(vPt > .5){ ivec2 q = ivec2(aLm*vec2(textureSize(uLM,0))); vE = vec4(pow(texelFetch(uLM,q,0).rgb, vec3(2.6)), texelFetch(uLV,q,0).r); } }`;
 
 export const MAIN_FS = (alpha) => COMMON + ENV + SHADOW + `
-in vec3 vP; in vec3 vN; in vec2 vUv; in vec2 vLm; in vec4 vCol; flat in uint vMat; flat in float vDyn;
+in vec3 vP; in vec3 vN; in vec2 vUv; in vec2 vLm; in vec4 vCol; flat in uint vMat; flat in float vDyn; in vec4 vE; flat in float vPt;
 uniform sampler2DArray uAlb, uNrm, uPAlb, uPNrm; uniform sampler2D uDecal, uFol, uLM, uLV, uNoise; uniform vec4 uGain[24]; uniform vec4 uRev[24];
 layout(location=0) out vec4 o;
 const vec3 GRIME = vec3(.23,.205,.17);
@@ -128,14 +131,14 @@ void main(){
   vec3 S = uSun.xyz; float ndl = dot(N,S), ngl = dot(normalize(vN),S); if(cloth) ngl = ndl;
   vec3 E; float bv; vec3 Nb = normalize(vN);
   if(vDyn > .5){ E = shE(N)*uMisc.z; bv = 1.; }
-  else { vec3 e = texture(uLM, vLm).rgb; E = pow(e, vec3(2.6))*uMisc.x; bv = texture(uLV, vLm).r;
-    if(!foliage){ float q = clamp(lum(shE(N))/max(lum(shE(cloth?N:Nb)),.05), .55, 1.6); E *= mix(1., q, .8); } }
-  float vis = 0.; if(ngl > 0. || thin) vis = sunVis(vP, thin ? S*.6 : Nb, clamp(ngl,0.,1.), dist, bv);
+  else { if(vPt > .5){ E = vE.rgb*uMisc.x; bv = vE.a; } else { E = pow(texture(uLM, vLm).rgb, vec3(2.6))*uMisc.x; bv = texture(uLV, vLm).r; }
+    if(foliage) E = mix(E, shE(N)*.8, .22); else { float q = clamp(lum(shE(N))/max(lum(shE(cloth?N:Nb)),.05), .55, 1.6); E *= mix(1., q, .8); } }
+  E = mix(vec3(lum(E)), E, .78)*vec3(1.04,1.,.95); float vis = 0.; if(ngl > 0. || thin) vis = sunVis(vP, foliage ? S*.6 : cloth ? S*2.2+Nb*sign(dot(Nb,S))*1.2 : Nb, clamp(ngl,0.,1.), dist, bv);
   if(!thin) vis *= smoothstep(0., .06, ngl);
   // specular antialiasing: widen the lobe by how fast the normal turns across a pixel
   vec3 dn = fwidth(N); rough = clamp(sqrt(rough*rough + min(.25, dot(dn,dn)*.35)), .045, 1.);
   float ndv = max(dot(N,V), 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
-  vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.);
+  vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018);
   vec3 col = (dif/PI*(1.-F) + min(D*G,40.)*F)*nl*vis*uSunE.rgb;
   if(L==23 && !prop){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.5,.55,.34)/PI*max(wr,0.)*vis*uSunE.rgb*.62; }
   if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.12,1.22,.50) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }

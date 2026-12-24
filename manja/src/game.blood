@@ -178,9 +178,9 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
             let c = frame(g)
             let z = g.zips[b.zip.to_u64()]
             let len = z.b.sub(z.a).len()
-            let at = play.zip_at(z, (b.s + (0.34 + 0.06 * s) / len).min(1.0)).add(m.v(0.0, 0.05, 0.0)).sub(c.o)
-            let p = m.v(at.dot(c.r) + 0.035 * s, at.dot(c.u) - 0.085, at.dot(c.n))
-            hands.Pose { p, f: m.v(-0.18 * s, 0.93, -0.25).norm(), n: m.v(-0.3 * s, 0.25, -0.95).norm(), e: m.v(0.40 * s, -0.42, 0.06), curl: 0.95, thumb: 0.9, spread: 0.0 }
+            let at = play.zip_at(z, (b.s + 0.40 / len).min(1.0)).sub(c.o)
+            let p = m.v(at.dot(c.r) + 0.175 * s, at.dot(c.u) - 0.36, at.dot(c.n))
+            hands.Pose { p, f: m.v(-0.30 * s, 0.90, -0.20).norm(), n: m.v(-0.75 * s, -0.1, -0.60).norm(), e: m.v(0.36 * s, -0.46, 0.02), curl: 0.95, thumb: 0.9, spread: 0.0 }
         }
         .Down => hands.Pose { p: m.v(0.30 * s, -0.05, -0.45), f: m.v(0.3 * s, 0.6, -0.7).norm(), n: m.v(0.0, -0.4, -0.9).norm(), e: m.v(0.38 * s, -0.33, -0.18), curl: 0.2, thumb: 0.1, spread: 1.0 },
         .Won => if left { q } else { hands.Pose { p: m.v(0.13, -0.20, -0.50), f: m.v(-0.20, 0.80, -0.55).norm(), n: m.v(-0.75, 0.1, -0.6).norm(), e: m.v(0.30, -0.45, -0.20), curl: 0.72, thumb: 0.95, spread: 0.0 } },
@@ -236,6 +236,14 @@ pub fn draw(h: u64, mut out: [f32]) {
     if g.hand.v.len() > 0 {
         hands.emit(mut g.dyn, g.hand, g.lp, true, c, g.clock)
         hands.emit(mut g.dyn, g.hand, g.rp, false, c, g.clock)
+    }
+    if g.b.st == play.Move.Zip && g.b.t > 0.05 {
+        let z = g.zips[g.b.zip.to_u64()]
+        let len = z.b.sub(z.a).len()
+        let top = play.zip_at(z, (g.b.s + 0.40 / len).min(1.0)).add(m.v(0.0, 0.02, 0.0))
+        let l = g.lp.p.mad(g.lp.f, 0.085).mad(g.lp.n, 0.03)
+        let r = g.rp.p.mad(g.rp.f, 0.085).mad(g.rp.n, 0.03)
+        hands.towel(mut g.dyn, c.at(l.x, l.y, l.z), top, c.at(r.x, r.y, r.z), z.b.sub(z.a).norm())
     }
     let v = g.kv
     let up = m.v(0.0, 1.0, 0.0).mad(v, 0.10).mad(m.v(std.f32.sin(g.clock * 1.1), 0.0, std.f32.cos(g.clock * 0.9)), 0.35)
