@@ -14,29 +14,30 @@ E_sun = (sun*dw[:, None, None]).sum((0, 1)); sk = h-sun
 sk = np.minimum(sk, 9.0)
 up = el > 0; E_sky = (sk[up]*(dw*np.sin(el))[up][:, None, None]).sum((0, 1))
 print('E_sun(normal)', E_sun, 'E_sky(horizontal)', E_sky, 'max sky', sk[up].max((0, 1)))
-# high thin cloud, which this capture lacks: fibrous sheets on a plane 9 km up, thinning overhead, lit from the low sun
-def cirrus():
-    Wn, Hn = 4096, 1024; rng = np.random.default_rng(11); e = np.pi/2-(np.arange(Hn)+.5)/Hn*np.pi/2; p = ((np.arange(Wn)+.5)/Wn-.25)*2*np.pi; E, P = np.meshgrid(e, p, indexing='ij')
-    t = 1/np.maximum(np.sin(E)+.035, .04); x = t*np.cos(E)*np.cos(P); z = t*np.cos(E)*np.sin(P); from scipy.ndimage import map_coordinates
-    tex = rng.random((512, 512))
-    def n(u, v): return map_coordinates(tex, [(v*512) % 512, (u*512) % 512], order=3, mode='wrap')
-    def fb(u, v, o=6):
-        r = 0; a = .5
-        for i in range(o): r = r+a*n(u*2**i/64+i*.37, v*2**i/64+i*.71); a *= .52
-        return r
-    a = math.radians(24); u = x*math.cos(a)+z*math.sin(a); v = -x*math.sin(a)+z*math.cos(a); w = fb(u*1.1, v*1.1, 5)
-    fib = fb(u*.8+w*.9, v*9+w*1.5, 6); mass = fb(u*.42+9, v*1.05+3, 4); d = np.clip((mass-.50)*4.0, 0, 1)*np.clip((fib-.33)*2.6, 0, 1); puff = np.clip((fb(u*3.1+w*.5, v*4.6+7, 6)-.50)*3, 0, 1)*np.clip((mass-.42)*4, 0, 1)
-    return np.clip(d*.42+puff*.30, 0, .50)*np.clip((np.sin(E)-.02)/.10, 0, 1), E, P
-cl, E, P = cirrus(); from scipy.ndimage import zoom
-f = 4096/W; vis = np.dstack([zoom(np.concatenate([sk[:H//2], sk[H//2-1:H//2]]), (f, f, 1), order=1)[:1024, :4096][..., i] for i in range(3)]) if f > 1 else sk[:H//2][::int(1/f), ::int(1/f)]
-ang2 = np.arccos(np.clip(np.sin(E)*math.sin(se)+np.cos(E)*math.cos(se)*np.cos(P), -1, 1)); warm = np.array([1.0, .80, .58]); tint = np.array([1.0, .93, .84])*(.62+2.0*np.exp(-ang2/.5)[..., None])+vis*.75
-vis = vis*(1-cl[..., None])+tint*cl[..., None]
+# this capture is almost cloudless: take the cirrus of a second one (Poly Haven rocky_ridge_puresky) as ratios to its own
+# broad gradient, so shape and colour are photographed but the light stays that of the first sky. CACHE_DIR/clouds.npy: upper half, 8k
+from scipy.ndimage import zoom, map_coordinates
+c = np.load(cache+'/clouds.npy').astype(np.float32); Hn, Wn, _ = c.shape; cu, ce = 0.6390380859375, 5.757
+c = np.roll(c, int(round((.25-cu)*Wn)), axis=1)
+e = np.pi/2-(np.arange(Hn)+.5)/Hn*np.pi/2; p = ((np.arange(Wn)+.5)/Wn-.25)*2*np.pi; E, P = np.meshgrid(e, p, indexing='ij'); E = E.astype(np.float32); P = P.astype(np.float32)
+lc = np.log(np.maximum(c, 1e-4)); q = Hn//48; small = lc.reshape(48, q, 192, Wn//192, 3).mean((1, 3)) if Hn % 48 == 0 else np.dstack([zoom(lc[::8, ::8, i], (48/(Hn//8), 192/(Wn//8)), order=1) for i in range(3)])
+def vec(E, P): return np.stack([np.cos(E)*np.cos(P), np.sin(E), np.cos(E)*np.sin(P)], -1).reshape(-1, 3)
+se_ = np.pi/2-(np.arange(48)+.5)/48*np.pi/2; sp_ = ((np.arange(192)+.5)/192-.25)*2*np.pi; SE, SP = np.meshgrid(se_, sp_, indexing='ij'); d = vec(SE, SP)
+def broad(deg):
+    w = np.exp((np.clip(d@d.T, -1, 1)-1)/math.radians(deg)**2)*np.cos(SE).reshape(-1)[None]; b = ((w@small.reshape(-1, 3))/w.sum(1, keepdims=True)).reshape(48, 192, 3)
+    b = np.concatenate([b[:, -2:], b, b[:, :2]], 1); return np.dstack([map_coordinates(b[..., i], [np.clip((np.arange(Hn)+.5)/Hn*48-.5, 0, 47)[:, None]*np.ones(Wn)[None], ((np.arange(Wn)+.5)/Wn*192+1.5)[None]*np.ones(Hn)[:, None]], order=1, mode='nearest') for i in range(3)]).astype(np.float32)
+det = lc-broad(16)
+ds = np.arccos(np.clip(np.sin(E)*math.sin(math.radians(ce))+np.cos(E)*math.cos(math.radians(ce))*np.cos(P), -1, 1)); k = np.clip((np.degrees(ds)-6)/30, 0, 1)**.7
+hz_ = np.clip(np.degrees(E)/7, 0, 1); det = np.clip(det*(k*hz_)[..., None]*1.30, -.55, 1.1)
+base = np.concatenate([sk[:H//2], sk[H//2-1:H//2]]); y = np.clip((np.arange(Hn)+.5)/Hn*(H//2)-.5, 0, H//2); x = (np.arange(Wn)+.5)/Wn*W-.5
+vis = np.dstack([map_coordinates(base[..., i].astype(np.float32), [y[:, None]*np.ones(Wn, np.float32)[None], x[None]*np.ones(Hn, np.float32)[:, None]], order=1, mode='grid-wrap') for i in range(3)]).astype(np.float32)
+vis = vis*np.exp(det); ang2 = np.arccos(np.clip(np.sin(E)*math.sin(se)+np.cos(E)*math.cos(se)*np.cos(P), -1, 1))
 # the lowest few degrees glow warmer towards the sun
 low = np.exp(-np.maximum(E, 0)/.13)[..., None]*np.exp(-(ang2/1.5)**2)[..., None]; vis = vis*(1+low*np.array([.42, .20, -.02]))
 # visible sky: rows from the zenith to 4 deg below the horizon mirrored
 rows = H//2; M = 6.0
 enc = np.clip(vis/M, 0, 1)**(1/2.6); rng = np.random.default_rng(1)
-Image.fromarray(np.clip(enc*255+rng.random(enc.shape), 0, 255).astype(np.uint8)).save(out+'/sky.webp', quality=94, method=6)
+Image.fromarray(np.clip(enc*255+rng.random(enc.shape), 0, 255).astype(np.uint8)).save(out+'/sky.webp', quality=96, method=4)
 # environment with a dusty city lower half
 env = sk.copy(); g = np.array([.30, .255, .205])*(E_sky+E_sun*math.sin(se)*.45)/np.pi
 hz = sk[rows-6:rows].mean(0); t = np.clip(-el[rows:]/math.radians(12), 0, 1)[:, None, None]; env[rows:] = hz[None]*(1-t)*.6+g*(.4*(1-t)+t)

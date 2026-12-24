@@ -47,16 +47,20 @@ label{display:flex;gap:14px;align-items:center;margin:6px 0}label span{min-width
 .set{margin:4px 0 26px}
 #touch{pointer-events:none}#touch.on *{pointer-events:auto}#touch button{position:absolute;width:86px;height:86px;border-radius:50%;border:2px solid rgba(251,243,226,.6);text-align:center;font-weight:600;background:rgba(18,12,8,.22)}
 #tj{right:28px;bottom:120px}#td{right:124px;bottom:54px}
-@media (max-width:760px){.keys{display:none}#best{margin-left:0}}
+#tp{display:none;position:absolute;right:24px;top:62px;font-weight:600;font-size:18px;padding:10px 6px}
+.fingers{display:none;margin-top:18px;max-width:34ch;opacity:.88}
+@media (max-width:760px){#best{margin-left:0}}
+@media (pointer:coarse){.keys{display:none}.fingers{display:block}#touch #tp{display:block;position:absolute;width:auto;height:auto;border:0;border-radius:0;background:none;text-shadow:0 1px 6px rgba(0,0,0,.5)}}
+@media (max-height:620px){h1{font-size:clamp(48px,20vh,110px)}.pitch{margin-bottom:14px;font-size:17px;max-width:44ch}h1+p{margin:6px 0 8px}.thread{margin-bottom:12px}.go .main{font-size:24px}.go button{font-size:19px}.keys{margin-top:16px;font-size:15px;gap:1px 14px}.fingers{margin-top:10px;font-size:16px}#touch button{width:76px;height:76px}#tj{bottom:96px}#td{bottom:44px}}
 @media (prefers-reduced-motion:reduce){.layer{transition:none}}
 </style>
 <canvas id="c" aria-label="Game view"></canvas>
 <div id="hud" class="layer"><div id="dot"></div><div id="time">0:00.0</div><div id="hint"></div><div id="line"><i></i><u></u></div></div>
-<div id="touch" class="layer"><button id="tj">Jump</button><button id="td">Slide</button></div>
+<div id="touch" class="layer"><button id="tj">Jump</button><button id="td">Slide</button><button id="tp">Pause</button></div>
 <div id="menu" class="layer"><h1>Manja</h1><p lang="te">మాంజా</p><div class="thread"></div>
 <p class="pitch">Sankranti evening over Hyderabad’s old city. Somebody’s kite has been cut. Follow its string across the terraces and catch it before Charminar.</p>
 <div class="go"><button class="main" id="run">Run</button><button id="watch">Watch a run</button><button id="opts">Settings</button><span id="best"></span></div>
-<div class="keys"><b>WASD</b><span>run</span><b>Mouse</b><span>look</span><b>Space</b><span>jump, climb, let go of the cable</span><b>Shift</b><span>slide; tap just before a hard landing to roll</span><b>R</b><span>back to the last roof</span></div></div>
+<div class="keys"><b>WASD</b><span>run</span><b>Mouse</b><span>look</span><b>Space</b><span>jump, climb, let go of the cable</span><b>Shift</b><span>slide; tap just before a hard landing to roll</span><b>R</b><span>back to the last roof</span></div><p class="fingers">Left thumb runs, right thumb looks.</p></div>
 <div id="pause" class="layer"><h2 id="ph">Paused</h2><div class="set"><label><span>Look speed</span><input type="range" id="sens" min="0.3" max="2.5" step="0.05" value="1"></label><label><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.02" value="0.8"></label><label><span>Picture</span><select id="qual"><option value="auto">Match this computer</option><option value="high">Sharp</option><option value="low">Fast</option></select></label><label><span>Head bob</span><input type="checkbox" id="bobc" checked></label></div>
 <div class="go"><button class="main" id="resume">Keep running</button><button id="again">Start over</button><button id="quit">Main menu</button></div></div>
 <div id="end" class="layer"><h2 id="eh">Caught it.</h2><dl id="stats"></dl><div class="go"><button class="main" id="e1">Run again</button><button id="e2">Main menu</button></div></div>
