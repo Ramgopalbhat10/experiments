@@ -581,14 +581,30 @@ pub fn streets(mut w: kit.World) {
     w.me.dens = keep
 }
 
+/// The nearest spot to (x, z) where a trunk does not come up through somebody's roof.
+priv fn open_ground(w: kit.World, x: f32, z: f32) -> m.V3 {
+    for ring in 0..9u32 {
+        for q in 0..8u32 {
+            let a = q.to_f32() * std.f32.PI / 4.0
+            let d = ring.to_f32() * 1.1
+            let p = m.v(x + std.f32.cos(a) * d, 0.0, z + std.f32.sin(a) * d)
+            let free = true
+            for c in w.cols {
+                if c.hi.y > 2.0 && p.x > c.lo.x - 0.6 && p.x < c.hi.x + 0.6 && p.z > c.lo.z - 0.6 && p.z < c.hi.z + 0.6 { free = false }
+            }
+            if free { return p }
+        }
+    }
+    m.v(x, 0.0, z)
+}
 pub fn greenery(mut w: kit.World) {
     // (x, z, height, spread, kind) in the lanes and courtyards that the generator left open
     let t = [-12.4f32, 1.0, 14.5, 4.0, 0.0,  10.4, -20.0, 13.5, 3.8, 1.0,  -11.8, -44.0, 15.5, 4.4, 0.0,  12.0, -62.0, 15.0, 4.2, 0.0,
         14.2, -92.0, 14.0, 4.0, 1.0,  -13.0, -110.0, 17.0, 4.6, 0.0,  12.6, -150.0, 14.5, 4.2, 0.0,  -14.0, -171.0, 14.0, 4.0, 1.0,
         15.5, -192.0, 16.0, 4.6, 0.0,  -13.6, -212.0, 14.0, 4.2, 0.0,  16.0, -232.0, 15.0, 4.6, 1.0,  -15.0, -246.0, 15.0, 4.6, 0.0]
-    for i in 0..12u64 { w.tree(m.v(t[i * 5], 0.0, t[i * 5 + 1]), t[i * 5 + 2], t[i * 5 + 3], if t[i * 5 + 4] == 0.0 { 0 } else { 4 }, 0) }
+    for i in 0..12u64 { w.tree(open_ground(w, t[i * 5], t[i * 5 + 1]), t[i * 5 + 2], t[i * 5 + 3], if t[i * 5 + 4] == 0.0 { 0 } else { 4 }, 0) }
     let p = [9.8f32, -4.0, 15.5,  -11.0, -26.0, 17.0,  13.5, -76.0, 16.5,  -13.8, -92.0, 18.0,  -12.0, -156.0, 16.0,  9.0, -168.0, 17.5,  -10.6, -190.0, 18.5,  12.0, -214.0, 16.5]
-    for i in 0..8u64 { w.palm(m.v(p[i * 3], 0.0, p[i * 3 + 1]), p[i * 3 + 2]) }
+    for i in 0..8u64 { w.palm(open_ground(w, p[i * 3], p[i * 3 + 1]), p[i * 3 + 2]) }
     let r = m.Rng { s: 5 }
     for i in 0..70u32 {
         let x = (if (i & 1) == 0 { -1.0f32 } else { 1.0 }) * r.r(24.0, 118.0)

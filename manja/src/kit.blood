@@ -217,6 +217,25 @@ pub fn World.dish(mut w: World, f: mesh.Fr, tint: u32) {
     for i in 0..4u32 { w.me.rod(f.at(-0.14 + 0.28 * (i & 1).to_f32(), 0.02, -0.14 + 0.28 * (i >> 1).to_f32()), f.at(0.0, 0.05, 0.0), 0.012, 0.012, 5, post) }
 }
 
+/// Outdoor half of a split air conditioner on its wall brackets, facing `f.n`, with its lagged pipe and drip hose.
+pub fn World.cooler(mut w: World, f: mesh.Fr, down: f32) {
+    let k = mesh.Mat { wear: 60, reveal: RUST, dens: 0.6, ..plain(0xd9d5c8, mesh.GLOSS) }
+    let dark = mesh.Mat { dens: 0.4, ..plain(0x23211f, 0) }
+    w.me.box(f, -0.40, 0.40, 0.0, 0.54, 0.08, 0.36, k, mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+    let seg: u32 = if w.far { 10 } else { 22 }
+    let g = mesh.Fr { o: f.at(-0.12, 0.27, 0.362), r: f.r, u: f.n, n: f.u.mul(-1.0) }
+    w.me.lathe(g, [0.225, 0.0, 0.225, 0.012, 0.205, 0.012, 0.205, 0.002, 0.0, 0.002], seg, dark)
+    for i in 0..(if w.far { 3u32 } else { 6u32 }) {
+        let a = i.to_f32() * std.f32.PI / (if w.far { 3.0f32 } else { 6.0 })
+        let d = f.r.mul(std.f32.cos(a) * 0.21).mad(f.u, std.f32.sin(a) * 0.21)
+        w.me.rod(g.at(0.0, 0.014, 0.0).sub(d), g.at(0.0, 0.014, 0.0).add(d), 0.004, 0.004, 3, k)
+    }
+    for i in 0..2u32 { w.me.box(f, -0.32 + 0.60 * i.to_f32(), -0.28 + 0.60 * i.to_f32(), -0.04, 0.0, 0.0, 0.40, mesh.Mat { wear: 170, reveal: RUST, ..metal(0x8d8a80) }, mesh.PZ | mesh.PX | mesh.NX | mesh.NY) }
+    let hose = plain(0xb9b4a6, 0)
+    w.me.wire(f.at(0.40, 0.16, 0.2), f.at(0.62, 0.62, 0.03), 0.06, 0.016, 5, hose)
+    w.me.wire(f.at(0.30, 0.0, 0.12), f.at(0.36, -down, 0.03), 0.0, 0.009, 4, hose)
+}
+
 /// A hung cloth: cw wide, ch long, moving in the wind. `pat` picks a sari pattern, 4 and up are plain dyes.
 pub fn World.cloth(mut w: World, a: m.V3, along: m.V3, cw: f32, ch: f32, pat: u32, tint: u32) {
     let d = along.norm()
@@ -246,6 +265,31 @@ pub fn World.cloth(mut w: World, a: m.V3, along: m.V3, cw: f32, ch: f32, pat: u3
             w.me.tri(q, q + nx + 1, q + nx + 2, k)
             w.me.tri(q, q + nx + 2, q + 1, k)
         }
+    }
+    if w.far { return }
+    // the end thrown over the line, and the pegs that hold it
+    let flap = w.rng.r(0.10, 0.34)
+    let back = w.me.v.len().to_u32()
+    for j in 0..3u32 { for i in 0..=nx {
+        let s = i.to_f32() / nx.to_f32()
+        let t = j.to_f32() * 0.5
+        let sag = -0.05 * 4.0 * s * (1.0 - s)
+        let fold = std.f32.sin(s * 15.0 + ph) * 0.014 * (0.4 + t)
+        let out = if j == 0 { 0.0f32 } else { 0.022 }
+        let p = a.mad(d, s * cw).mad(n, fold - out).add(m.v(0.0, sag + (if j == 0 { 0.004f32 } else { 0.0 }) - t * flap * (1.0 + 0.10 * std.f32.sin(s * 5.0 + ph)), 0.0))
+        w.me.vl(p, if j == 0 { m.v(0.0, 1.0, 0.0) } else { n.mul(-1.0) }, if sari { 0.505 + pat.to_f32() * 0.125 + t * 0.02 } else { s * cw }, if sari { 0.63 + (s * cw * 0.12).min(0.236) } else { t * flap }, mesh.Mat { wind: 0.02 + t * flap * 0.8, ..k }, 0.0)
+    } }
+    for j in 0..2u32 { for i in 0..nx {
+        let q = back + j * (nx + 1) + i
+        w.me.tri(q, q + nx + 2, q + nx + 1, k)
+        w.me.tri(q, q + 1, q + nx + 2, k)
+    } }
+    let peg = plain([0xd8b27au32, 0x3a78b0, 0xc83c34, 0x4b9a58][w.rng.n(4).to_u64()], mesh.GLOSS)
+    let np = (cw / 0.42).ceil().to_u32()
+    for i in 0..=np {
+        let s = 0.03 + 0.94 * i.to_f32() / np.to_f32()
+        let c = a.mad(d, s * cw).add(m.v(0.0, -0.20 * s * (1.0 - s), 0.0))
+        w.me.rod(c.add(m.v(0.0, 0.028, 0.0)), c.add(m.v(0.0, -0.045, 0.0)), 0.0055, 0.0075, 4, peg)
     }
 }
 pub const DYES: [u32; 10] = [0xf2efe6, 0xb8362e, 0xe8b23a, 0x2f6f9f, 0xf0c9b8, 0x3f7d5a, 0x8a3b6b, 0xdadfe4, 0xd9772b, 0x4b5a86]

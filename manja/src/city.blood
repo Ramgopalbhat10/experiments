@@ -95,7 +95,7 @@ priv fn window(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, s: Style, lod: u32,
 }
 
 pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: Style, kind: u32, lod: u32, mut r: m.Rng) {
-    let k = if kind == 1 { mesh.Mat { wear: 0, ..kit.mat(kit.BRICK, 0xe2cfc0) } } else if kind == 2 { mesh.Mat { wear: 120, reveal: kit.BRICKY, ..kit.mat(kit.DIRTY, 0xb8b0a2) } } else { s.wall }
+    let k = if kind == 1 { mesh.Mat { wear: 84, reveal: kit.DIRTY, ..kit.mat(kit.BRICK, 0xd2c2b4) } } else if kind == 2 { mesh.Mat { wear: 120, reveal: kit.BRICKY, ..kit.mat(kit.DIRTY, 0xb8b0a2) } } else { s.wall }
     if kind == 1 || kind == 2 {
         wall(mut w, f, 0.0, wid, 0.0, top, top, k)
         if kind == 1 && lod < 2 {
@@ -153,17 +153,26 @@ pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: Style, kind: 
             if lod == 0 { wall(mut w, f, x, wx, y0, y1, top, s.wall) }
             x = wx + s.ww
             window(mut w, f, wx, y0, s, lod, mut r)
-            if lod < 2 && r.chance(0.10) { w.prop(1, f.moved(wx + s.ww * 0.5, y0 - 0.72, 0.24), 0.52, 0xf4f1ea) }
+            // the monsoon-streaked box that every second window grows
+            if lod < 2 && fi > 0 && r.chance(if lod == 0 { 0.34 } else { 0.20 }) {
+                if y0 - y > 0.70 { w.cooler(f.moved(wx + s.ww * 0.5 + r.r(-0.2, 0.2), y0 - 0.66, 0.0), r.r(0.7, 1.6)) }
+            } else if lod < 2 && r.chance(0.10) { w.prop(1, f.moved(wx + s.ww * 0.5, y0 - 0.72, 0.24), 0.52, 0xf4f1ea) }
         }
         if lod == 0 { wall(mut w, f, x, wid, y0, y1, top, s.wall) }
         // floor band
         if fi > 0 && lod < 2 { w.me.box(f, 0.0, wid, y - 0.09, y + 0.05, 0.0, 0.07, mesh.Mat { g1: 0.6, ..s.trim }, mesh.PZ | mesh.PY | mesh.NY) }
-        if fi > 0 && lod == 0 && r.chance(0.35) && wid > 5.0 { balcony(mut w, f.moved(bay * r.n(nb.to_u32()).to_f32() + 0.1, y, 0.0), bay - 0.2, s) }
+        if fi > 0 && lod < 2 && r.chance(if lod == 0 { 0.5 } else { 0.22 }) && wid > 5.0 { balcony(mut w, f.moved(bay * r.n(nb.to_u32()).to_f32() + 0.1, y, 0.0), bay - 0.2, s) }
     }
     if lod == 0 {
         for q in 0..2u32 {
             let px = if q == 0 { 0.22 } else { wid - r.r(0.3, 1.2) }
             w.me.rod(f.at(px, 0.0, 0.08), f.at(px, top + 0.1, 0.08), 0.05, 0.05, 9, kit.plain(if q == 0 { 0xcfcabd } else { 0x9a9a96 }, mesh.GLOSS))
+        }
+        // meter board with its bundle of wires, low on the wall
+        if wid > 3.0 && !shops {
+            let mx = r.r(0.8, wid - 1.4)
+            w.me.cbox(f, mx, mx + 0.52, 1.35, 1.95, 0.0, 0.14, 0.01, mesh.Mat { wear: 130, reveal: kit.RUST, ..kit.metal(0x8f9a94) })
+            for q in 0..4u32 { w.me.wire(f.at(mx + 0.08 + 0.11 * q.to_f32(), 1.95, 0.05), f.at(mx + 0.2 + 0.03 * q.to_f32(), top - 1.0, 0.045), 0.0, 0.008, 3, kit.plain([0x1c1b1au32, 0x23211f, 0x5b1f1a, 0x2a2f38][q.to_u64()], 0)) }
         }
         // drooping service cables
         for q in 0..3u32 { w.me.wire(f.at(0.0, top - 1.0 - 0.13 * q.to_f32(), 0.05), f.at(wid, top - 1.1 - 0.2 * q.to_f32(), 0.05), r.r(0.1, 0.35), 0.011, 8, kit.plain(0x1c1b1a, 0)) }

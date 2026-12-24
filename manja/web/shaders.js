@@ -118,7 +118,7 @@ void main(){
   else if(L==21){ rough = gloss ? .34 : .66; if(glass) rough = .07;
     if(wear>.05){ float k = smoothstep(.75-.5*wear,.95-.3*wear, nz.g*.7+nz.b*.4); alb = mix(alb, uRev[R].rgb*.5, k*.8); rough = mix(rough,.85,k); } }
   else {
-    vec3 t, n; tile(L, vUv, t, n); alb *= t*uGain[L].rgb/.86*.9; nm.xy = n.xy*2.-1.; rough = clamp(n.z*(gloss?.62:1.), .12, 1.);
+    vec3 t, n; tile(L, vUv, t, n); alb *= t*uGain[L].rgb/.86*.9; if(L==9){ float lu = dot(alb, vec3(.3,.6,.1)); alb = mix(vec3(lu)*vec3(1.08,1.,.9), alb, .70)*(.74+.42*nz.g); } nm.xy = n.xy*2.-1.; rough = clamp(n.z*(gloss?.62:1.), .12, 1.);
     // a second, larger sample breaks the visible repeat on big walls and roofs
     if(!cloth && dist>3.){ vec3 t2 = texture(uAlb, vec3(vec2(vUv.y,vUv.x)*.31, float(L))).rgb*uGain[L].rgb; float k = smoothstep(8.,40.,dist)*.22; alb *= mix(vec3(1.), clamp(t2,.5,1.5), k); }
     if(cloth){ trans = .55; nm.xy *= .7; }

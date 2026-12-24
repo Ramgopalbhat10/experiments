@@ -223,6 +223,18 @@ priv fn index(mut me: mesh.Mesh, s: Set, l: Lod, base: u32, k: mesh.Mat) {
     }
 }
 
+/// One leg as cloth sees it: joints at rest, and the bones that carry them.
+@derive(Copy)
+struct Limb { h: m.V3, k: m.V3, a: m.V3, th: mesh.Fr, ca: mesh.Fr }
+priv fn limb(s: Set, j: u64, i: u64) -> Limb {
+    Limb { h: joint(s, j, i), k: joint(s, j, i + 1), a: joint(s, j, i + 2), th: s.bone[i], ca: s.bone[i + 1] }
+}
+priv fn joint(s: Set, j: u64, i: u64) -> m.V3 { m.v(s.fl[j + i * 3], s.fl[j + i * 3 + 1], s.fl[j + i * 3 + 2]) }
+/// The middle of the leg at rest height `y`.
+priv fn Limb.mid(l: Limb, y: f32) -> m.V3 {
+    if y > l.k.y { l.h.lerp(l.k, (l.h.y - y) / (l.h.y - l.k.y)) } else { l.k.lerp(l.a, (l.k.y - y) / (l.k.y - l.a.y)) }
+}
+
 /// Stamp a figure in the pose left by `pose`. `detail`: 0 near, 1 across the street, 2 far.
 pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: Dress, detail: u32) {
     let g = s.figs[fig.to_u64()]
@@ -230,6 +242,9 @@ pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: D
     let k = mesh.Mat { layer: g.layer, tint: 0xffffff, wear: 0, flags: mesh.PROP }
     let dye = [m.hex(d.skin), m.hex(d.top), m.hex(d.low), m.hex(d.acc), 0xffffffu32, 0xffffff]
     let base = me.v.len().to_u32()
+    let left = limb(s, g.j.to_u64(), 2)
+    let right = limb(s, g.j.to_u64(), 6)
+    let pel = s.bone[1]
     for j in 0..l.nv {
         let q = (l.v + j * 12).to_u64()
         let x = s.fl[q]
@@ -244,7 +259,29 @@ pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: D
         let b0 = s.bone[(id & 63).to_u64()]
         let p = b0.at(x, y, z)
         let n = b0.dir(m.v(nx, ny, nz))
-        if w0 < 0.99 {
+        if w0 > 1.5 {
+            // cloth off the hips: its front rides on whichever leg is ahead, its back on the one behind
+            let rn = m.v(nx, ny, nz)
+            let b1 = s.bone[((id >> 6) & 63).to_u64()]
+            let t = w0 - 2.0
+            p = p.mul(w1).mad(b1.at(x, y, z), 1.0 - w1)
+            n = n.mul(w1).mad(b1.dir(rn), 1.0 - w1)
+            let ml = left.mid(y)
+            let mr = right.mid(y)
+            let c = 0.72 * std.f32.smoothstep(left.k.y + 0.07, left.k.y - 0.07, y)
+            let al = left.th.at(ml.x, ml.y, ml.z).lerp(left.ca.at(ml.x, ml.y, ml.z), c)
+            let ar = right.th.at(mr.x, mr.y, mr.z).lerp(right.ca.at(mr.x, mr.y, mr.z), c)
+            let ahead = (al.sub(ar).dot(pel.n) / 0.10).clamp(-1.0, 1.0)
+            let zn = ((z - (ml.z + mr.z) * 0.5) / 0.13).clamp(-1.0, 1.0)
+            let kl = std.f32.smoothstep(-0.5, 0.5, x / 0.22 + 1.5 * ahead * zn)
+            let dn = std.f32.smoothstep(left.h.y + 0.04, left.h.y - 0.22, y)
+            let pl = left.th.at(x, y, z).lerp(left.ca.at(x, y, z), c)
+            let pr = right.th.at(x, y, z).lerp(right.ca.at(x, y, z), c)
+            let nl = left.th.dir(rn).lerp(left.ca.dir(rn), c)
+            let nr = right.th.dir(rn).lerp(right.ca.dir(rn), c)
+            p = p.lerp(pel.at(x, y, z).lerp(pr.lerp(pl, kl), dn), t)
+            n = n.lerp(pel.dir(rn).lerp(nr.lerp(nl, kl), dn), t)
+        } else if w0 < 0.99 {
             let b1 = s.bone[((id >> 6) & 63).to_u64()]
             let b2 = s.bone[((id >> 12) & 63).to_u64()]
             let w2 = 1.0 - w0 - w1

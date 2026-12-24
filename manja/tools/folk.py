@@ -218,6 +218,7 @@ def atlas(parts, name, extra, hc=None, density=1.6):
         t = np.argsort(-p.w, 1)[:, :3]; ww = np.take_along_axis(p.w, t, 1); ww /= ww.sum(1, keepdims=True); info.append(dict(f0=int(sum(i['nf'] for i in info)), nf=len(p.f), alpha=p.alpha, tint=p.tint, imp=p.imp, kind=p.kind)); P['v'].append(np.hstack([p.v, n, p.uv2+[[p.tint, 0]], p.shade[:, None], (IO[t[:, 0]]+IO[t[:, 1]]*64+IO[t[:, 2]]*4096)[:, None], ww[:, :2]])); P['f'].append(p.f+base); base += len(p.v)
     os.makedirs(work, exist_ok=True); np.concatenate(P['v']).astype(np.float32).tofile(f'{work}/{name}.v'); np.concatenate(P['f']).astype(np.uint32).tofile(f'{work}/{name}.f')
     json.dump(dict(name=name, parts=info, **extra), open(f'{work}/{name}.json', 'w'))
+    import skirt; skirt.mark(work, name, order)
     Image.fromarray((A*255).astype(np.uint8)).save(f'{work}/{name}_c.png'); Image.fromarray((np.clip(N, 0, 1)*255).astype(np.uint8)).save(f'{work}/{name}_n.png'); print(name, 'scale', round(k, 2), 'tris', sum(len(p.f) for p in parts), [(p.kind, len(p.f)) for p in parts], flush=True)
 def build(name, sex='male', age='young', weight='average', kid=0., seed=1, skin='young_asian_male', tone=(156, 102, 74), hair=None, hairc=(17, 14, 13), wear=(), brow='eyebrow001', face=(), smile=0., nohair=0., untuck=False, look=None, beard=0., stache=0., stubble=.5, kohl=0., bindi=None, lips=None, plaits=0, gajra=False, gold=(), bald=0.):
     v = shape(sex, age, weight, kid, seed, look)
