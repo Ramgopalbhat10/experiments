@@ -40,8 +40,7 @@ priv fn window(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, s: Style, lod: u32,
     let frame = mesh.Mat { wear: 110, reveal: kit.PLANK, dens: 0.5, ..kit.mat(kit.ENAMEL, s.shut) }
     let glass = mesh.Mat { flags: mesh.GLASS, tint: m.hex([0x1c2226u32, 0x2a2620, 0x3a3024, 0x20262c][r.n(4).to_u64()]), wear: 0, dens: 0.4, ..kit.mat(kit.FLAT, 0) }
     if lod > 0 {
-        w.me.panel(f, x, y, x + ww, y + wh, 0.03, frame)
-        w.me.panel(f, x + 0.07, y + 0.07, x + ww - 0.07, y + wh - 0.07, 0.05, glass)
+        w.me.pane(f, x, y, x + ww, y + wh, 0.04, mesh.Mat { dens: 0.4, ..kit.mat(kit.FLAT, s.shut) })
         if s.shade { w.me.box(f, x - 0.12, x + ww + 0.12, y + wh + 0.06, y + wh + 0.13, 0.0, 0.42, s.trim, mesh.PZ | mesh.PY | mesh.NY) }
         return
     }

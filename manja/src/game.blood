@@ -208,9 +208,13 @@ priv fn frame(g: Game) -> mesh.Fr {
 }
 
 /// The cut thread: from the kite down to its loose end, which runs just ahead over the line to take.
-priv fn thread(mut me: mesh.Mesh, g: Game) {
+priv fn thread(mut me: mesh.Mesh, g: Game, c: mesh.Fr) {
     let end = life.guide(g.kz).add(m.v(0.0, 1.15 + 0.15 * std.f32.sin(g.clock * 1.9), 0.0))
-    let n: u32 = 56
+    let n: u32 = 110
+    // once caught it runs from the kite into the fist and hangs from there
+    let own = std.f32.smoothstep(0.1, 1.0, g.caught)
+    let hp = g.rp.p.mad(g.rp.f, 0.075).mad(g.rp.n, 0.035)
+    let fist = c.at(hp.x, hp.y, hp.z)
     let k = kit.mat(kit.THREAD, 0xff2f62)
     let prev = g.kp
     for i in 1..=n {
@@ -221,7 +225,13 @@ priv fn thread(mut me: mesh.Mesh, g: Game) {
         let w = g.clock * 2.6 - s * 13.0
         let amp = 0.42 * s * (1.0 - 0.35 * s)
         p = p.add(m.v(std.f32.sin(w) * amp + std.f32.sin(w * 2.3) * amp * 0.3, std.f32.cos(w * 1.3) * amp * 0.45, std.f32.cos(w * 0.8) * amp * 0.5))
-        me.wire(prev, p, 0.0, 0.0022, 1, k)
+        if own > 0.0 {
+            let a = (s / 0.3).min(1.0)
+            let b = ((s - 0.3) / 0.7).max(0.0)
+            let q = g.kp.lerp(fist, a).add(m.v(0.0, -0.10 * a * (1.0 - a), 0.0)).add(m.v(std.f32.sin(g.clock * 1.7 - b * 5.0) * 0.10 * b, -2.6 * b, std.f32.cos(g.clock * 1.3 - b * 4.0) * 0.12 * b - 0.35 * b))
+            p = p.lerp(q, own)
+        }
+        me.wire(prev, p, 0.0, 0.0022 - 0.0010 * own, 1, k)
         prev = p
     }
 }
@@ -248,7 +258,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     let v = g.kv
     let up = m.v(0.0, 1.0, 0.0).mad(v, 0.10).mad(m.v(std.f32.sin(g.clock * 1.1), 0.0, std.f32.cos(g.clock * 0.9)), 0.35)
     life.kite(mut g.dyn, g.kp, if g.caught > 0.4 { m.v(0.25, 1.0, 0.1) } else { up }, c.o.sub(g.kp).norm().add(m.v(-0.35, -0.25, 0.2)), if g.caught > 0.0 { 0.62 } else { 1.15 }, 0)
-    thread(mut g.dyn, g)
+    thread(mut g.dyn, g, c)
     life.sky_kites(mut g.dyn, g.fl, c.o, g.clock)
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
     let r = [c.o.x, c.o.y, c.o.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.n.x, c.n.y, c.n.z, g.fov, if g.cut { 1.0 } else { 0.0 }, g.b.fade, g.clock, g.dyn.v.len().to_f32(), g.dyn.io.len().to_f32(), g.dyn.ia.len().to_f32()]

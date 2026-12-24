@@ -68,7 +68,7 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
             bones[b] = r
         }
     }
-    let skin = mesh.Mat { wear: 0, ..kit.mat(kit.SKIN, 0x8f5d3f) }
+    let skin = mesh.Mat { wear: 0, ..kit.mat(kit.SKIN, 0x85593f) }
     let base = me.v.len().to_u32()
     for v in h.v {
         let a = bones[v.b0.to_u64()]
@@ -77,8 +77,8 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
         let p = a.pt(v.p).mul(v.w0).mad(b.pt(v.p), v.w1).mad(c.pt(v.p), v.w2)
         let k = a.dir(v.n).mul(v.w0).mad(b.dir(v.n), v.w1).mad(c.dir(v.n), v.w2)
         // tape on the string finger, paler nails and palm
-        let col = 0x8f5d3fu32
-        if v.p.x > 0.008 && v.p.z > 0.106 && v.p.z < 0.139 && v.b0 < 4 { col = 0xe9e3d3 } else if v.n.y > 0.25 { col = 0xb98463 } else if v.n.y < -0.35 && (v.b0 & 3) == 3 && v.p.z > 0.140 { col = 0xb58670 }
+        let col = 0x85593fu32
+        if v.p.x > 0.008 && v.p.z > 0.106 && v.p.z < 0.139 && v.b0 < 4 { col = 0xe9e3d3 } else if v.n.y > 0.25 { col = 0xb08064 } else if v.n.y < -0.35 && (v.b0 & 3) == 3 && v.p.z > 0.140 { col = 0xb58670 }
         let w = q.p.mad(x, p.x).mad(n, p.y).mad(f, p.z)
         let wn = x.mul(k.x).mad(n, k.y).mad(f, k.z)
         me.vl(cam.at(w.x, w.y, w.z), cam.dir(wn), v.p.x * 9.0, v.p.z * 9.0, mesh.Mat { tint: m.hex(col), ..skin }, 0.0)
@@ -91,27 +91,39 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
     // kurta sleeve: folds gather at the elbow and bunch behind a turned cuff
     let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xc9973f) }
     let ax = q.p.sub(q.e)
-    let len = ax.len()
-    let d = ax.norm()
-    let u = d.cross(m.v(0.0, 1.0, 0.01)).norm()
-    let v = u.cross(d)
+    let dist = ax.len()
+    // a real forearm is about 27 cm: when the hand reaches further, bend an elbow and add an upper arm
+    let fl = dist.min(0.27)
+    let bent = dist > 0.27
+    let up = (dist - 0.25).max(0.27)
+    let along = (fl * fl - up * up + dist * dist) / (2.0 * dist)
+    let sg = if left { -1.0f32 } else { 1.0 }
+    let dn = m.v(0.45 * sg, -1.0, 0.0)
+    let el = if bent { q.p.mad(ax.norm(), -along).mad(dn.mad(ax.norm(), -dn.dot(ax.norm())).norm(), (fl * fl - along * along).max(0.0).sqrt()) } else { q.e }
+    let arm = Arm { a: q.e, e: el, p: q.p, up: if bent { up } else { 0.0 }, fl }
     let b2 = me.v.len().to_u32()
     let ns: u32 = 30
-    let nr: u32 = 46
+    let nr: u32 = if bent { 78 } else { 46 }
     let sd = if left { 0.0f32 } else { 2.3 }
+    let tot = arm.up + fl + 0.022
     for j in 0..=nr {
-        let s = j.to_f32() / nr.to_f32()
+        let t = j.to_f32() / nr.to_f32() * tot
+        let s = (t - arm.up) / (fl + 0.022)
+        let ce = arm.at(t)
+        let d = arm.at(t + 0.01).sub(arm.at(t - 0.01)).norm()
+        let u = d.cross(m.v(0.0, 1.0, 0.01)).norm()
+        let v = u.cross(d)
         for i in 0..=ns {
             let a = i.to_f32() / ns.to_f32() * std.f32.TAU
-            let r = sleeve(s, a, sd, len)
-            let e = 0.012f32
-            let dr = (sleeve(s + e, a, sd, len) - sleeve(s - e, a, sd, len)) / (2.0 * e * len)
-            let da = (sleeve(s, a + 0.06, sd, len) - sleeve(s, a - 0.06, sd, len)) / (0.12 * r)
+            let r = sleeve(s, a, sd, fl)
+            let e = 0.02f32
+            let dr = (sleeve(s + e, a, sd, fl) - sleeve(s - e, a, sd, fl)) / (2.0 * e * fl)
+            let da = (sleeve(s, a + 0.1, sd, fl) - sleeve(s, a - 0.1, sd, fl)) / (0.2 * r)
             let o = u.mul(std.f32.cos(a)).mad(v, std.f32.sin(a) * 0.88)
             let w = v.mul(std.f32.cos(a)).mad(u, -std.f32.sin(a))
-            let g = q.e.mad(d, s * (len + 0.022)).mad(o, r)
-            let shade = (0.93 + (r - sleeve0(s)) * 26.0).clamp(0.62, 1.0)
-            me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, -dr * 1.2).mad(w, -da * 1.1).norm()), i.to_f32() / ns.to_f32() * 0.34, s * len, mesh.Mat { tint: kit.shade(cloth.tint, shade), ..cloth }, 0.0)
+            let g = ce.mad(o, r)
+            let shade = (0.95 + (r - sleeve0(s)) * 22.0).clamp(0.62, 1.0)
+            me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, -dr).mad(w, -da * 0.9).norm()), i.to_f32() / ns.to_f32() * 0.34, t, mesh.Mat { tint: kit.shade(cloth.tint, shade), ..cloth }, 0.0)
         }
     }
     for j in 0..nr { for i in 0..ns {
@@ -120,7 +132,18 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
         me.tri(a + 1, a + ns + 1, a + ns + 2, cloth)
     } }
 }
-priv fn sleeve0(s: f32) -> f32 { 0.062 - 0.023 * s }
+/// Shoulder, elbow, wrist, and the lengths between them.
+@derive(Copy)
+priv struct Arm { a: m.V3, e: m.V3, p: m.V3, up: f32, fl: f32 }
+priv fn Arm.raw(k: Arm, t: f32) -> m.V3 { if t < k.up { k.a.lerp(k.e, t / k.up) } else { k.e.mad(k.p.sub(k.e), (t - k.up) / k.fl) } }
+/// Centre line at arc length `t`, rounded over the elbow.
+priv fn Arm.at(k: Arm, t: f32) -> m.V3 {
+    if k.up <= 0.0 { return k.raw(t) }
+    let q = m.v(0.0, 0.0, 0.0)
+    for i in 0..7u32 { q = q.add(k.raw(t + (i.to_f32() - 3.0) * 0.016)) }
+    q.mul(1.0 / 7.0)
+}
+priv fn sleeve0(s: f32) -> f32 { 0.060 - 0.021 * s.max(-0.35) }
 /// Sleeve radius at `s` along the forearm (0 elbow, 1 cuff) and angle `a`.
 priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let x = s * len * 118.0
@@ -131,7 +154,7 @@ priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let w3 = std.f32.sin(a * 3.0 + x * 0.21 + sd)
     let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * std.f32.sin(a + sd + s * 3.0)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * std.f32.sin(a * 1.0 + sd + s * 4.0)) * 0.8
     let g = 0.35 + 0.65 * (std.f32.smoothstep(0.55, 0.0, s) + std.f32.smoothstep(0.62, 0.86, s) * 0.8).min(1.0)
-    let r = sleeve0(s) + (k * 0.0105 - 0.0035) * g + w3 * 0.0018
+    let r = sleeve0(s) + (k * 0.0090 - 0.0030) * g + w3 * 0.0018
     let cuff = std.f32.smoothstep(0.885, 0.90, s)
     r = r * (1.0 - cuff) + (0.0435 + 0.0006 * w3) * cuff
     if s > 0.985 { r -= 0.010 * (s - 0.985) / 0.015 }

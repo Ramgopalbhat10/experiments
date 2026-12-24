@@ -28,7 +28,8 @@ def broad(deg):
     b = np.concatenate([b[:, -2:], b, b[:, :2]], 1); return np.dstack([map_coordinates(b[..., i], [np.clip((np.arange(Hn)+.5)/Hn*48-.5, 0, 47)[:, None]*np.ones(Wn)[None], ((np.arange(Wn)+.5)/Wn*192+1.5)[None]*np.ones(Hn)[:, None]], order=1, mode='nearest') for i in range(3)]).astype(np.float32)
 det = lc-broad(16)
 ds = np.arccos(np.clip(np.sin(E)*math.sin(math.radians(ce))+np.cos(E)*math.cos(math.radians(ce))*np.cos(P), -1, 1)); k = np.clip((np.degrees(ds)-6)/30, 0, 1)**.7
-hz_ = np.clip(np.degrees(E)/7, 0, 1); det = np.clip(det*(k*hz_)[..., None]*1.30, -.55, 1.1)
+hz_ = np.clip(np.degrees(E)/7, 0, 1); det = np.clip(det*(k*hz_)[..., None]*1.30, -.55, 2.)
+dl = det.mean(-1, keepdims=True); det = np.where(dl > .45, .45+.35*np.tanh((dl-.45)/.35), dl)+(det-dl)*np.clip(1-dl/.8, .25, 1)
 base = np.concatenate([sk[:H//2], sk[H//2-1:H//2]]); y = np.clip((np.arange(Hn)+.5)/Hn*(H//2)-.5, 0, H//2); x = (np.arange(Wn)+.5)/Wn*W-.5
 vis = np.dstack([map_coordinates(base[..., i].astype(np.float32), [y[:, None]*np.ones(Wn, np.float32)[None], x[None]*np.ones(Hn, np.float32)[:, None]], order=1, mode='grid-wrap') for i in range(3)]).astype(np.float32)
 vis = vis*np.exp(det); ang2 = np.arccos(np.clip(np.sin(E)*math.sin(se)+np.cos(E)*math.cos(se)*np.cos(P), -1, 1))

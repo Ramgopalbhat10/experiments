@@ -181,6 +181,19 @@ pub fn Mesh.panel(mut me: Mesh, f: Fr, x0: f32, y0: f32, x1: f32, y1: f32, z: f3
     if x1 - x0 < 0.001 || y1 - y0 < 0.001 { return }
     me.quad(f.at(x0, y0, z), f.r.mul(x1 - x0), f.u.mul(y1 - y0), k)
 }
+/// A window seen from afar: one quad, its frame and glazing bars drawn by the shader in `k.tint`.
+pub fn Mesh.pane(mut me: Mesh, f: Fr, x0: f32, y0: f32, x1: f32, y1: f32, z: f32, k: Mat) {
+    let n = me.v.len()
+    me.panel(f, x0, y0, x1, y1, z, Mat { reveal: 30, wear: 0, flags: GLASS, ..k })
+    if me.v.len() != n + 4 { return }
+    let q = f.at(x0, y0, z)
+    for i in n..n + 4 {
+        let p = me.v[i]
+        let d = m.v(p.x, p.y, p.z).sub(q)
+        me.v[i].u = d.dot(f.r) / (x1 - x0)
+        me.v[i].v = d.dot(f.u) / (y1 - y0)
+    }
+}
 pub fn Mesh.box(mut me: Mesh, f: Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, k: Mat, faces: u32) {
     let dx = f.r.mul(x1 - x0)
     let dy = f.u.mul(y1 - y0)

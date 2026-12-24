@@ -26,7 +26,7 @@ pub fn runner_wall() -> city.Lot { city.Lot { x0: -15.5, x1: -4.9, z0: -84.5, z1
 
 priv fn put(l: city.Lot, x: f32, z: f32) -> mesh.Fr { mesh.Fr.yaw(m.v(x, l.y, z), 0.0) }
 
-priv fn brickwall() -> mesh.Mat { kit.mat(kit.BRICK, 0xe6d2c4) }
+priv fn brickwall() -> mesh.Mat { kit.mat(kit.BRICK, 0xdccdc2) }
 
 /// Parapets around a stop. The near and far edges can be lowered so a running line stays open.
 priv fn rim(mut w: kit.World, l: city.Lot, k: mesh.Mat, near: f32, far: f32, side: f32) {
@@ -358,7 +358,6 @@ pub fn outskirts(mut w: kit.World) {
     let r = m.Rng { s: 7 }
     let keep = w.me.dens
     w.me.dens = 0.22
-    let glass = mesh.Mat { flags: mesh.GLASS, ..kit.plain(0x2a2a28, 0) }
     for iz in 0..64u32 {
         for ix in 0..64u32 {
             let x = (ix.to_f32() - 32.0) * 24.0 + r.r(-5.0, 5.0)
@@ -381,11 +380,15 @@ pub fn outskirts(mut w: kit.World) {
                 let wide = if (q & 1) == 0 { wx } else { wz }
                 let g = f.turn(q).moved(-wide / 2.0, 0.0, (if (q & 1) == 0 { wz } else { wx }) / 2.0 + 0.04)
                 let nb = (wide / 2.9).to_u32()
+                let near = d < 470.0
+                let trim = kit.plain([0xe4ded0u32, 0x3f7a70, 0x6f4a34, 0xcfc8b8][r.n(4).to_u64()], 0)
                 for i in 0..(h / 3.1).to_u32() {
+                    // a concrete band and a sunshade at every floor
+                    if near { w.me.box(g, 0.0, wide, i.to_f32() * 3.1 + 2.62, i.to_f32() * 3.1 + 2.74, 0.0, 0.42, kit.mat(kit.DIRTY, 0xc4bcae), mesh.PZ | mesh.PY | mesh.NY) }
                     for b in 0..nb {
                         if r.chance(0.2) { continue }
                         let bx = (b.to_f32() + 0.5) * wide / nb.to_f32()
-                        w.me.panel(g, bx - 0.55, i.to_f32() * 3.1 + 1.0, bx + 0.55, i.to_f32() * 3.1 + 2.3, 0.0, glass)
+                        w.me.pane(g, bx - 0.66, i.to_f32() * 3.1 + 0.95, bx + 0.66, i.to_f32() * 3.1 + 2.4, 0.0, trim)
                     }
                 }
             }
@@ -396,16 +399,117 @@ pub fn outskirts(mut w: kit.World) {
         let a = -2.75 + i.to_f32() * 0.055 + r.r(-0.02, 0.02)
         let d = r.r(1500.0, 2300.0)
         let h = r.r(60.0, 150.0)
-        w.me.box(mesh.Fr.yaw(m.v(std.f32.sin(a) * -d, 0.0, std.f32.cos(a) * d - 200.0), a), -16.0, 16.0, 0.0, h, -14.0, 14.0, kit.plain(0x9aa4ac, 0), mesh.SIDES | mesh.PY)
+        let f = mesh.Fr.yaw(m.v(std.f32.sin(a) * -d, 0.0, std.f32.cos(a) * d - 200.0), a)
+        let k = kit.plain([0x9aa4acu32, 0xa8a49a, 0x8c98a4, 0xb4aca0][r.n(4).to_u64()], 0)
+        let hw = r.r(10.0, 19.0)
+        w.me.box(f, -hw, hw, 0.0, h, -14.0, 14.0, k, mesh.SIDES | mesh.PY)
+        w.me.box(f, -hw * r.r(0.3, 0.7), hw * r.r(0.1, 0.6), h, h + r.r(3.0, 12.0), -9.0, 9.0, k, mesh.SIDES | mesh.PY)
+        if r.chance(0.6) { w.me.box(f, hw + r.r(1.0, 6.0), hw + r.r(16.0, 26.0), 0.0, h * r.r(0.45, 0.85), -12.0, 12.0, k, mesh.SIDES | mesh.PY) }
+        let nf = (h / 9.0).to_u32()
+        for j in 0..nf { w.me.box(f, -hw - 0.3, hw + 0.3, j.to_f32() * 9.0 + 3.0, j.to_f32() * 9.0 + 6.5, -14.3, 14.3, kit.plain(0x5e6870, 0), mesh.SIDES) }
     }
     w.me.dens = keep
+}
+
+/// Market cloth on two poles: sagging between its ropes, striped or patched, with a scalloped front edge.
+priv fn awning(mut w: kit.World, p: m.V3, wid: f32, deep: f32, c: u32, style: u32, sag: f32) {
+    let base = w.me.v.len().to_u32()
+    let nx: u32 = 16
+    let nz: u32 = 6
+    let k0 = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.03, ..kit.mat(kit.LINEN, c) }
+    for j in 0..=nz { for i in 0..=nx {
+        let u = i.to_f32() / nx.to_f32()
+        let v = (j.to_f32() / 5.0).min(1.0)
+        let drop = if j == nz { 0.20 + 0.05 * std.f32.cos(u * std.f32.TAU * 4.0) } else { 0.0 }
+        let y = -0.55 * v - sag * 4.0 * u * (1.0 - u) * (0.35 + 0.65 * v) - drop + 0.025 * std.f32.sin(u * 17.0 + v * 4.0 + p.x)
+        let dyx = -sag * 4.0 * (1.0 - 2.0 * u) * (0.35 + 0.65 * v) / wid + 0.42 / wid * std.f32.cos(u * 17.0 + v * 4.0 + p.x)
+        let n = if j == nz { m.v(0.0, 0.25, if deep > 0.0 { 1.0 } else { -1.0 }).norm() } else { m.v(-dyx, 1.0, 0.24 * (if deep > 0.0 { 1.0 } else { -1.0 })).norm() }
+        let t = match style { 0 => c, 1 => if (i / 2) % 2 == 0 { c } else { 0xe9e2d2 }, _ => if j >= 5 { 0xe9e2d2 } else { c } }
+        w.me.vl(p.add(m.v(u * wid, y, v * deep)), n, u * wid, v * 2.3, mesh.Mat { tint: kit.shade(m.hex(t), 0.86 + 0.14 * std.f32.sin(p.x * 3.7 + u * 6.0 + v * 3.0)), wind: 0.04 * v, ..k0 }, 0.0)
+    } }
+    for j in 0..nz { for i in 0..nx {
+        let a = base + j * (nx + 1) + i
+        w.me.tri(a, a + 1, a + nx + 2, k0)
+        w.me.tri(a, a + nx + 2, a + nx + 1, k0)
+    } }
+    for i in 0..2u32 {
+        let x = p.x + 0.04 + (wid - 0.08) * i.to_f32()
+        w.me.rod(m.v(x, 0.0, p.z + deep * 0.98), m.v(x, 2.50, p.z + deep * 0.98), 0.022, 0.018, 6, kit.plain(0x9a7a4c, 0))
+    }
+}
+/// Goods piled on a stall: fruit one by one where you can see it, a mound elsewhere.
+priv fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng) {
+    let c = match goods {
+        0 => [0xe07a1cu32, 0xc8342a, 0xd8b83a, 0x6f9a3a][r.n(4).to_u64()],
+        1 => [0xf0a81cu32, 0xe8e0c8, 0xd05a1c, 0xc42a60][r.n(4).to_u64()],
+        _ => [0x4f7a34u32, 0x8a2f4a, 0xc89a4a, 0xb83a2a][r.n(4).to_u64()],
+    }
+    if !fine {
+        w.me.lathe(f, [0.24, 0.0, 0.22, 0.06, 0.13, 0.14, 0.001, 0.19], 8, kit.plain(c, 0))
+        return
+    }
+    // a shallow basket, then fruit in three courses
+    w.me.lathe(f, [0.18, 0.0, 0.25, 0.09, 0.235, 0.09, 0.17, 0.03, 0.001, 0.03], 14, kit.plain(0xa88350, 0))
+    let q = 0.052f32
+    for lay in 0..3u32 {
+        let n = [9u32, 5, 1][lay.to_u64()]
+        let rad = [0.165f32, 0.085, 0.0][lay.to_u64()]
+        for i in 0..n {
+            let a = (i.to_f32() + lay.to_f32() * 0.5 + r.r(-0.1, 0.1)) / n.to_f32() * std.f32.TAU
+            let g = f.moved(std.f32.cos(a) * rad, 0.055 + lay.to_f32() * 0.068, std.f32.sin(a) * rad)
+            w.me.lathe(g, [0.001, 0.0, q * 0.80, q * 0.35, q, q, q * 0.75, q * 1.65, 0.001, q * 1.95], 8, mesh.Mat { tint: kit.shade(m.hex(c), r.r(0.72, 1.0)), ..kit.plain(c, mesh.GLOSS) })
+        }
+    }
+}
+
+/// A four-wheeled handcart heaped with goods, under an umbrella.
+priv fn handcart(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
+    let wood = mesh.Mat { wear: 0, ..kit.mat(kit.PLANK, [0x5a8a9au32, 0xc8a884, 0xb8583c, 0x6a9a5a][r.n(4).to_u64()]) }
+    w.me.cbox(f, -0.95, 0.95, 0.72, 0.84, -0.5, 0.5, 0.012, wood)
+    for i in 0..4u32 {
+        let x = if (i & 1) == 0 { -0.72f32 } else { 0.72 }
+        let z = if i < 2 { -0.44f32 } else { 0.44 }
+        let q = mesh.Fr { o: f.at(x, 0.27, z), r: f.r, u: f.n, n: f.u.mul(-1.0) }
+        w.me.lathe(q, [0.27, -0.02, 0.27, 0.02, 0.23, 0.02, 0.23, -0.02], 14, kit.plain(0x1b1a1a, 0))
+        w.me.rod(f.at(x, 0.27, z), f.at(x, 0.74, z * 0.96), 0.02, 0.02, 6, kit.plain(0x6a6660, 0))
+    }
+    let c = [0xe07818u32, 0xd83a2a, 0xf0c830, 0x5a9a3a, 0xd82f78, 0xf2ead8, 0x7a2f8a]
+    let pick = r.n(7)
+    for i in 0..5u32 { for j in 0..3u32 {
+        let h = r.r(0.10, 0.22)
+        w.me.lathe(f.moved(-0.72 + 0.36 * i.to_f32(), 0.84, -0.30 + 0.30 * j.to_f32()), [0.17, 0.0, 0.16, h * 0.4, 0.10, h * 0.8, 0.001, h], 8, kit.plain(c[((pick + i / 2 + (if r.chance(0.2) { 1u32 } else { 0 })) % 7).to_u64()], 0))
+    } }
+    if r.chance(0.8) {
+        w.me.rod(f.at(-0.8, 0.84, -0.42), f.at(-0.75, 2.45, -0.30), 0.018, 0.018, 6, kit.plain(0x77736a, 0))
+        let n: u32 = 16
+        let k0 = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.015, ..kit.mat(kit.LINEN, 0xffffff) }
+        let t0 = [0xd8382cu32, 0x2a62a8, 0x2f8a5a, 0xe0a020, 0xb8326a][r.n(5).to_u64()]
+        let o = f.moved(-0.35, 2.45, -0.10)
+        for i in 0..n {
+            let k = mesh.Mat { tint: m.hex(if (i / 2) % 2 == 0 { t0 } else { 0xf0e8d8 }), ..k0 }
+            let a0 = i.to_f32() / n.to_f32() * std.f32.TAU
+            let a1 = (i.to_f32() + 1.0) / n.to_f32() * std.f32.TAU
+            let u0 = m.v(std.f32.cos(a0), 0.0, std.f32.sin(a0))
+            let u1 = m.v(std.f32.cos(a1), 0.0, std.f32.sin(a1))
+            let nn = u0.add(u1).norm().mad(m.v(0.0, 1.0, 0.0), 1.9).norm()
+            let top = o.o.add(m.v(0.0, 0.18, 0.0))
+            let p = w.me.vl(top, m.v(0.0, 1.0, 0.0), 0.5, 0.0, k, 0.0)
+            let q0 = w.me.vl(top.mad(u0, 0.75).add(m.v(0.0, -0.16, 0.0)), nn, 0.3, 0.7, k, 0.0)
+            let q1 = w.me.vl(top.mad(u1, 0.75).add(m.v(0.0, -0.16, 0.0)), nn, 0.7, 0.7, k, 0.0)
+            let e0 = w.me.vl(top.mad(u0, 1.35).add(m.v(0.0, -0.50, 0.0)), nn, 0.0, 1.4, k, 0.01)
+            let e1 = w.me.vl(top.mad(u1, 1.35).add(m.v(0.0, -0.50, 0.0)), nn, 1.0, 1.4, k, 0.01)
+            w.me.tri(p, q1, q0, k)
+            w.me.tri(q0, q1, e1, k)
+            w.me.tri(q0, e1, e0, k)
+        }
+    }
 }
 
 pub fn streets(mut w: kit.World) {
     let keep = w.me.dens
     let r = m.Rng { s: 33 }
     w.me.dens = 1.2
-    let road = mesh.Mat { wear: 40, reveal: kit.CRACK, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xf4ead8) }
+    let road = mesh.Mat { wear: 0, reveal: kit.CRACK, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xf4ead8) }
     for i in 0..12u32 { for j in 0..24u32 { w.me.quad(m.v(-132.0 + 22.0 * i.to_f32(), 0.0, 62.0 - 21.0 * j.to_f32()), m.v(22.0, 0.0, 0.0), m.v(0.0, 0.0, -21.0), road) } }
     w.me.dens = 0.05
     for i in 0..10u32 { for j in 0..10u32 { w.me.quad(m.v(-2000.0 + 400.0 * i.to_f32(), -0.6, 1800.0 - 400.0 * j.to_f32()), m.v(400.0, 0.0, 0.0), m.v(0.0, 0.0, -400.0), kit.mat(kit.DIRTY, 0xa8987c)) } }
@@ -418,11 +522,13 @@ pub fn streets(mut w: kit.World) {
             let z = if q == 0 { -118.6f32 } else { -137.6 }
             let s = if q == 0 { -1.0f32 } else { 1.0 }
             let c = [0x2a62a8u32, 0xc8462e, 0xe0b040, 0x3c8a62, 0xe8e2d4, 0xd8742c][r.n(6).to_u64()]
-            let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.05, ..kit.mat(kit.LINEN, c) }
-            if q == 0 { w.me.quad(m.v(x + wid, 3.0, z), m.v(-wid, 0.0, 0.0), m.v(0.0, -0.55, 2.3 * s), k) } else { w.me.quad(m.v(x, 3.0, z), m.v(wid, 0.0, 0.0), m.v(0.0, -0.55, 2.3 * s), k) }
+            awning(mut w, m.v(x, 3.0, z), wid, 2.3 * s, c, r.n(3), r.r(0.10, 0.30))
             let f = mesh.Fr.yaw(m.v(x + wid * 0.5, 0.0, z + 1.4 * s), 0.0)
             w.me.cbox(f, -wid * 0.42, wid * 0.42, 0.0, 0.85, -0.45, 0.45, 0.02, kit.mat(kit.PLANK, 0xc8a884))
-            for i in 0..5u32 { w.me.lathe(f.moved((i.to_f32() - 2.0) * wid * 0.17, 0.85, r.r(-0.2, 0.2)), [0.22, 0.0, 0.24, 0.06, 0.16, 0.16, 0.0, 0.24], 9, kit.plain([0xd83a2au32, 0xf0a020, 0x5a9a3a, 0xe8d040, 0xb02868][r.n(5).to_u64()], mesh.GLOSS)) }
+            let fine = (x + wid * 0.5).abs() < 24.0
+            let goods = r.n(3)
+            for i in 0..5u32 { heap(mut w, f.moved((i.to_f32() - 2.0) * wid * 0.165, 0.85, 0.0), goods, fine, mut r) }
+            if fine && r.chance(0.6) { w.me.cbox(f.moved(r.r(-0.8, 0.8), 0.0, 0.85 * s), -0.28, 0.28, 0.0, 0.34, -0.2, 0.2, 0.015, kit.mat(kit.PLANK, 0xd8bc90)) }
             if (x + wid * 0.5).abs() < 48.0 {
                 people.person(mut w, mesh.Fr.yaw(m.v(x + r.r(0.4, 2.0), 0.0, z + 0.4 * s), if q == 0 { 3.14 } else { 0.0 }), 0)
                 for i in 0..2u32 { if r.chance(0.75) { people.person(mut w, mesh.Fr.yaw(m.v(x + r.r(0.0, 3.0), 0.0, z + r.r(2.6, 6.4) * s), r.r(0.0, 6.28)), 3) } }
@@ -433,11 +539,26 @@ pub fn streets(mut w: kit.World) {
     for i in 0..9u32 { people.auto(mut w, mesh.Fr.yaw(m.v(-46.0 + 11.0 * i.to_f32() + r.r(-2.0, 2.0), 0.0, if (i & 1) == 0 { -126.2 } else { -130.4 }), (if (i & 1) == 0 { 1.57f32 } else { -1.57 }) + r.r(-0.12, 0.12))) }
     for i in 0..9u32 { w.bulbs(m.v(-60.0 + 14.0 * i.to_f32(), 7.2, -117.3), m.v(-56.0 + 14.0 * i.to_f32(), 7.0, -138.9), 1.0, 26) }
     // plaza: carts and people around the monument
-    for i in 0..70u32 {
+    for i in 0..190u32 {
         let a = r.r(0.0, 6.28)
-        let d = r.r(19.0, 46.0)
+        let d = 18.0 + 30.0 * r.f().sqrt()
         let p = m.v(std.f32.sin(a) * d, 0.0, MINAR_Z + std.f32.cos(a) * d)
-        if i % 9 == 0 { people.auto(mut w, mesh.Fr.yaw(p, a + 1.57)) } else { people.person(mut w, mesh.Fr.yaw(p, r.r(0.0, 6.28)), 3) }
+        if i % 17 == 0 { people.auto(mut w, mesh.Fr.yaw(p, a + 1.57)) } else { people.person(mut w, mesh.Fr.yaw(p, r.r(0.0, 6.28)), 3) }
+    }
+    // hawkers: handcarts of fruit, bangles and flowers under big umbrellas, in a loose ring
+    for i in 0..34u32 {
+        let a = i.to_f32() / 34.0 * std.f32.TAU + r.r(-0.06, 0.06)
+        let d = r.r(23.0, 29.0) + (if (i & 1) == 0 { 0.0 } else { 9.0 })
+        let f = mesh.Fr.yaw(m.v(std.f32.sin(a) * d, 0.0, MINAR_Z + std.f32.cos(a) * d), a + r.r(-0.3, 0.3))
+        handcart(mut w, f, mut r)
+        people.person(mut w, f.moved(r.r(-0.4, 0.4), 0.0, -1.0), 0)
+        if r.chance(0.8) { people.person(mut w, f.moved(r.r(-0.7, 0.7), 0.0, 1.3).turn(2), 0) }
+    }
+    for i in 0..8u32 {
+        let a = i.to_f32() / 8.0 * std.f32.TAU
+        let b = a + std.f32.TAU / 8.0
+        w.bulbs(m.v(std.f32.sin(a) * 31.0, 5.6, MINAR_Z + std.f32.cos(a) * 31.0), m.v(std.f32.sin(b) * 31.0, 5.6, MINAR_Z + std.f32.cos(b) * 31.0), 0.9, 22)
+        w.me.rod(m.v(std.f32.sin(a) * 31.0, 0.0, MINAR_Z + std.f32.cos(a) * 31.0), m.v(std.f32.sin(a) * 31.0, 5.7, MINAR_Z + std.f32.cos(a) * 31.0), 0.05, 0.04, 8, kit.plain(0x55524c, 0))
     }
     // overhead service lines that cross the lanes beside the route
     for i in 0..26u32 {
