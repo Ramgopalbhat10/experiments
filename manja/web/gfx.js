@@ -25,7 +25,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
     gl.useProgram(p); for (const [k, u] of Object.entries(samplers)) { const l = gl.getUniformLocation(p, k); if (l) gl.uniform1i(l, u); }
     p.u = (n) => (p[n] ??= gl.getUniformLocation(p, n)); return p;
   };
-  const U = { uAlb: 0, uNrm: 1, uPAlb: 2, uPNrm: 3, uDecal: 4, uFol: 5, uLM: 6, uLV: 7, uNoise: 8, uShadow: 9, uEnv: 10, uSky: 11 };
+  const U = { uAlb: 0, uNrm: 1, uPAlb: 2, uPNrm: 3, uDecal: 4, uFol: 5, uLM: 6, uLV: 7, uNoise: 8, uShadow: 9, uEnv: 10, uSky: 11, uDepth: 12, uPrevC: 13 };
   const F = { uDepth: 12, uC: 13, uAo: 14, uVol: 15, uA: 13, uBloom: 14, uExp: 15, uPrev: 14, uShadow: 9, uEnv: 10, uSky: 11 };
   const P = {
     main: prog(S.MAIN_VS, S.MAIN_FS(0), U), alpha: prog(S.MAIN_VS, S.MAIN_FS(1), U), decal: prog(S.MAIN_VS, S.MAIN_FS(2), U),
@@ -127,7 +127,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
       c.r = r; c.c = ctr; c.tx = tx; c.m = new Float32Array([lx[0] / r, ly[0] / r, -sun[0] / Z, 0, lx[1] / r, ly[1] / r, -sun[1] / Z, 0, lx[2] / r, ly[2] / r, -sun[2] / Z, 0, -a / r, -b / r, d / Z, 1]); todo.push(i);
     });
     fd.set(vp, 0); fd.set(prevVP, 16); casc.forEach((c, i) => fd.set(c.m, 32 + i * 16)); let o = 80; const v4 = (...a) => { fd.set(a, o); o += 4; };
-    v4(...e, cam.time); v4(...sun, g.q.expo); v4(...sky.E_sun, .00082); v4(...cam.x.map((v) => v * ta), 1 / w); v4(...cam.y.map((v) => v * th), 1 / h); v4(...cam.z, NEAR);
+    v4(...e, cam.time); v4(...sun, g.q.expo); v4(...sky.E_sun, .00052); v4(...cam.x.map((v) => v * ta), 1 / w); v4(...cam.y.map((v) => v * th), 1 / h); v4(...cam.z, NEAR);
     v4(...splits, casc[0].tx); v4(...casc.map((c) => c.tx), 2 * th / h); v4(g.lmMax, g.q.static ? 0 : frame, cam.amb ?? .8, g.q.debug || 0); for (const c of sky.sh) v4(...c, 0);
     gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, fd); prevVP = vp;
 
@@ -136,7 +136,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
     for (const i of todo) { gl.bindFramebuffer(gl.FRAMEBUFFER, shF[i]); gl.clear(gl.DEPTH_BUFFER_BIT); const pl = planes(casc[i].m).slice(0, 4).concat([planes(casc[i].m)[5]]); gl.useProgram(P.depth); gl.uniform1i(P.depth.u('uC'), i); draw(0, pl); if (!i) drawDyn(false); gl.useProgram(P.deptha); gl.uniform1i(P.deptha.u('uC'), i); draw(1, pl); if (!i) drawDyn(true); }
     gl.disable(gl.POLYGON_OFFSET_FILL); bind(9, TA, shT);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.ms); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); const pl = planes(vp);
+    bind(12, T2, t.d0); bind(13, T2, t.c1); gl.bindFramebuffer(gl.FRAMEBUFFER, t.ms); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); const pl = planes(vp);
     gl.enable(gl.CULL_FACE); gl.useProgram(P.main); if (!cam.noDyn) drawDyn(false); draw(0, pl); gl.disable(gl.CULL_FACE);
     if (t.s > 1) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.useProgram(P.alpha); if (!cam.noDyn) drawDyn(true); draw(1, pl); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2); gl.useProgram(P.decal); draw(2, pl); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND);
