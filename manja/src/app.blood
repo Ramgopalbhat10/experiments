@@ -5,7 +5,8 @@ pub struct State { w: kit.World, b: bake.Scene }
 
 @export("manja_new")
 pub fn new() -> u64 {
-    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.new(), cols: [], zips: [], props: [], pv: [], pi: [], spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
+    // the finished city, in one piece: growing towards it by doubling would leave three quarters as much again behind
+    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.roomy(4650000, 8380000), cols: [], zips: [], props: [], pv: [], pi: [], folk: folk.Set.new(), spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
 }
 @export("manja_prop")
 pub fn prop(h: u64, verts: [f32], idx: [u32]) {
@@ -14,6 +15,12 @@ pub fn prop(h: u64, verts: [f32], idx: [u32]) {
     s.w.props.push(kit.Prop { v: (s.w.pv.len() / 8).to_u32(), nv: (verts.len() / 8).to_u32(), i: s.w.pi.len().to_u32(), ni: idx.len().to_u32() })
     for x in verts { s.w.pv.push(x) }
     for x in idx { s.w.pi.push(x) }
+}
+@export("manja_folk")
+pub fn people(h: u64, fl: [f32], ix: [u32], tab: [u32]) {
+    let .Some(s) = std.hot.try_box_take<State>(h) else { return }
+    defer { std.hot.box_put<State>(h, move s) }
+    s.w.folk.load(fl, ix, tab)
 }
 @export("manja_build")
 pub fn build(h: u64) {
@@ -83,17 +90,23 @@ pub fn read_level(h: u64, mut out: [f32]) {
     let i: u64 = 0
     for c in s.w.cols {
         let r = [c.lo.x, c.lo.y, c.lo.z, c.hi.x, c.hi.y, c.hi.z, c.kind.to_f32(), c.dz]
-        for x in r { out[i] = x
-            i += 1 }
+        for x in r {
+            out[i] = x
+            i += 1
+        }
     }
     for c in s.w.zips {
         let r = [c.a.x, c.a.y, c.a.z, c.b.x, c.b.y, c.b.z, c.sag]
-        for x in r { out[i] = x
-            i += 1 }
+        for x in r {
+            out[i] = x
+            i += 1
+        }
     }
     for c in s.w.spots {
         let r = [c.p.x, c.p.y, c.p.z, c.kind.to_f32(), c.a]
-        for x in r { out[i] = x
-            i += 1 }
+        for x in r {
+            out[i] = x
+            i += 1
+        }
     }
 }

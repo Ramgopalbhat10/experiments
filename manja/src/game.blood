@@ -10,15 +10,17 @@ pub struct Game {
     lp: hands.Pose, rp: hands.Pose      // hands as shown, easing towards what the body is doing
     eye: m.V3, tilt: f32, fov: f32, bob: f32, lean: f32, cut: bool, seen_deaths: u32
     kp: m.V3, kv: m.V3, kz: f32, caught: f32, burst: u32, wind: f32
+    folk: folk.Set, cast: Vec<street.Actor>, brush: u32, horn: u32
 }
 
 @export("manja_game_new")
 pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
     let g = Game { cols: [], zips: [], spots: [], b: play.Body.new(), bot: play.Bot {}, acc: 0.0, clock: 0.0, pilot: false, prev: play.spawn(0)
-        fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [] }
+        fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false)
         eye: play.spawn(0).add(m.v(0.0, 1.62, 0.0)), tilt: 0.0, fov: 1.08, bob: 0.0, lean: 0.0, cut: true, seen_deaths: 0
-        kp: m.v(2.0, 20.0, -14.0), kv: m.v(0.0, 0.0, 0.0), kz: -9.0, caught: 0.0, burst: 0, wind: 0.0 }
+        kp: m.v(2.0, 20.0, -14.0), kv: m.v(0.0, 0.0, 0.0), kz: -9.0, caught: 0.0, burst: 0, wind: 0.0
+        folk: folk.Set.new(), cast: [], brush: 0, horn: 0 }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
     for _k in 0..nc {
@@ -35,6 +37,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
     }
     life.flyers(g.spots, mut g.fl)
     life.flocks(g.spots, mut g.bs)
+    street.cast(mut g.cast)
     std.hot.box_new<Game>(move g)
 }
 
@@ -54,8 +57,18 @@ pub fn tick(h: u64, inp: [f32], dt: f32) {
         let i = if g.pilot { play.drive(mut g.bot, g.b, DT) } else { play.Input { mx: inp[0], mz: inp[1], yaw: inp[2], pitch: inp[3], jump: inp[4] > 0.5, duck: inp[5] > 0.5 } }
         g.prev = g.b.p
         play.step(g.cols, g.zips, mut g.b, i, DT)
+        let met = street.live(mut g.cast, mut g.b, DT)
+        if met == 1 || met == 2 { g.brush += 1 }
+        if met >= 2 { g.horn += 1 }
         after(mut g)
     }
+}
+
+@export("manja_game_folk")
+pub fn people(h: u64, fl: [f32], ix: [u32], tab: [u32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    g.folk.load(fl, ix, tab)
 }
 
 priv fn state_id(s: play.Move) -> f32 { match s { .Run => 0.0, .Air => 1.0, .Slide => 2.0, .Climb => 3.0, .Wall => 4.0, .Zip => 5.0, .Down => 6.0, .Won => 7.0 } }
@@ -66,23 +79,27 @@ pub fn peek(h: u64, mut out: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
     defer { std.hot.box_put<Game>(h, move g) }
     let b = g.b
-    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.caught, b.zv]
-    for i in 0..28u64 { out[i] = r[i] }
+    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.caught, b.zv, g.brush.to_f32(), g.horn.to_f32()]
+    for i in 0..30u64 { out[i] = r[i] }
 }
 
-/// The hand model, as packed by tools/hand.mjs.
+/// The hand model, as packed by tools/folk.py.
 @export("manja_game_hand")
 pub fn hand_model(h: u64, f: [f32], u: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
     defer { std.hot.box_put<Game>(h, move g) }
     let nv = u[0].to_u64()
     let ni = u[1].to_u64()
-    for i in 0..20u64 { g.hand.bone.push(m.v(f[2 + i * 3], f[3 + i * 3], f[4 + i * 3])) }
-    for i in 0..nv {
-        let o = 62 + i * 14
-        g.hand.v.push(hands.HV { p: m.v(f[o], f[o + 1], f[o + 2]), n: m.v(f[o + 3], f[o + 4], f[o + 5]), b0: f[o + 6].to_u32(), b1: f[o + 7].to_u32(), b2: f[o + 8].to_u32(), w0: f[o + 10], w1: f[o + 11], w2: f[o + 12] + f[o + 13] })
+    for i in 0..20u64 {
+        g.hand.bone.push(m.v(f[2 + i * 3], f[3 + i * 3], f[4 + i * 3]))
+        g.hand.axis.push(m.v(f[62 + i * 3], f[63 + i * 3], f[64 + i * 3]))
     }
-    for i in 0..ni { g.hand.i.push(u[62 + nv * 14 + i]) }
+    g.hand.elbow = m.v(f[122], f[123], f[124])
+    for i in 0..nv {
+        let o = 125 + i * 14
+        g.hand.v.push(hands.HV { p: m.v(f[o], f[o + 1], f[o + 2]), n: m.v(f[o + 3], f[o + 4], f[o + 5]), u: f[o + 6], t: f[o + 7], b0: f[o + 8].to_u32(), b1: f[o + 9].to_u32(), b2: f[o + 10].to_u32(), w0: f[o + 11], w1: f[o + 12], w2: f[o + 13] })
+    }
+    for i in 0..ni { g.hand.i.push(u[125 + nv * 14 + i]) }
 }
 
 priv fn rest(left: bool) -> hands.Pose {
@@ -104,10 +121,10 @@ priv fn after(mut g: Game) {
     g.burst += life.fly(mut g.bs, b.p, g.clock, dt)
     // the string end keeps a teasing distance: far when you are slow to follow, never out of sight
     let lead = 8.5 + 3.5 * b.drive
-    let want = (b.p.z - lead).max(-240.9)
+    let want = (b.p.z - lead).max(-336.5)
     g.kz += (want - g.kz) * m.ease(if want < g.kz { 2.2 } else { 0.5 }, dt)
     let end = life.guide(g.kz)
-    let near = std.f32.smoothstep(-222.0, -238.0, b.p.z)
+    let near = std.f32.smoothstep(-306.0, -333.0, b.p.z)
     let t = g.clock
     let goal = end.add(m.v(3.2 + 1.6 * std.f32.sin(t * 0.7), 8.6 + 1.3 * std.f32.sin(t * 0.53 + 1.0), -7.5 + 1.5 * std.f32.sin(t * 0.41)).mul(1.0 - 0.72 * near))
     if g.caught > 0.0 {
@@ -119,7 +136,7 @@ priv fn after(mut g: Game) {
         let a = goal.sub(g.kp).mul(7.0).sub(g.kv.mul(3.4)).add(m.v(std.f32.sin(t * 3.1) * 2.2, std.f32.sin(t * 2.3 + 0.7) * 1.8, std.f32.cos(t * 2.7) * 1.6))
         g.kv = g.kv.mad(a, dt)
         g.kp = g.kp.mad(g.kv, dt)
-        if b.stage == 10 && b.p.z < -238.6 && b.p.y > 12.7 {
+        if b.stage >= 11 && b.p.z < -334.0 {
             g.caught = dt
             g.b.st = play.Move.Won
             g.b.t = 0.0
@@ -261,6 +278,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     thread(mut g.dyn, g, c)
     life.sky_kites(mut g.dyn, g.fl, c.o, g.clock)
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
+    if c.o.z < -150.0 { street.show(mut g.dyn, mut g.folk, g.cast, c.o, c.n.mul(-1.0)) }
     let r = [c.o.x, c.o.y, c.o.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.n.x, c.n.y, c.n.z, g.fov, if g.cut { 1.0 } else { 0.0 }, g.b.fade, g.clock, g.dyn.v.len().to_f32(), g.dyn.io.len().to_f32(), g.dyn.ia.len().to_f32()]
     for i in 0..19u64 { out[i] = r[i] }
     g.cut = false

@@ -1,0 +1,287 @@
+/// People and street things: rigged figures bent to hand-keyed clips, stamped into any mesh at three levels of detail.
+namespace folk
+
+@derive(Copy)
+pub struct Lod { pub v: u32, pub nv: u32, pub i: u32, pub ni: u32, pub na: u32 }
+@derive(Copy)
+pub struct Fig { pub near: Lod, pub mid: Lod, pub far: Lod, pub j: u32, pub layer: u32 }
+@derive(Copy)
+pub struct Clip { pub f: u32, pub n: u32, pub dur: f32, pub lp: bool }
+pub struct Set { pub fl: Vec<f32>, pub ix: Vec<u32>, pub figs: Vec<Fig>, pub clips: Vec<Clip>, pub parent: Vec<u32>, pub bone: Vec<mesh.Fr>, pub turn: Vec<mesh.Fr>, pub q: Vec<f32> }
+
+/// What somebody is wearing: dyes for skin, the upper garment, the lower one and the accent.
+@derive(Copy)
+pub struct Dress { pub skin: u32 = 0xffffff, pub top: u32 = 0xffffff, pub low: u32 = 0xffffff, pub acc: u32 = 0xffffff }
+
+// figures, in the order tools/folk.py lists them
+pub const SHIRT: u32 = 0
+pub const POLO: u32 = 1
+pub const TEE: u32 = 2
+pub const KURTA: u32 = 3
+pub const OLD: u32 = 4
+pub const SARI: u32 = 5
+pub const SARI2: u32 = 6
+pub const KAMEEZ: u32 = 7
+pub const KAMEEZ2: u32 = 8
+pub const ABAYA: u32 = 9
+pub const BOY: u32 = 10
+pub const BOY2: u32 = 11
+pub const GIRL: u32 = 12
+// then the things of tools/things.py
+pub const BIKE: u32 = 13
+pub const SCOOTER: u32 = 14
+pub const AUTO: u32 = 15
+pub const CAR: u32 = 16
+pub const COW: u32 = 17
+pub const CYCLE: u32 = 18
+pub const FRUIT: u32 = 19
+pub const CHAAT: u32 = 20
+pub const POLE: u32 = 21
+pub const COT: u32 = 22
+pub const POSTBOX: u32 = 23
+pub const SACK: u32 = 24
+pub const SACK2: u32 = 25
+pub const TRASH: u32 = 26
+pub const TARP: u32 = 27
+pub const TANK: u32 = 28
+pub const BARRICADE: u32 = 29
+pub const BAT: u32 = 30
+pub const PALMS: u32 = 31
+pub const BANYAN: u32 = 32
+pub const BIKE_RED: u32 = 33
+pub const BIKE_BLACK: u32 = 34
+pub const SCOOTER_GREY: u32 = 35
+pub const CAR_WHITE: u32 = 36
+// clips, in the order tools/clips.py keys them
+pub const STAND: u32 = 0
+pub const WALK: u32 = 1
+pub const RUN: u32 = 2
+pub const KITE: u32 = 3
+pub const POINT: u32 = 4
+pub const ARGUE: u32 = 5
+pub const PROTEST: u32 = 6
+pub const GRAPPLE: u32 = 7
+pub const RESTRAIN: u32 = 8
+pub const BATTING: u32 = 9
+pub const BOWL: u32 = 10
+pub const KEEPER: u32 = 11
+pub const RIDE: u32 = 12
+pub const PILLION: u32 = 13
+pub const DRIVE: u32 = 14
+pub const SIT: u32 = 15
+pub const PUSH: u32 = 16
+pub const PHONE: u32 = 17
+pub const FOLDED: u32 = 18
+pub const FLINCH: u32 = 19
+
+const FIRST: u32 = 15       // texture layers before the figures': the scanned props
+
+pub fn Set.new() -> Set { Set { fl: [], ix: [], figs: [], clips: [], parent: [], bone: [], turn: [], q: [] } }
+
+priv fn lod(t: [u32], o: u64) -> Lod { Lod { v: t[o], nv: t[o + 1], i: t[o + 2], ni: t[o + 3], na: t[o + 4] } }
+
+/// `t`: bones, figures, clips; a parent a bone; 17 numbers a figure; 4 a clip.
+pub fn Set.load(mut s: Set, fl: [f32], ix: [u32], t: [u32]) {
+    for x in fl { s.fl.push(x) }
+    for x in ix { s.ix.push(x) }
+    let o: u64 = 3
+    for _i in 0..t[0] {
+        s.parent.push(t[o])
+        s.bone.push(mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0))
+        s.turn.push(mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0))
+        o += 1
+    }
+    for _i in 0..t[1] {
+        s.figs.push(Fig { near: lod(t, o), mid: lod(t, o + 5), far: lod(t, o + 10), j: t[o + 15], layer: FIRST + t[o + 16] })
+        o += 17
+    }
+    for _i in 0..t[2] {
+        s.clips.push(Clip { f: t[o], n: t[o + 1], dur: t[o + 2].to_f32() * 0.001, lp: t[o + 3] == 1 })
+        o += 4
+    }
+}
+
+/// Sample a clip into the working pose; `mix` below 1 blends it over what is already there.
+priv fn sample(mut s: Set, clip: u32, t: f32, mix: f32) {
+    let c = s.clips[clip.to_u64()]
+    let nb = s.parent.len()
+    let stride = 2 + nb * 4
+    let x = t / c.dur
+    x = if c.lp { (x - x.floor()) * c.n.to_f32() } else { x.clamp(0.0, 0.999) * (c.n - 1).to_f32() }
+    let a = x.floor().to_u32().min(c.n - 1)
+    let b = if c.lp { (a + 1) % c.n } else { (a + 1).min(c.n - 1) }
+    let k = x - a.to_f32()
+    if c.n < 6 { k = k * k * (3.0 - 2.0 * k) }
+    let fa = (c.f + a * stride.to_u32()).to_u64()
+    let fb = (c.f + b * stride.to_u32()).to_u64()
+    while s.q.len() < stride { s.q.push(0.0) }
+    for i in 0..2u64 { s.q[i] = s.q[i] * (1.0 - mix) + (s.fl[fa + i] + (s.fl[fb + i] - s.fl[fa + i]) * k) * mix }
+    for i in 0..nb {
+        let o = 2 + i * 4
+        let qa = fa + o
+        let qb = fb + o
+        let d = s.fl[qa] * s.fl[qb] + s.fl[qa + 1] * s.fl[qb + 1] + s.fl[qa + 2] * s.fl[qb + 2] + s.fl[qa + 3] * s.fl[qb + 3]
+        let h = if d < 0.0 { -k } else { k }
+        let q = [0.0f32, 0.0, 0.0, 0.0]
+        for j in 0..4u64 { q[j] = s.fl[qa + j] * (1.0 - k) + s.fl[qb + j] * h }
+        let e = q[0] * s.q[o] + q[1] * s.q[o + 1] + q[2] * s.q[o + 2] + q[3] * s.q[o + 3]
+        let w = if e < 0.0 { -mix } else { mix }
+        for j in 0..4u64 { s.q[o + j] = s.q[o + j] * (1.0 - mix) + q[j] * w }
+    }
+}
+
+/// Bend the rig: walk down the bones from the working pose and leave rest-to-posed frames in `bone`.
+priv fn bend(mut s: Set, fig: u32) {
+    let j = s.figs[fig.to_u64()].j.to_u64()
+    // legs of another length move the hips by as much
+    let leg = s.fl[j + 4] / s.fl[s.figs[0].j.to_u64() + 4]
+    let y = s.q[0] * leg
+    let z = s.q[1] * leg
+    for i in 0..s.parent.len() {
+        let o = 2 + i * 4
+        let qx = s.q[o]
+        let qy = s.q[o + 1]
+        let qz = s.q[o + 2]
+        let qw = s.q[o + 3]
+        let l = 1.0 / (qx * qx + qy * qy + qz * qz + qw * qw).sqrt().max(0.0001)
+        qx *= l
+        qy *= l
+        qz *= l
+        qw *= l
+        let r = m.v(1.0 - 2.0 * (qy * qy + qz * qz), 2.0 * (qx * qy + qz * qw), 2.0 * (qx * qz - qy * qw))
+        let u = m.v(2.0 * (qx * qy - qz * qw), 1.0 - 2.0 * (qx * qx + qz * qz), 2.0 * (qy * qz + qx * qw))
+        let n = m.v(2.0 * (qx * qz + qy * qw), 2.0 * (qy * qz - qx * qw), 1.0 - 2.0 * (qx * qx + qy * qy))
+        let h3 = m.v(s.fl[j + i * 3], s.fl[j + i * 3 + 1], s.fl[j + i * 3 + 2])
+        if s.parent[i] > 1000 {
+            s.turn[i] = mesh.Fr { o: h3.add(m.v(0.0, y, z)), r, u, n }
+        } else {
+            let p = s.parent[i].to_u64()
+            let g = s.turn[p]
+            let e = h3.sub(m.v(s.fl[j + p * 3], s.fl[j + p * 3 + 1], s.fl[j + p * 3 + 2]))
+            s.turn[i] = mesh.Fr { o: g.at(e.x, e.y, e.z), r: g.dir(r), u: g.dir(u), n: g.dir(n) }
+        }
+        let g = s.turn[i]
+        s.bone[i] = mesh.Fr { o: g.at(-h3.x, -h3.y, -h3.z), r: g.r, u: g.u, n: g.n }
+    }
+}
+pub fn Set.pose(mut s: Set, fig: u32, clip: u32, t: f32) {
+    sample(mut s, clip, t, 1.0)
+    bend(mut s, fig)
+}
+/// Part of the way from one clip into another.
+pub fn Set.pose2(mut s: Set, fig: u32, clip: u32, t: f32, into: u32, u: f32, k: f32) {
+    sample(mut s, clip, t, 1.0)
+    if k > 0.01 { sample(mut s, into, u, k.min(1.0)) }
+    bend(mut s, fig)
+}
+
+priv fn pick(f: Fig, detail: u32) -> Lod { match detail { 0 => f.near, 1 => f.mid, _ => f.far } }
+
+priv fn index(mut me: mesh.Mesh, s: Set, l: Lod, base: u32, k: mesh.Mat) {
+    let a = mesh.Mat { flags: mesh.PROP | mesh.FOLIAGE, ..k }
+    let j: u32 = 0
+    while j < l.ni + l.na {
+        let q = (l.i + j).to_u64()
+        me.tri(base + s.ix[q], base + s.ix[q + 1], base + s.ix[q + 2], if j < l.ni { k } else { a })
+        j += 3
+    }
+}
+
+/// Stamp a figure in the pose left by `pose`. `detail`: 0 near, 1 across the street, 2 far.
+pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: Dress, detail: u32) {
+    let g = s.figs[fig.to_u64()]
+    let l = pick(g, detail)
+    let k = mesh.Mat { layer: g.layer, tint: 0xffffff, wear: 0, flags: mesh.PROP }
+    let dye = [m.hex(d.skin), m.hex(d.top), m.hex(d.low), m.hex(d.acc), 0xffffffu32, 0xffffff]
+    let base = me.v.len().to_u32()
+    for j in 0..l.nv {
+        let q = (l.v + j * 12).to_u64()
+        let x = s.fl[q]
+        let y = s.fl[q + 1]
+        let z = s.fl[q + 2]
+        let nx = s.fl[q + 3]
+        let ny = s.fl[q + 4]
+        let nz = s.fl[q + 5]
+        let id = s.fl[q + 9].to_u32()
+        let w0 = s.fl[q + 10]
+        let w1 = s.fl[q + 11]
+        let b0 = s.bone[(id & 63).to_u64()]
+        let p = b0.at(x, y, z)
+        let n = b0.dir(m.v(nx, ny, nz))
+        if w0 < 0.99 {
+            let b1 = s.bone[((id >> 6) & 63).to_u64()]
+            let b2 = s.bone[((id >> 12) & 63).to_u64()]
+            let w2 = 1.0 - w0 - w1
+            p = p.mul(w0).mad(b1.at(x, y, z), w1)
+            n = n.mul(w0).mad(b1.dir(m.v(nx, ny, nz)), w1)
+            if w2 > 0.004 {
+                p = p.mad(b2.at(x, y, z), w2)
+                n = n.mad(b2.dir(m.v(nx, ny, nz)), w2)
+            }
+        }
+        let u = s.fl[q + 6]
+        let part = u.floor().to_u64().min(5)
+        me.vl(f.at(p.x * size, p.y * size, p.z * size), f.dir(n).norm(), u, s.fl[q + 7], mesh.Mat { tint: kit.shade(dye[part], s.fl[q + 8]), ..k }, 0.0)
+    }
+    index(mut me, s, l, base, k)
+}
+
+/// Stamp a rigid thing.
+pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tint: u32, detail: u32) {
+    if fig.to_u64() >= s.figs.len() { return }
+    let g = s.figs[fig.to_u64()]
+    let l = pick(g, detail)
+    let k = mesh.Mat { layer: g.layer, tint: m.hex(tint), wear: 0, flags: mesh.PROP }
+    let base = me.v.len().to_u32()
+    for j in 0..l.nv {
+        let q = (l.v + j * 12).to_u64()
+        let u = s.fl[q + 6]
+        let leaf = u >= 4.0
+        me.vl(f.at(s.fl[q] * size, s.fl[q + 1] * size, s.fl[q + 2] * size), f.dir(m.v(s.fl[q + 3], s.fl[q + 4], s.fl[q + 5])).norm(), u, s.fl[q + 7], mesh.Mat { flags: if leaf { mesh.PROP | mesh.FOLIAGE } else { mesh.PROP }, wind: if leaf { 0.35 } else { 0.0 }, ..k }, 0.0)
+    }
+    index(mut me, s, l, base, k)
+}
+
+const SHIRTS: [u32; 14] = [0xf0ece2, 0xa9c0d2, 0x7f9fc0, 0xc06a58, 0xdccb9e, 0x7f9c86, 0x9a9fa8, 0x4a5c7e, 0xd29a5a, 0xd8dedb, 0xb7a6c4, 0x8a3b3b, 0xe3b9a4, 0x5d6b58]
+const KURTAS: [u32; 7] = [0xf4f0e6, 0xeae0c8, 0xdcbf84, 0xb2c6cc, 0xf6f3ec, 0x93ae9a, 0xd0a878]
+const TROUSERS: [u32; 7] = [0x4a505c, 0x6a5f52, 0x56657c, 0x8f8574, 0x3a3e46, 0xa89c88, 0x66564a]
+const SARIS: [u32; 12] = [0xc8303f, 0xe2802e, 0x23907a, 0xbe4488, 0xe6b034, 0x3a6cb4, 0x8e3a6c, 0x4a9e54, 0xd85a6c, 0x6a50a0, 0x1f7f8c, 0xe07a9a]
+const PALE: [u32; 6] = [0xf2ead8, 0xe8d0a8, 0xf0c8b8, 0xc8dccc, 0xd8d0e4, 0xffffff]
+
+pub fn dress(fig: u32, mut r: m.Rng) -> Dress {
+    let warm = r.r(0.86, 1.10)
+    let skin = kit.shade(0xf0f0f0, warm)
+    let a = SARIS[r.n(12).to_u64()]
+    let b = SARIS[r.n(12).to_u64()]
+    match fig {
+        KURTA => { let k = KURTAS[r.n(7).to_u64()]
+            Dress { skin, top: k, low: if r.chance(0.6) { 0xf2eee4 } else { k }, acc: k } }
+        OLD => Dress { skin, top: KURTAS[r.n(7).to_u64()], low: [0xe8e4d8u32, 0x8fb0c4, 0xb8c89a][r.n(3).to_u64()], acc: a },
+        SARI | SARI2 => Dress { skin, top: a, low: a, acc: b },
+        KAMEEZ | KAMEEZ2 | GIRL => Dress { skin, top: if r.chance(0.35) { PALE[r.n(6).to_u64()] } else { a }, low: if r.chance(0.5) { PALE[r.n(6).to_u64()] } else { b }, acc: b },
+        ABAYA => { let k = [0x1c1b1eu32, 0x1c1b1e, 0x26232c, 0x2c2220][r.n(4).to_u64()]
+            Dress { skin, top: k, low: k, acc: k } }
+        _ => Dress { skin, top: SHIRTS[r.n(14).to_u64()], low: TROUSERS[r.n(7).to_u64()], acc: a },
+    }
+}
+/// Somebody you might meet: grown men, women of the old city, and now and then a child.
+pub fn someone(mut r: m.Rng, kids: f32) -> u32 {
+    if r.chance(kids) { return [BOY, BOY2, GIRL][r.n(3).to_u64()] }
+    if r.chance(0.42) { return [SARI, SARI2, KAMEEZ, KAMEEZ2, ABAYA, ABAYA][r.n(6).to_u64()] }
+    [SHIRT, SHIRT, POLO, POLO, TEE, KURTA, KURTA, OLD][r.n(8).to_u64()]
+}
+
+/// Somebody who stays put in the baked city.
+pub fn still(mut w: kit.World, f: mesh.Fr, clip: u32) {
+    let fig = if clip == KITE { [SHIRT, POLO, TEE, BOY, BOY2, KURTA][w.rng.n(6).to_u64()] } else if clip == POINT { [BOY, BOY2, GIRL, SHIRT, KAMEEZ][w.rng.n(5).to_u64()] } else { someone(mut w.rng, 0.15) }
+    still_as(mut w, f, fig, clip)
+}
+pub fn still_as(mut w: kit.World, f: mesh.Fr, fig: u32, clip: u32) {
+    if w.folk.figs.len() == 0 { return }
+    let d = dress(fig, mut w.rng)
+    let t = w.rng.r(0.0, 9.0)
+    let size = w.rng.r(0.95, 1.04)
+    w.folk.pose(fig, clip, t)
+    w.folk.wear(mut w.me, fig, f, size, d, if w.far { 2 } else { 0 })
+}
+pub fn put(mut w: kit.World, fig: u32, f: mesh.Fr, size: f32, tint: u32) { w.folk.thing(mut w.me, fig, f, size, tint, if w.far { 1 } else { 0 }) }

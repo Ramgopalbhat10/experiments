@@ -20,34 +20,34 @@
 "rough": 0.621
 },
 {
-"name": "grey_plaster_02",
+"name": "white_rough_plaster",
 "size": 1.0,
 "mean": [
-0.4573,
-0.4465,
-0.4279
+0.505,
+0.4997,
+0.4817
 ],
-"rough": 0.8
+"rough": 0.52
 },
 {
-"name": "damaged_plaster",
-"size": 1.8500001430511475,
+"name": "concrete_wall_003",
+"size": 3.0,
 "mean": [
-0.3074,
-0.237,
-0.1776
+0.5782,
+0.5037,
+0.4252
 ],
-"rough": 0.907
+"rough": 0.619
 },
 {
-"name": "rough_plaster_brick_04",
-"size": 2.0,
+"name": "wall_bricks_plaster",
+"size": 1.0,
 "mean": [
-0.2255,
-0.1819,
-0.1272
+0.2487,
+0.1837,
+0.1324
 ],
-"rough": 0.878
+"rough": 0.905
 },
 {
 "name": "concrete_wall_008",
@@ -60,24 +60,24 @@
 "rough": 0.737
 },
 {
-"name": "dirty_concrete",
-"size": 3.0,
+"name": "white_plaster_02",
+"size": 1.0,
 "mean": [
-0.3798,
-0.3695,
-0.3464
+0.4109,
+0.4014,
+0.3796
 ],
-"rough": 0.863
+"rough": 0.907
 },
 {
-"name": "concrete_floor_02",
-"size": 2.0,
+"name": "brushed_concrete_2",
+"size": 2.5,
 "mean": [
-0.3661,
-0.3513,
-0.3186
+0.3724,
+0.3587,
+0.3394
 ],
-"rough": 0.517
+"rough": 0.834
 },
 {
 "name": "cracked_concrete_02",
@@ -90,14 +90,14 @@
 "rough": 0.947
 },
 {
-"name": "red_brick",
-"size": 1.399999976158142,
+"name": "brick_wall_006",
+"size": 3.0,
 "mean": [
-0.2825,
-0.1387,
-0.0834
+0.441,
+0.195,
+0.0998
 ],
-"rough": 0.923
+"rough": 0.787
 },
 {
 "name": "asbestos_sheet",
@@ -140,14 +140,14 @@
 "rough": 0.73
 },
 {
-"name": "old_mosaic_floor",
-"size": 2.000000238418579,
+"name": "patterned_brick_floor_02",
+"size": 2.0,
 "mean": [
-0.3251,
-0.3069,
-0.2825
+0.2829,
+0.2295,
+0.1849
 ],
-"rough": 0.911
+"rough": 0.778
 },
 {
 "name": "weathered_planks",

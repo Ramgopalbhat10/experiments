@@ -70,6 +70,8 @@ pub fn rgb(r: f32, g: f32, b: f32) -> u32 {
 @inline pub fn hex(c: u32) -> u32 { ((c >> 16) & 255) | (c & 0xff00) | ((c & 255) << 16) }
 
 /// Frame-rate independent approach factor.
+/// Angle folded into -pi..pi.
+pub fn wrap(a: f32) -> f32 { a - (a / std.f32.TAU + 0.5).floor() * std.f32.TAU }
 @inline pub fn ease(rate: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(-rate * dt) }
 
 /// Tileable value-noise octaves: r broad, g medium, b fine, a very fine. `out` is n x n x 4.
@@ -92,25 +94,30 @@ pub fn noise_tile(mut out: [u8], n: u32) {
             hi = hi.max(s)
             buf.push(s)
         } }
-        for i in 0..buf.len() { out[i * 4 + c.to_u64()] = ((buf[i] - lo) / (hi - lo) * 255.0).to_u8() }
+        for i in 0..buf.len() { out[i * 4 + c.to_u64()] = ((((buf[i] - lo) / (hi - lo) - 0.5) * 1.35 + 0.5).clamp(0.0, 1.0) * 255.0).to_u8() }
     }
 }
+/// Gradient noise on a repeating lattice. Slopes instead of heights at the corners, so no square patches.
 priv fn lattice(x: f32, y: f32, per: u32, seed: u32) -> f32 {
     let ix = x.floor()
     let iy = y.floor()
     let fx = x - ix
     let fy = y - iy
-    fx = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
-    fy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0)
+    let ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
+    let uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0)
     let s = seed * 977
     let x0 = (ix.to_u32() % per + s).to_i32()
     let x1 = ((ix.to_u32() + 1) % per + s).to_i32()
     let y0 = (iy.to_u32() % per).to_i32()
     let y1 = ((iy.to_u32() + 1) % per).to_i32()
-    let a = unit(hash2(x0, y0))
-    let b = unit(hash2(x1, y0))
-    let c = unit(hash2(x0, y1))
-    let d = unit(hash2(x1, y1))
-    let p = a + (b - a) * fx
-    p + ((c + (d - c) * fx) - p) * fy
+    let a = slope(x0, y0, fx, fy)
+    let b = slope(x1, y0, fx - 1.0, fy)
+    let c = slope(x0, y1, fx, fy - 1.0)
+    let d = slope(x1, y1, fx - 1.0, fy - 1.0)
+    let p = a + (b - a) * ux
+    p + ((c + (d - c) * ux) - p) * uy
+}
+priv fn slope(x: i32, y: i32, dx: f32, dy: f32) -> f32 {
+    let a = unit(hash2(x, y)) * 6.2831853
+    std.f32.cos(a) * dx + std.f32.sin(a) * dy
 }

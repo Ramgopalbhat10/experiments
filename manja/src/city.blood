@@ -14,8 +14,8 @@ pub const SHUTS: [u32; 6] = [0x2f6b62, 0x5d3d28, 0x2d5f8c, 0x7a2f28, 0x3f6f3a, 0
 pub fn style(mut r: m.Rng) -> Style {
     let c = PAINTS[r.n(18).to_u64()]
     let q = r.n(10)
-    let layer = if q < 5 { kit.PAINT } else if q < 7 { kit.SMOOTH } else if q < 9 { kit.GREY } else { kit.BLUE }
-    let wall = mesh.Mat { wear: (r.r(30.0, 190.0)).to_u32(), reveal: if r.chance(0.7) { kit.DIRTY } else { kit.BRICKY }, ..kit.mat(layer, if layer == kit.BLUE { 0xffffff } else { c }) }
+    let layer = if q < 4 { kit.PAINT } else if q < 6 { kit.SMOOTH } else if q < 7 { kit.GREY } else if q < 9 { kit.BROKEN } else { kit.BLUE }
+    let wall = mesh.Mat { wear: (r.r(20.0, 130.0)).to_u32(), reveal: if r.chance(0.6) { kit.DIRTY } else { kit.BRICKY }, ..kit.mat(layer, if layer == kit.BLUE { 0xffffff } else { c }) }
     let trim = mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(kit.PAINT, if r.chance(0.6) { 0xe8e0d0 } else { PAINTS[r.n(18).to_u64()] }) }
     Style { wall, trim, shut: SHUTS[r.n(6).to_u64()], grille: if r.chance(0.5) { 0xe9e6dc } else { SHUTS[r.n(6).to_u64()] }, ww: r.r(0.95, 1.4), wh: r.r(1.15, 1.5), sill: r.r(0.75, 1.0), fh: 3.1, shade: r.chance(0.75) }
 }
@@ -40,7 +40,14 @@ priv fn window(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, s: Style, lod: u32,
     let frame = mesh.Mat { wear: 110, reveal: kit.PLANK, dens: 0.5, ..kit.mat(kit.ENAMEL, s.shut) }
     let glass = mesh.Mat { flags: mesh.GLASS, tint: m.hex([0x1c2226u32, 0x2a2620, 0x3a3024, 0x20262c][r.n(4).to_u64()]), wear: 0, dens: 0.4, ..kit.mat(kit.FLAT, 0) }
     if lod > 0 {
-        w.me.pane(f, x, y, x + ww, y + wh, 0.04, mesh.Mat { dens: 0.4, ..kit.mat(kit.FLAT, s.shut) })
+        w.me.pane(f, x, y, x + ww, y + wh, 0.012, mesh.Mat { dens: 0.4, ..kit.mat(kit.FLAT, s.shut) })
+        if lod == 1 {
+            let t = mesh.Mat { dens: 0.3, g0: 0.2, g1: 0.3, ..s.trim }
+            w.me.box(f, x - 0.13, x, y, y + wh + 0.02, 0.0, 0.11, t, mesh.PZ | mesh.PX | mesh.NX)
+            w.me.box(f, x + ww, x + ww + 0.13, y, y + wh + 0.02, 0.0, 0.11, t, mesh.PZ | mesh.PX | mesh.NX)
+            w.me.box(f, x - 0.17, x + ww + 0.17, y - 0.10, y, 0.0, 0.17, t, mesh.PZ | mesh.PY)
+            if !s.shade { w.me.box(f, x - 0.13, x + ww + 0.13, y + wh, y + wh + 0.14, 0.0, 0.13, t, mesh.PZ | mesh.PY | mesh.NY) }
+        }
         if s.shade { w.me.box(f, x - 0.12, x + ww + 0.12, y + wh + 0.06, y + wh + 0.13, 0.0, 0.42, s.trim, mesh.PZ | mesh.PY | mesh.NY) }
         return
     }
@@ -78,6 +85,12 @@ priv fn window(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, s: Style, lod: u32,
         }
     }
     w.me.box(f, x - 0.06, x + ww + 0.06, y - 0.07, y, -0.02, 0.07, mesh.Mat { g1: 0.7, ..s.trim }, mesh.SIDES | mesh.PY)
+    if !s.shade {
+        // the older houses: a moulded pointed arch over each opening
+        charminar.arch_ring(mut w.me, f.moved(x + ww * 0.5, y + wh - 0.10, 0.0), ww + 0.10, 0.06, 0.52, 0.09, 0.07, 14, s.trim)
+        w.me.box(f, x - 0.14, x - 0.03, y - 0.05, y + wh + 0.02, 0.0, 0.05, s.trim, mesh.PZ | mesh.PX | mesh.NX)
+        w.me.box(f, x + ww + 0.03, x + ww + 0.14, y - 0.05, y + wh + 0.02, 0.0, 0.05, s.trim, mesh.PZ | mesh.PX | mesh.NX)
+    }
     if s.shade { w.me.cbox(f, x - 0.18, x + ww + 0.18, y + wh + 0.05, y + wh + 0.13, -0.02, 0.48, 0.01, mesh.Mat { g1: 0.8, g0: 0.5, ..s.trim }) }
 }
 
@@ -98,6 +111,12 @@ pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: Style, kind: 
             w.me.rod(f.at(px, 0.0, 0.09), f.at(px, top - 0.2, 0.09), 0.055, 0.055, 9, mesh.Mat { wear: 160, reveal: kit.RUST, ..kit.metal(0x8d8a80) })
         }
         return
+    }
+    if lod < 2 {
+        let c = mesh.Mat { dens: 0.4, g0: 0.75, g1: 0.55, ..s.trim }
+        w.me.box(f, -0.10, wid + 0.10, top - 0.16, top - 0.03, 0.0, 0.16, c, mesh.PZ | mesh.PY | mesh.NY)
+        w.me.box(f, -0.05, wid + 0.05, top - 0.26, top - 0.16, 0.0, 0.09, c, mesh.PZ | mesh.NY)
+        if lod == 0 && !s.shade { for i in 0..(wid / 0.34).to_u32() { w.me.box(f, 0.10 + 0.34 * i.to_f32(), 0.24 + 0.34 * i.to_f32(), top - 0.40, top - 0.26, 0.0, 0.08, mesh.Mat { dens: 0.3, ..c }, mesh.PZ | mesh.PX | mesh.NX | mesh.NY) } }
     }
     let nf = (top / s.fh).round().max(1.0)
     let fh = top / nf
@@ -175,12 +194,78 @@ pub fn paint(mut w: kit.World, p: m.V3, a: m.V3, b: m.V3, u0: f32, v0: f32, u1: 
     w.me.quad_uv(p.mad(n, 0.004), a, b, u0, v1, u1, v0, mesh.Mat { flags: mesh.DECAL, wear: 0, layer: kit.FLAT })
 }
 
-/// Low wall with an eased top, axis aligned between two points, plus its collider.
+/// Terrace wall between two points on an axis: plinth, piers with caps, a weathered coping, and on some
+/// stretches a panel of cast openwork, plus its collider.
 pub fn parapet(mut w: kit.World, x0: f32, z0: f32, x1: f32, z1: f32, y: f32, h: f32, k: mesh.Mat) {
     let t: f32 = 0.09
-    let f = mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0)
-    if x1 - x0 + z1 - z0 < 0.2 { return }
-    w.block(f, x0 - (if x1 > x0 { 0.0 } else { t }), x1 + (if x1 > x0 { 0.0 } else { t }), y - 0.05, y + h, z0 - (if z1 > z0 { 0.0 } else { t }), z1 + (if z1 > z0 { 0.0 } else { t }), mesh.Mat { g0: 0.25, g1: 0.75, ..k }, kit.STONE)
+    let len = x1 - x0 + z1 - z0
+    if len < 0.2 { return }
+    let ax = x1 > x0
+    // local frame: x runs along the wall, z across it
+    let f = if ax { mesh.Fr.yaw(m.v(x0, y, z0), 0.0) } else { mesh.Fr { o: m.v(x0, y, z0), r: m.v(0.0, 0.0, 1.0), u: m.v(0.0, 1.0, 0.0), n: m.v(-1.0, 0.0, 0.0) } }
+    w.solid(f, 0.0, len, -0.05, h, -t, t, kit.STONE)
+    let id = m.hash2((x0 * 13.0).to_i32() + (z0 * 7.0).to_i32(), (z1 * 3.0).to_i32())
+    let cap = mesh.Mat { g0: 0.55, g1: 0.85, wear: 60, reveal: kit.DIRTY, dens: 0.7, ..kit.mat(kit.DIRTY, 0xc9c2b4) }
+    let np = (len / 2.9).round().max(1.0).to_u32()
+    let bay = len / np.to_f32()
+    let open = !w.far && h > 0.8 && len > 4.0 && (id & 3) == 1
+    let brick = k.layer == kit.BRICK
+    if open {
+        w.me.cbox(f, 0.0, len, -0.05, 0.34, -t, t, 0.012, mesh.Mat { g0: 0.3, g1: 0.5, ..k })
+        for b in 0..np { jali(mut w, f.moved(bay * b.to_f32() + 0.13, 0.34, 0.0), bay - 0.26, h - 0.41, k) }
+    } else {
+        w.me.cbox(f, 0.0, len, -0.05, h - 0.03, -t, t, 0.014, mesh.Mat { g0: 0.2, g1: 0.72, ..k })
+    }
+    w.me.cbox(f, -0.02, len + 0.02, h - 0.065, h, -t - 0.035, t + 0.035, 0.014, cap)
+    if brick { return }
+    w.me.box(f, 0.0, len, 0.0, 0.10, -t - 0.018, t + 0.018, mesh.Mat { g0: 0.5, g1: 0.35, dens: 0.5, ..k }, mesh.PZ | mesh.NZ | mesh.PY)
+    for i in 0..=np {
+        let x = (bay * i.to_f32()).clamp(0.11, len - 0.11)
+        w.me.cbox(f, x - 0.13, x + 0.13, 0.0, h + 0.02, -t - 0.03, t + 0.03, 0.012, mesh.Mat { g0: 0.25, g1: 0.8, dens: 0.8, ..k })
+        w.me.cbox(f, x - 0.17, x + 0.17, h + 0.02, h + 0.075, -t - 0.07, t + 0.07, 0.016, cap)
+    }
+}
+/// Cast concrete screen: square blocks, each a frame with a diamond and a cross in it.
+priv fn jali(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, k: mesh.Mat) {
+    let rows = (h / 0.25).round().max(1.0).to_u32()
+    let s = h / rows.to_f32()
+    let n = (wid / s).round().max(1.0).to_u32()
+    let sx = wid / n.to_f32()
+    let q = mesh.Mat { g0: 0.3, g1: 0.5, wear: 0, ..k }
+    for j in 0..=rows { w.me.box(f, 0.0, wid, s * j.to_f32() - 0.012, s * j.to_f32() + 0.012, -0.045, 0.045, mesh.Mat { dens: 0.5, ..q }, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY) }
+    for i in 0..=n { w.me.box(f, sx * i.to_f32() - 0.012, sx * i.to_f32() + 0.012, 0.0, h, -0.045, 0.045, mesh.Mat { dens: 0.5, ..q }, mesh.PZ | mesh.NZ | mesh.PX | mesh.NX) }
+    for j in 0..rows { for i in 0..n {
+        let c = f.moved(sx * (i.to_f32() + 0.5), s * (j.to_f32() + 0.5), 0.0)
+        for e in 0..4u32 {
+            let a0 = e.to_f32() * 1.5707963
+            let p = c.at(std.f32.cos(a0) * sx * 0.5, std.f32.sin(a0) * s * 0.5, 0.0)
+            let r = c.at(std.f32.cos(a0 + 1.5707963) * sx * 0.5, std.f32.sin(a0 + 1.5707963) * s * 0.5, 0.0)
+            strut(mut w, p, r, f.n, 0.011, 0.036, q)
+            strut(mut w, c.o, c.at((std.f32.cos(a0 + 0.785)) * sx * 0.36, (std.f32.sin(a0 + 0.785)) * s * 0.36, 0.0), f.n, 0.009, 0.030, q)
+        }
+    } }
+}
+/// Flat bar between two points: `a` half its thickness in the screen's plane, `d` half its depth.
+priv fn strut(mut w: kit.World, p: m.V3, q: m.V3, n: m.V3, a: f32, d: f32, k: mesh.Mat) {
+    let r = q.sub(p)
+    let l = r.len()
+    let e = r.mul(1.0 / l)
+    let u = n.cross(e).norm()
+    let base = w.me.v.len().to_u32()
+    for s in 0..4u32 {
+        let su = if s == 0 || s == 3 { -1.0f32 } else { 1.0 }
+        let sn = if s < 2 { -1.0f32 } else { 1.0 }
+        let o = u.mul(su * a).mad(n, sn * d)
+        let nn = u.mul(su * 0.8).mad(n, sn * 0.7).norm()
+        w.me.vl(p.add(o), nn, 0.0, s.to_f32() * 0.03, k, 0.3)
+        w.me.vl(q.add(o), nn, l, s.to_f32() * 0.03, k, 0.3)
+    }
+    for s in 0..4u32 {
+        let i = base + s * 2
+        let j = base + ((s + 1) & 3) * 2
+        w.me.tri(i, j, j + 1, k)
+        w.me.tri(i, j + 1, i + 1, k)
+    }
 }
 
 pub fn slab(mut w: kit.World, l: Lot, layer: u32, tint: u32) {
@@ -253,6 +338,9 @@ pub fn clutter(mut w: kit.World, l: Lot, s: Style, lod: u32, mut r: m.Rng) {
         }
     }
     if lod > 1 { return }
+    if r.chance(0.38) && wx > 7.0 { w.solar(f.moved(-side * r.r(0.0, 0.2) * wx, 0.0, r.r(-0.25, 0.25) * wz).rot(r.r(-0.3, 0.3))) }
+    if r.chance(0.45) { w.aerial(f.moved(r.r(-0.35, 0.35) * wx, 0.0, r.r(-0.35, 0.35) * wz).rot(r.r(0.0, 3.0)), r.r(2.2, 3.8)) }
+    if r.chance(0.5) { w.rubble(f.moved(side * (wx / 2.0 - 0.7), 0.0, r.r(-0.3, 0.3) * wz), 0.4, 0.7, 24) }
     if r.chance(0.7) { w.dish(f.moved(r.r(-0.3, 0.3) * wx, 0.0, r.r(-0.4, 0.4) * wz).rot(-1.2), 0xd9d6ce) }
     if r.chance(0.6) && wx > 6.0 { w.washing(f.moved(-wx * 0.3, 0.0, r.r(-0.2, 0.2) * wz), (wx * 0.6).min(6.0), 1.75, 6, 1.35) }
     if r.chance(0.4) { for q in 0..4u32 { w.rebar(f.moved((if (q & 1) == 0 { -0.5f32 } else { 0.5 }) * (wx - 0.7), 0.0, (if q < 2 { -0.5f32 } else { 0.5 }) * (wz - 0.7)), 0.9) } }

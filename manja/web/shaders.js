@@ -99,8 +99,9 @@ void main(){
   bool thin = foliage || cloth; if(thin && dot(Ng,V)*dot(N,Ng) < 0.) N = foliage ? N : -N;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
-  float flod = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
-  if(prop){ alb = texture(uPAlb, vec3(vUv,float(L))).rgb*vCol.rgb; vec3 t = texture(uPNrm, vec3(vUv,float(L))).rgb; nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; if(L==6) met = 1.; }
+  float flod = 0., sss = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
+  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=15 && (L<28 || L>=52); if(who) sss = t.a; else met = t.a;
+    ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
   else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
     if(!cloth){ vec4 w = texture(uNoise, vP.xz*.21+vP.y*.17); a *= smoothstep(.30,.62,w.g*.6+w.b*.6)*.9; } }
@@ -117,28 +118,29 @@ void main(){
   else {
     vec3 t, n; tile(L, vUv, t, n); alb *= t*uGain[L].rgb/.86*.9; nm.xy = n.xy*2.-1.; rough = clamp(n.z*(gloss?.62:1.), .12, 1.);
     // a second, larger sample breaks the visible repeat on big walls and roofs
-    if(!cloth && dist>3.){ vec3 t2 = texture(uAlb, vec3(vec2(vUv.y,vUv.x)*.31, float(L))).rgb*uGain[L].rgb; float k = smoothstep(8.,40.,dist)*.34; alb *= mix(vec3(1.), clamp(t2,.35,1.8), k); }
+    if(!cloth && dist>3.){ vec3 t2 = texture(uAlb, vec3(vec2(vUv.y,vUv.x)*.31, float(L))).rgb*uGain[L].rgb; float k = smoothstep(8.,40.,dist)*.22; alb *= mix(vec3(1.), clamp(t2,.5,1.5), k); }
     if(cloth){ trans = .55; nm.xy *= .7; }
     else if(wear > .01){
-      vec4 w = texture(uNoise, vUv*.115); float e = w.r*.55 + nz.r*.35 + w.b*.22; float th = 1.02-wear*.62; float k = smoothstep(th,th+.05,e);
-      if(k>.002){ vec3 t3,n3; tile(R, vUv*1.15+.37, t3, n3); float lip = smoothstep(th-.03,th,e)*(1.-k); alb = mix(alb*(1.+lip*.25), t3*uRev[R].rgb, k); rough = mix(rough, n3.z, k); nm.xy = mix(nm.xy, n3.xy*2.-1., k); }
+      // paint and plaster lost in patches: few, with a crisp broken lip, and crumbling along the scan's own grain
+      vec4 w = texture(uNoise, vUv*.085+.07); float e = w.r*.62 + w.g*.30 + (texture(uNoise,vUv*.9).b-.5)*.16; float th = .97-wear*.42; float k = smoothstep(th,th+.012,e);
+      if(e > th-.05){ vec3 t3,n3; tile(R, vUv*1.05+.37, t3, n3); float lip = smoothstep(th-.022,th,e)*(1.-k); float ed = smoothstep(th+.05,th,e)*k; alb = mix(alb*(1.+lip*.16), t3*uRev[R].rgb*(1.-.45*ed), k); rough = mix(rough, n3.z, k); nm.xy = mix(nm.xy, n3.xy*2.-1., k); }
     }
-    vec4 nf = texture(uNoise, vUv*.61+.2); alb *= .93+.14*nz.r; alb *= mix(1., .86+.28*nf.g, .8);
+    alb *= .955+.09*nz.r; 
   }
-  // monsoon staining: runs down walls from every ledge, pools on flat concrete
+  // monsoon staining: every ledge sends dark runs of its own length down the wall; damp climbs from the ground
   if(!prop && !foliage && !glass && !(cloth) && L!=22){
     float g = vCol.a; 
     if(abs(vN.y) < .6){ float h = vP.x+vP.z*.97;
-      vec4 s = texture(uNoise, vec2(h*.31, vP.y*.018)), s2 = texture(uNoise, vec2(h*.075+.3, vP.y*.03+.1));
-      vec4 s3 = texture(uNoise, vec2(h*1.9, vP.y*.11)); float st = s.g*.56+s.b*.2+s2.r*.36+(s3.g-.5)*.34; vec4 s4 = texture(uNoise, vec2(h*2.7,vP.y*1.6)*.55); st += (s4.g-.5)*.30*(1.-smoothstep(15.,60.,dist)); float k = smoothstep(1.18-g*.86, 1.42-g*.62, st+g*.10)*.70; 
-      float foot = smoothstep(1.1,0.,vP.y+(s4.g-.5)*.7)*(.35+.6*s2.g); k = max(k*.88, foot*.75);
-      alb = mix(alb, alb*GRIME*1.15+GRIME*.028, k); rough = mix(rough,.9,k); }
-    else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.053), s2 = texture(uNoise, vP.zx*.29+.2); float k = smoothstep(.40,.86, s.r*.75+s2.g*.35+g*.22-.12); alb *= mix(vec3(1.06), vec3(.50,.47,.43), k*(floorF?.85:.75)); rough = mix(rough, .92, k*.5); }
+      vec4 s = texture(uNoise, vec2(h*.36, vP.y*.012)), s2 = texture(uNoise, vec2(h*.055+.3, .4)), s3 = texture(uNoise, vec2(h,vP.y)*.42);
+      float thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; float k = smoothstep(.0,.42, g*1.22-thr)*(.45+.35*s.b); k = max(k, smoothstep(.80,1.02,g+(s3.g-.5)*.30)*.42);
+      float foot = smoothstep(.95,0.,vP.y+(s3.r-.5)*.9)*.6; k = max(k, foot);
+      alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
+    else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.043), s2 = texture(uNoise, vP.zx*.23+.2); float k = smoothstep(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3(1.05), vec3(.62,.59,.55), k*(floorF?.62:.75)); rough = mix(rough, .92, k*.4); }
   }
   ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float sh = clamp((a-.5)/fw+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   float pud = 0.;
-  if(floorF && vN.y > .9 && !prop && !decal){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.62+w1.g*.26+w0.b*.18+(lum(alb)-.25)*.22; pud = 1.-smoothstep(.462,.482,hgt); float damp = 1.-smoothstep(.47,.64,hgt+(w1.b-.5)*.10);
+  if(floorF && vN.y > .9 && !prop && !decal){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.62+w1.g*.26+w0.b*.18+(lum(alb)-.25)*.22; pud = 1.-smoothstep(.405,.425,hgt); float damp = 1.-smoothstep(.41,.55,hgt+(w1.b-.5)*.10);
     alb *= mix(vec3(1.), vec3(.50,.48,.46), damp*.9); rough = mix(mix(rough,.40,damp*.75), .035, pud); alb = mix(alb, alb*.62, pud); nm.xy *= (1.-pud)*(1.-pud); }
   // normal mapping from screen-space derivatives
   if(!foliage && dist < 60. && dot(nm.xy,nm.xy) > 1e-5){
@@ -157,7 +159,7 @@ void main(){
   float ndv = max(dot(N,V), 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
   vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018);
   vec3 col = (dif/PI*(1.-F) + min(D*G,40.)*F)*nl*vis*uSunE.rgb;
-  if(L==23 && !prop){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.22,.66,.46)/PI*max(wr,0.)*vis*uSunE.rgb*.5; }
+  if(L==23 && !prop) sss = 1.; if(sss > .1){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.22,.66,.46)/PI*max(wr,0.)*vis*uSunE.rgb*.5*sss; }
   if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.12,1.22,.50) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;
@@ -173,7 +175,7 @@ export const DEPTH_VS = COMMON + WIND + `
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUv; layout(location=5) in uint aMat; uniform int uC; out vec2 vUv; flat out uint vMat;
 void main(){ vUv = aUv; vMat = aMat; gl_Position = uSh[uC]*vec4(sway(aP, aN, aMat>>24),1.); }`;
 export const DEPTH_FS = COMMON + `void main(){}`;
-export const DEPTHA_FS = COMMON + `in vec2 vUv; flat in uint vMat; uniform sampler2D uFol, uDecal; void main(){ uint f = vMat>>24; if((f&1u)!=0u && texture(uFol,vUv).a<.45) discard; if((f&2u)!=0u && texture(uDecal,vUv).a<.45) discard; }`;
+export const DEPTHA_FS = COMMON + `in vec2 vUv; flat in uint vMat; uniform sampler2D uFol, uDecal; uniform sampler2DArray uPAlb; void main(){ uint f = vMat>>24; if((f&64u)!=0u){ if(texture(uPAlb,vec3(vUv,float(vMat&255u))).a<.45) discard; return; } if((f&1u)!=0u && texture(uFol,vUv).a<.45) discard; if((f&2u)!=0u && texture(uDecal,vUv).a<.45) discard; }`;
 
 export const FULL_VS = COMMON + `out vec2 vUv; void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv = p; gl_Position = vec4(p*2.-1., 1., 1.); }`;
 

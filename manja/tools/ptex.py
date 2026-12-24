@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Pack the scanned props' textures into 512 px layers. usage: ptex.py CACHE OUT"""
-import sys, glob, numpy as np, os
+"""Pack prop, figure and vehicle textures into numbered layers: colour (alpha = cut-out) at 1024, normal xy + roughness (alpha = metal, or skin on people) at 512.
+usage: ptex.py POLYHAVEN_CACHE FOLK_WORK THINGS_WORK OUT"""
+import sys, json, os, colorsys, numpy as np
 from PIL import Image
-cache, out = sys.argv[1:3]; os.makedirs(out+'/ptex', exist_ok=True)
+cache, folk, things, out = sys.argv[1:5]; os.makedirs(out+'/ptex', exist_ok=True)
 L = ['plastic_monobloc_chair_01', 'exterior_aircon_unit', 'cement_bag', 'small_lpg_tank', 'plastic_crate_01', 'planter_pot_clay', 'brass_pot_01', 'plastic_jerrycan', 'old_tyre', 'wooden_bucket_01', 'wooden_ladder', 'utility_box_01', 'cardboard_box_01', 'wicker_basket_01', 'vintage_day_bed']
+def put(i, c, n):
+    c.save(f'{out}/ptex/{i:02d}_c.webp', quality=86, method=5, exact=True); n.resize((512, 512), Image.LANCZOS).save(f'{out}/ptex/{i:02d}_n.webp', quality=88, method=5, exact=True)
 for i, n in enumerate(L):
-    im = [np.asarray(Image.open(f'{cache}/{n}_{k}.jpg').convert('RGB').resize((512, 512), Image.LANCZOS)) for k in ('diff', 'nor', 'arm')]
-    Image.fromarray(im[0]).save(f'{out}/ptex/{i:02d}_c.webp', quality=88, method=6)
-    Image.fromarray(np.dstack([im[1][..., 0], im[1][..., 1], im[2][..., 1]])).save(f'{out}/ptex/{i:02d}_n.webp', quality=90, method=6)
-    print(i, n, 'metal', round(im[2][..., 2].mean()/255, 2), 'rough', round(im[2][..., 1].mean()/255, 2))
+    im = [np.asarray(Image.open(f'{cache}/{n}_{k}.jpg').convert('RGB').resize((1024, 1024), Image.LANCZOS)) for k in ('diff', 'nor', 'arm')]; put(i, Image.fromarray(im[0]).convert('RGBA'), Image.fromarray(np.dstack([im[1][..., 0], im[1][..., 1], im[2][..., 1], im[2][..., 2]])))
+def repaint(c, sel, to):   # swap the paint, keep its shading and wear
+    a = np.asarray(c).astype(np.float32)/255; rgb = a[..., :3]; mx, mn = rgb.max(-1), rgb.min(-1); m = np.clip((sel(rgb)-.10)/.12, 0, 1)[..., None]; v = mx[..., None]*np.array(to, np.float32); return Image.fromarray((np.dstack([rgb*(1-m)+v*m, a[..., 3:]])*255).clip(0, 255).astype(np.uint8))
+blue = lambda c: c[..., 2]-c[..., 0]; red = lambda c: c[..., 0]-np.maximum(c[..., 1], c[..., 2]); green = lambda c: np.full(c.shape[:2], 1.)*(c.max(-1) < .5)*(c[..., 1] >= c[..., 0])*(np.ptp(c, axis=-1) > .012)
+ALIAS = dict(bike_red=('bike', blue, (1.05, .10, .08)), bike_black=('bike', blue, (.13, .13, .14)), scooter_grey=('scooter', red, (.72, .74, .74)), car_white=('ambassador', green, (3.4, 3.3, 3.05)))
+for i, f in enumerate(json.load(open(out+'/folk.json'))['figures']):
+    n = f['name']; b, sel, to = ALIAS.get(n, (n, None, None)); d = folk if os.path.exists(f'{folk}/{b}_c.png') else things; c = Image.open(f'{d}/{b}_c.png'); put(len(L)+i, repaint(c, sel, to) if sel else c, Image.open(f'{d}/{b}_n.png'))
+for q in (0, 1): i += 1; put(len(L)+i, Image.open(f'{folk}/arm{q}_c.png'), Image.open(f'{folk}/arm{q}_n.png'))
+print(len(L)+i+1, 'layers', sum(os.path.getsize(f'{out}/ptex/{x}') for x in os.listdir(out+'/ptex'))/1e6, 'MB')

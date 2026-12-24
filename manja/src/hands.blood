@@ -2,8 +2,11 @@
 namespace hands
 
 @derive(Copy)
-pub struct HV { pub p: m.V3, pub n: m.V3, pub b0: u32, pub b1: u32, pub b2: u32, pub w0: f32, pub w1: f32, pub w2: f32 }
-pub struct Model { pub v: Vec<HV>, pub i: Vec<u32>, pub bone: Vec<m.V3> }
+pub struct HV { pub p: m.V3, pub n: m.V3, pub b0: u32, pub b1: u32, pub b2: u32, pub w0: f32, pub w1: f32, pub w2: f32, pub u: f32, pub t: f32 }
+/// Vertices, triangles, twenty knuckles with the axis each one bends about, and where the elbow is.
+pub struct Model { pub v: Vec<HV>, pub i: Vec<u32>, pub bone: Vec<m.V3>, pub axis: Vec<m.V3>, pub elbow: m.V3 }
+
+const LAYER: u32 = 52      // hand, then forearm
 
 /// Where a hand is and what it is doing, in camera space (x right, y up, z towards the viewer).
 @derive(Copy)
@@ -58,17 +61,36 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
             let c = q.curl * (1.0 + 0.10 * g.to_f32())
             if g < 4 {
                 if k == 1 { r = r.turn(h.bone[b], m.v(0.0, 1.0, 0.0), (1.4 - g.to_f32()) * q.spread * 0.16) }
-                let a = match k { 0 => 0.03f32, 1 => 1.25, 2 => 1.60, _ => 1.05 }
-                r = r.turn(h.bone[b], m.v(-1.0, 0.0, 0.0), a * c)
+                let a = match k { 0 => 0.03f32, 1 => 1.15, 2 => 1.50, _ => 0.95 }
+                r = r.turn(h.bone[b], h.axis[b], a * c)
             } else if k < 3 {
                 // the thumb folds across the palm
-                let ax = m.v(-0.35, -0.75, 0.56).norm()
-                r = r.turn(h.bone[b], ax, q.thumb * [0.55f32, 0.45, 0.75, 0.0][k.to_u64()])
+                r = r.turn(h.bone[b], h.axis[b], q.thumb * [0.40f32, 0.40, 0.80, 0.0][k.to_u64()])
             }
             bones[b] = r
         }
     }
-    let skin = mesh.Mat { wear: 0, ..kit.mat(kit.SKIN, 0x85593f) }
+    // the arm behind it: shoulder, elbow, wrist
+    let ax = q.p.sub(q.e)
+    let dist = ax.len()
+    // a real forearm is about 27 cm: when the hand reaches further, bend an elbow and add an upper arm
+    let full = h.elbow.len()
+    let fl = dist.min(full)
+    let bent = dist > full
+    let up = (dist - full + 0.02).max(0.27)
+    let along = (fl * fl - up * up + dist * dist) / (2.0 * dist)
+    let sg = if left { -1.0f32 } else { 1.0 }
+    let dn = m.v(0.45 * sg, -1.0, 0.0)
+    let el = if bent { q.p.mad(ax.norm(), -along).mad(dn.mad(ax.norm(), -dn.dot(ax.norm())).norm(), (fl * fl - along * along).max(0.0).sqrt()) } else { q.p.mad(ax.norm(), -full) }
+    let arm = Arm { a: if bent { q.e } else { el }, e: el, p: q.p, up: if bent { up } else { 0.0 }, fl: full }
+    // forearm frame, at rest and now
+    let fz = q.p.sub(el).norm()
+    let fy = n.mad(fz, -n.dot(fz)).norm()
+    let fx = fy.cross(fz).mul(side)
+    let rz = h.elbow.mul(-1.0).norm()
+    let ry = m.v(0.0, 1.0, 0.0).mad(rz, -rz.y).norm()
+    let rx = ry.cross(rz)
+    let skin = mesh.Mat { wear: 0, layer: LAYER, tint: 0xffffff, flags: mesh.PROP }
     let base = me.v.len().to_u32()
     for v in h.v {
         let a = bones[v.b0.to_u64()]
@@ -76,49 +98,45 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
         let c = bones[v.b2.to_u64()]
         let p = a.pt(v.p).mul(v.w0).mad(b.pt(v.p), v.w1).mad(c.pt(v.p), v.w2)
         let k = a.dir(v.n).mul(v.w0).mad(b.dir(v.n), v.w1).mad(c.dir(v.n), v.w2)
-        // tape on the string finger, paler nails and palm
-        let col = 0x85593fu32
-        if v.p.x > 0.008 && v.p.z > 0.106 && v.p.z < 0.139 && v.b0 < 4 { col = 0xe9e3d3 } else if v.n.y > 0.25 { col = 0xb08064 } else if v.n.y < -0.35 && (v.b0 & 3) == 3 && v.p.z > 0.140 { col = 0xb58670 }
         let w = q.p.mad(x, p.x).mad(n, p.y).mad(f, p.z)
         let wn = x.mul(k.x).mad(n, k.y).mad(f, k.z)
-        me.vl(cam.at(w.x, w.y, w.z), cam.dir(wn), v.p.x * 9.0, v.p.z * 9.0, mesh.Mat { tint: m.hex(col), ..skin }, 0.0)
+        // the wrist gives over seven centimetres
+        let s = std.f32.smoothstep(0.012, -0.060, v.p.z)
+        if s > 0.0 {
+            let w2 = q.p.mad(fx, v.p.dot(rx)).mad(fy, v.p.dot(ry)).mad(fz, v.p.dot(rz))
+            let n2 = fx.mul(v.n.dot(rx)).mad(fy, v.n.dot(ry)).mad(fz, v.n.dot(rz))
+            w = w.lerp(w2, s)
+            wn = wn.lerp(n2, s)
+        }
+        let page = v.u.floor()
+        me.vl(cam.at(w.x, w.y, w.z), cam.dir(wn).norm(), v.u - page, v.t, mesh.Mat { layer: LAYER + page.to_u32(), ..skin }, 0.0)
     }
     let j: u64 = 0
     while j < h.i.len() {
         if left { me.tri(base + h.i[j], base + h.i[j + 1], base + h.i[j + 2], skin) } else { me.tri(base + h.i[j], base + h.i[j + 2], base + h.i[j + 1], skin) }
         j += 3
     }
-    // kurta sleeve: folds gather at the elbow and bunch behind a turned cuff
+    // kurta sleeve, rolled up to just below the elbow
     let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xc9973f) }
-    let ax = q.p.sub(q.e)
-    let dist = ax.len()
-    // a real forearm is about 27 cm: when the hand reaches further, bend an elbow and add an upper arm
-    let fl = dist.min(0.27)
-    let bent = dist > 0.27
-    let up = (dist - 0.25).max(0.27)
-    let along = (fl * fl - up * up + dist * dist) / (2.0 * dist)
-    let sg = if left { -1.0f32 } else { 1.0 }
-    let dn = m.v(0.45 * sg, -1.0, 0.0)
-    let el = if bent { q.p.mad(ax.norm(), -along).mad(dn.mad(ax.norm(), -dn.dot(ax.norm())).norm(), (fl * fl - along * along).max(0.0).sqrt()) } else { q.e }
-    let arm = Arm { a: q.e, e: el, p: q.p, up: if bent { up } else { 0.0 }, fl }
+    let sl = 0.088f32
     let b2 = me.v.len().to_u32()
     let ns: u32 = 30
-    let nr: u32 = if bent { 78 } else { 46 }
+    let nr: u32 = if bent { 64 } else { 24 }
     let sd = if left { 0.0f32 } else { 2.3 }
-    let tot = arm.up + fl + 0.022
+    let tot = arm.up + sl
     for j in 0..=nr {
         let t = j.to_f32() / nr.to_f32() * tot
-        let s = (t - arm.up) / (fl + 0.022)
+        let s = (t - arm.up) / sl
         let ce = arm.at(t)
         let d = arm.at(t + 0.01).sub(arm.at(t - 0.01)).norm()
         let u = d.cross(m.v(0.0, 1.0, 0.01)).norm()
         let v = u.cross(d)
         for i in 0..=ns {
             let a = i.to_f32() / ns.to_f32() * std.f32.TAU
-            let r = sleeve(s, a, sd, fl)
+            let r = sleeve(s, a, sd, sl)
             let e = 0.02f32
-            let dr = (sleeve(s + e, a, sd, fl) - sleeve(s - e, a, sd, fl)) / (2.0 * e * fl)
-            let da = (sleeve(s, a + 0.1, sd, fl) - sleeve(s, a - 0.1, sd, fl)) / (0.2 * r)
+            let dr = (sleeve(s + e, a, sd, sl) - sleeve(s - e, a, sd, sl)) / (2.0 * e * sl)
+            let da = (sleeve(s, a + 0.1, sd, sl) - sleeve(s, a - 0.1, sd, sl)) / (0.2 * r)
             let o = u.mul(std.f32.cos(a)).mad(v, std.f32.sin(a) * 0.88)
             let w = v.mul(std.f32.cos(a)).mad(u, -std.f32.sin(a))
             let g = ce.mad(o, r)
@@ -143,21 +161,27 @@ priv fn Arm.at(k: Arm, t: f32) -> m.V3 {
     for i in 0..7u32 { q = q.add(k.raw(t + (i.to_f32() - 3.0) * 0.016)) }
     q.mul(1.0 / 7.0)
 }
-priv fn sleeve0(s: f32) -> f32 { 0.060 - 0.021 * s.max(-0.35) }
-/// Sleeve radius at `s` along the forearm (0 elbow, 1 cuff) and angle `a`.
+priv fn sleeve0(s: f32) -> f32 { 0.0625 - 0.004 * s.clamp(0.0, 1.0) }
+/// Sleeve radius at `s` along what covers the forearm (0 elbow, 1 the roll) and angle `a`.
 priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let x = s * len * 118.0
     let c = std.f32.cos(a + sd)
     // sharp-crested wrinkles that wander, split and die out round the arm
     let w1 = std.f32.sin(x * 0.62 + c * 2.1 + std.f32.sin(a * 2.0 + sd) * 1.1)
-    let w2 = std.f32.sin(x * 1.07 - c * 2.7 + 1.3 + std.f32.sin(a + s * 5.0) * 1.6)
+    let w2 = std.f32.sin(x * 1.07 - c * 2.7 + 1.3 + std.f32.sin(a + s * 1.5) * 1.6)
     let w3 = std.f32.sin(a * 3.0 + x * 0.21 + sd)
-    let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * std.f32.sin(a + sd + s * 3.0)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * std.f32.sin(a * 1.0 + sd + s * 4.0)) * 0.8
-    let g = 0.35 + 0.65 * (std.f32.smoothstep(0.55, 0.0, s) + std.f32.smoothstep(0.62, 0.86, s) * 0.8).min(1.0)
-    let r = sleeve0(s) + (k * 0.0090 - 0.0030) * g + w3 * 0.0018
-    let cuff = std.f32.smoothstep(0.885, 0.90, s)
-    r = r * (1.0 - cuff) + (0.0435 + 0.0006 * w3) * cuff
-    if s > 0.985 { r -= 0.010 * (s - 0.985) / 0.015 }
+    let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * std.f32.sin(a + sd + x * 0.1)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * std.f32.sin(a + sd + x * 0.13)) * 0.8
+    let r = sleeve0(s) + (k * 0.0100 - 0.0030) + w3 * 0.0022
+    // three turns of cloth, each a soft ridge, the last tucked under
+    if s > 0.52 {
+        let q = (s - 0.52) / 0.16
+        let g = q - q.floor()
+        let ridge = (1.0 - (2.0 * g - 1.0) * (2.0 * g - 1.0)).max(0.0).sqrt()
+        let turn = 0.0585 + 0.0065 * ridge + 0.0014 * std.f32.sin(a * 4.0 + q.floor() * 2.0 + sd) + 0.0010 * w3
+        let b = std.f32.smoothstep(0.52, 0.56, s)
+        r = r * (1.0 - b) + turn * b
+    }
+    if s > 0.985 { r -= 0.013 * (s - 0.985) / 0.015 }
     r
 }
 

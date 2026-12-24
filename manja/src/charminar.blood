@@ -1,8 +1,8 @@
-/// The Charminar: four arches, four minarets, two arcaded galleries. Proportions follow the published
-/// 20 m plan, 11 m arches and ~56 m minarets; the ornament is simplified to what reads from a rooftop.
+/// The Charminar: four arches, four minarets, two arcaded galleries. Every height and width here was
+/// measured off a square-on photograph and scaled to the published 48.7 m; the finest stucco is simplified.
 namespace charminar
 
-priv fn stone(t: u32) -> mesh.Mat { mesh.Mat { wear: 24, reveal: kit.DIRTY, g0: 0.04, g1: 0.34, ..kit.mat(kit.GREY, t) } }
+priv fn stone(t: u32) -> mesh.Mat { mesh.Mat { wear: 14, reveal: kit.DIRTY, g0: 0.05, g1: 0.40, ..kit.mat(kit.PAINT, t) } }
 
 /// Carved band: a projecting course with a row of dentils beneath.
 priv fn course(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, out: f32, n: u32, k: mesh.Mat) {
@@ -14,148 +14,278 @@ priv fn course(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, out: f32
         w.me.box(f, x - s * 0.24, x + s * 0.24, y - h * 1.1, y, -0.1, out * 0.8, k, mesh.PZ | mesh.PX | mesh.NX | mesh.NY)
     }
 }
-/// Blind or open arcade of n arches with a dark gallery behind.
-priv fn arcade(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, n: u32, fill: f32, depth: f32, k: mesh.Mat, seg: u32) {
+/// Pierced parapet: piers with a lattice panel between each pair.
+priv fn screen(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, n: u32, k: mesh.Mat) {
     let s = 2.0 * half / n.to_f32()
-    let dark = kit.mat(kit.DIRTY, 0x5a5148)
-    for i in 0..n {
-        let g = f.moved(-half + s * (i.to_f32() + 0.5), y, 0.0)
-        w.me.arch_wall(g, s, h, s * fill, h * 0.42, h * 0.84, depth, seg, k, k)
-        if h > 2.0 {
-            // raised frame and roundels in the spandrels
-            w.me.box(g, -s * 0.5, -s * 0.5 + 0.12, 0.0, h, 0.0, 0.07, k, mesh.PZ | mesh.PX | mesh.NX)
-            for q in 0..2u32 {
-                let x = (q.to_f32() - 0.5) * s * 0.62
-                let e = mesh.Fr { o: g.at(x, h * 0.86, 0.0), r: g.r, u: g.n, n: g.u.mul(-1.0) }
-                w.me.lathe(e, [s * 0.075, 0.0, s * 0.07, 0.05, s * 0.05, 0.05, s * 0.04, 0.09, 0.001, 0.11], 10, k)
-            }
-        }
-    }
-    w.me.panel(f, -half, y, half, y + h, -depth, dark)
-}
-priv fn jali(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, n: u32, k: mesh.Mat) {
-    let s = 2.0 * half / n.to_f32()
-    w.me.box(f, -half, half, y, y + 0.14, -0.16, 0.0, k, mesh.PZ | mesh.NZ | mesh.PY)
-    w.me.box(f, -half, half, y + h - 0.16, y + h, -0.18, 0.03, k, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY)
+    w.me.box(f, -half, half, y, y + 0.16, -0.20, 0.0, k, mesh.PZ | mesh.NZ | mesh.PY)
+    w.me.box(f, -half, half, y + h - 0.20, y + h, -0.22, 0.06, k, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY)
     for i in 0..=n {
         let x = -half + s * i.to_f32()
-        w.me.box(f, x - 0.09, x + 0.09, y, y + h, -0.16, 0.02, k, mesh.PZ | mesh.NZ | mesh.PX | mesh.NX)
+        w.me.box(f, x - 0.22, x + 0.22, y, y + h, -0.18, 0.02, k, mesh.PZ | mesh.NZ | mesh.PX | mesh.NX)
         if i == n { break }
-        for q in 0..2u32 {
-            let a = f.at(x + 0.09, y + if q == 0 { 0.14 } else { h - 0.16 }, -0.08)
-            let b = f.at(x + s - 0.09, y + if q == 0 { h - 0.16 } else { 0.14 }, -0.08)
-            w.me.rod(a, b, 0.055, 0.055, 4, k)
+        lattice(mut w, f.moved(x + s * 0.5, y + 0.16, -0.10), s - 0.44, h - 0.36, 0.035, k)
+    }
+}
+/// Diagonal lattice filling a rectangle centred on x, standing on y = 0.
+priv fn lattice(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, r: f32, k: mesh.Mat) {
+    let n: u32 = 3
+    let e = wid / n.to_f32()
+    let rows = (h / e).round().max(1.0)
+    let q = h / rows
+    for j in 0..rows.to_u32() { for i in 0..n {
+        let g = f.moved(-wid * 0.5 + e * (i.to_f32() + 0.5), q * (j.to_f32() + 0.5), 0.0)
+        for a in 0..4u32 {
+            let sx = if a == 0 || a == 3 { 0.5f32 } else { -0.5 }
+            let sy = if a < 2 { 0.5f32 } else { -0.5 }
+            w.me.rod(g.at(sx * e, 0.0, 0.0), g.at(0.0, sy * q, 0.0), r, r, 4, k)
+        }
+    } }
+}
+/// Row of small stucco leaves hanging below (or standing on) a ledge.
+priv fn leaves(mut w: kit.World, f: mesh.Fr, half: f32, y: f32, h: f32, n: u32, k: mesh.Mat) {
+    let s = 2.0 * half / n.to_f32()
+    for i in 0..n {
+        let x = -half + s * (i.to_f32() + 0.5)
+        let b = w.me.v.len().to_u32()
+        let up = f.n.mad(f.u, 0.2).norm()
+        w.me.vl(f.at(x - s * 0.46, y, 0.0), up, 0.0, 0.0, k, 0.4)
+        w.me.vl(f.at(x + s * 0.46, y, 0.0), up, 0.1, 0.0, k, 0.4)
+        w.me.vl(f.at(x + s * 0.40, y + h * 0.5, 0.06), f.n, 0.1, 0.1, k, 0.4)
+        w.me.vl(f.at(x, y + h, 0.09), f.n, 0.05, 0.2, k, 0.4)
+        w.me.vl(f.at(x - s * 0.40, y + h * 0.5, 0.06), f.n, 0.0, 0.1, k, 0.4)
+        if h > 0.0 {
+            w.me.tri(b, b + 1, b + 2, k)
+            w.me.tri(b, b + 2, b + 4, k)
+            w.me.tri(b + 4, b + 2, b + 3, k)
+        } else {
+            w.me.tri(b, b + 2, b + 1, k)
+            w.me.tri(b, b + 4, b + 2, k)
+            w.me.tri(b + 4, b + 3, b + 2, k)
         }
     }
 }
 
-/// Ring gallery on a minaret: flared brackets, arcade, cornice.
-priv fn gallery(mut w: kit.World, c: m.V3, y: f32, r0: f32, r1: f32, h: f32, n: u32, k: mesh.Mat) {
+/// Balcony storey on a minaret: twelve arches on a corbelled ring. `drop` is the depth of the corbel.
+priv fn gallery(mut w: kit.World, c: m.V3, y: f32, r0: f32, r1: f32, h: f32, drop: f32, k: mesh.Mat, d: mesh.Mat) {
+    let n: u32 = 12
     let f = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), 0.0)
     let e = r1 - r0
-    w.me.lathe(f, [r0, -1.5, r0 + e * 0.15, -1.45, r0 + e * 0.15, -1.2, r0 + e * 0.45, -0.95, r0 + e * 0.45, -0.7, r0 + e * 0.8, -0.45, r0 + e * 0.85, -0.22, r1 + 0.25, -0.16, r1 + 0.28, 0.0, r1, 0.02, r1, 0.35], n * 2, k)
+    if drop > 0.0 {
+        w.me.lathe(f, [r0, -drop, r0 + e * 0.12, -drop * 0.96, r0 + e * 0.12, -drop * 0.84, r0 + e * 0.04, -drop * 0.80, r0 + e * 0.16, -drop * 0.58, r0 + e * 0.34, -drop * 0.46, r0 + e * 0.34, -drop * 0.38, r0 + e * 0.62, -drop * 0.22, r0 + e * 0.92, -drop * 0.10, r1 + 0.16, -drop * 0.08, r1 + 0.20, 0.0], 24, d)
+        for i in 0..36u32 {
+            let g = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), i.to_f32() / 36.0 * std.f32.TAU)
+            w.me.rod(g.at(0.0, -drop * 0.46, r0 + e * 0.36), g.at(0.0, -drop * 0.09, r1 + 0.02), 0.045, 0.085, 5, d)
+        }
+    }
+    w.me.lathe(f, [r1 + 0.20, 0.0, r1 + 0.22, 0.10, r1 + 0.06, 0.13, r1, 0.16], 24, k)
     let half = r1 * std.f32.tan(std.f32.PI / n.to_f32())
     for i in 0..n {
-        let a = i.to_f32() / n.to_f32() * std.f32.TAU
-        let g = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), a).moved(0.0, 0.35, r1)
-        w.me.arch_wall(g, half * 2.0, h - 0.35, half * 1.34, (h - 0.35) * 0.40, (h - 0.35) * 0.84, 0.35, 8, k, k)
-        w.me.box(g, half - 0.07, half + 0.07, 0.0, h - 0.35, -0.02, 0.09, k, mesh.PZ | mesh.PX | mesh.NX)
-        // hanging bracket under the balcony
-        let b = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), a)
-        w.me.box(b, -0.10, 0.10, -0.85, -0.12, r0 + e * 0.3, r1 + 0.12, k, mesh.PZ | mesh.PX | mesh.NX | mesh.NY)
+        let a = (i.to_f32() + 0.5) / n.to_f32() * std.f32.TAU
+        let g = mesh.Fr.yaw(m.v(c.x, c.y + y, c.z), a).moved(0.0, 0.14, r1 * 0.985)
+        let q = h - 0.14
+        w.me.arch_wall(g, half * 2.0, q, half * 1.22, q * 0.44, q * 0.80, 0.34, 10, k, k)
+        arch_ring(mut w.me, g, half * 1.22, q * 0.44, q * 0.80, 0.09, 0.06, 10, k)
+        w.me.box(g, half - 0.10, half + 0.10, 0.0, q, -0.03, 0.07, k, mesh.PZ | mesh.PX | mesh.NX)
+        w.me.box(g, -half * 0.62, half * 0.62, 0.0, q * 0.10, -0.20, -0.04, k, mesh.PZ | mesh.PY)
+        leaves(mut w, g.moved(0.0, q + 0.10, 0.20), half, 0.0, 0.26, 3, d)
+        leaves(mut w, g.moved(0.0, -0.02, 0.16), half, 0.0, -0.22, 3, d)
     }
-    w.me.lathe(f, [r0 + 0.02, 0.0, r0 + 0.02, h], n, kit.mat(kit.DIRTY, 0x6a6056))
-    w.me.lathe(f, [r1, h, r1 + 0.34, h + 0.12, r1 + 0.42, h + 0.32, r1 + 0.30, h + 0.40, r0 + 0.15, h + 0.46, r0 + 0.06, h + 0.75, r0 * 0.96, h + 0.8], n * 2, k)
+    w.me.lathe(f, [r0 * 0.86, 0.12, r0 * 0.86, h], 16, kit.mat(kit.DIRTY, 0x8a7d6c))
+    w.me.lathe(f, [r1, h - 0.10, r1 + 0.10, h - 0.04, r1 + 0.22, h, r1 + 0.24, h + 0.10, r1 + 0.05, h + 0.13, r0, h + 0.16], 24, d)
 }
 
-priv fn minaret(mut w: kit.World, c: m.V3, k: mesh.Mat) {
-    let f = mesh.Fr.yaw(c, 0.0)
-    // 12-sided base shaft with ring mouldings up to the first gallery
-    w.me.lathe(f, [3.05, 0.0, 3.05, 1.6, 2.8, 1.9, 2.75, 7.2, 2.95, 7.3, 2.95, 7.7, 2.72, 7.85, 2.68, 14.2, 2.9, 14.3, 2.9, 14.7, 2.65, 14.85, 2.6, 21.2], 24, k)
+priv fn minaret(mut w: kit.World, c: m.V3, k: mesh.Mat, d: mesh.Mat) {
+    let base = mesh.Fr.yaw(c, 0.0)
+    // plain twelve-sided shaft, its faces separated by thin ribs
+    w.me.lathe(base, [2.86, 0.0, 2.86, 0.9, 2.62, 1.05], 24, k)
     for i in 0..12u32 {
-        let g = mesh.Fr.yaw(c, i.to_f32() / 12.0 * std.f32.TAU).moved(0.0, 0.0, 2.55)
-        w.me.arch_wall(g.moved(0.0, 8.4, 0.18), 1.35, 5.4, 0.95, 3.2, 4.7, 0.16, 6, k, k)
-        w.me.arch_wall(g.moved(0.0, 2.4, 0.25), 1.35, 4.5, 0.95, 2.6, 3.9, 0.16, 6, k, k)
+        let g = mesh.Fr.yaw(c, (i.to_f32() + 0.5) / 12.0 * std.f32.TAU)
+        for t in 0..2u32 {
+            let r = if t == 0 { 2.56f32 } else { 2.16 }
+            let y0 = if t == 0 { 0.6f32 } else { 22.0 }
+            let y1 = if t == 0 { 13.2f32 } else { 27.8 }
+            let hw = r * 0.2679
+            w.me.quad(g.at(-hw, y0, r), g.r.mul(hw * 2.0), g.u.mul(y1 - y0), mesh.Mat { g0: 0.02, g1: 0.62, ..k })
+            w.me.box(g, hw - 0.035, hw + 0.035, y0, y1, r - 0.03, r + 0.035, k, mesh.PZ | mesh.PX | mesh.NX)
+            if t == 0 { w.me.box(g, -hw, hw, 12.3, 12.42, r - 0.05, r + 0.10, d, mesh.PZ | mesh.PY | mesh.NY) } else { w.me.box(g, -hw, hw, 26.9, 27.0, r - 0.05, r + 0.08, d, mesh.PZ | mesh.PY | mesh.NY) }
+        }
     }
-    gallery(mut w, c, 22.6, 2.55, 3.45, 2.7, 12, k)
-    gallery(mut w, c, 27.0, 2.45, 3.25, 2.3, 12, k)
-    w.me.lathe(f, [2.35, 30.0, 2.25, 34.6], 24, k)
-    for i in 0..12u32 {
-        let g = mesh.Fr.yaw(c, i.to_f32() / 12.0 * std.f32.TAU).moved(0.0, 30.6, 2.24)
-        w.me.box(g, -0.08, 0.08, 0.0, 2.6, 0.0, 0.10, k, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+    gallery(mut w, c, 15.6, 2.56, 3.42, 3.30, 2.9, k, d)
+    gallery(mut w, c, 18.95, 2.56, 3.36, 3.15, 0.0, k, d)
+    w.me.lathe(base, [3.3, 22.2, 2.5, 22.3, 2.16, 22.5], 24, k)
+    gallery(mut w, c, 29.2, 2.16, 2.98, 3.2, 1.7, k, d)
+    w.me.lathe(base, [2.1, 32.3, 2.02, 32.5, 1.92, 32.8, 1.88, 36.6, 1.96, 36.7, 1.96, 36.95, 1.88, 37.0], 32, mesh.Mat { g0: 0.10, g1: 0.6, ..k })
+    gallery(mut w, c, 38.2, 1.88, 2.52, 2.3, 1.3, k, d)
+    // arcaded drum, moulded neck, petals, dome
+    for i in 0..10u32 {
+        let g = mesh.Fr.yaw(c, i.to_f32() / 10.0 * std.f32.TAU).moved(0.0, 40.5, 1.72)
+        w.me.arch_wall(g, 1.12, 1.75, 0.50, 0.75, 1.35, 0.30, 8, k, k)
+        arch_ring(mut w.me, g, 0.50, 0.75, 1.35, 0.07, 0.05, 8, d)
     }
-    gallery(mut w, c, 35.0, 2.2, 3.0, 2.3, 12, k)
-    w.me.lathe(f, [2.08, 38.0, 2.0, 41.4], 24, k)
-    gallery(mut w, c, 42.0, 1.95, 2.65, 2.1, 12, k)
-    w.me.lathe(f, [1.85, 44.8, 1.8, 46.6, 2.1, 46.7, 2.2, 46.95, 1.9, 47.1], 24, k)
-    // petals, ribbed bulb dome, gilt finial
-    for i in 0..16u32 {
-        let g = mesh.Fr.yaw(c, i.to_f32() / 16.0 * std.f32.TAU).moved(0.0, 46.95, 1.75)
-        w.me.rod(g.at(0.0, 0.0, 0.05), g.at(0.0, 0.85, 0.42), 0.34, 0.08, 6, k)
+    w.me.lathe(base, [1.3, 40.5, 1.3, 42.2], 12, kit.mat(kit.DIRTY, 0x6a6056))
+    w.me.lathe(base, [1.76, 42.2, 1.94, 42.28, 1.94, 42.42, 1.80, 42.50, 1.80, 42.95, 1.95, 43.05, 1.95, 43.2, 1.82, 43.28, 1.82, 43.8, 1.70, 44.0], 32, d)
+    for i in 0..20u32 {
+        let g = mesh.Fr.yaw(c, i.to_f32() / 20.0 * std.f32.TAU)
+        w.me.rod(g.at(0.0, 43.55, 1.66), g.at(0.0, 44.25, 1.98), 0.17, 0.25, 6, d)
+        w.me.rod(g.at(0.0, 44.25, 1.98), g.at(0.0, 44.62, 2.06), 0.25, 0.04, 6, d)
+        w.me.rod(g.at(0.0, 42.6, 1.80), g.at(0.0, 43.0, 1.88), 0.05, 0.11, 5, d)
     }
-    w.me.lathe(f, [1.75, 47.1, 2.05, 47.9, 2.15, 48.7, 2.05, 49.6, 1.7, 50.5, 1.15, 51.2, 0.6, 51.7, 0.34, 52.1, 0.45, 52.3, 0.2, 52.5], 24, k)
-    let gilt = mesh.Mat { flags: mesh.METAL | mesh.GLOSS, wear: 20, ..kit.mat(kit.FLAT, 0xc9a04a) }
-    w.me.lathe(f, [0.16, 52.5, 0.36, 52.9, 0.12, 53.2, 0.28, 53.6, 0.09, 53.9, 0.18, 54.3, 0.05, 54.6, 0.001, 56.0], 10, gilt)
+    w.me.lathe(base, [1.78, 44.0, 1.93, 44.35, 1.97, 44.7, 1.93, 45.05, 1.80, 45.4, 1.57, 45.73, 1.25, 46.0, 0.86, 46.2, 0.45, 46.32, 0.24, 46.42], 36, mesh.Mat { g0: 0.75, g1: 0.95, ..d })
+    let gilt = mesh.Mat { flags: mesh.METAL | mesh.GLOSS, wear: 0, ..kit.mat(kit.FLAT, 0xd8a13c) }
+    w.me.lathe(base, [0.30, 46.38, 0.34, 46.5, 0.12, 46.62, 0.30, 46.86, 0.11, 47.08, 0.24, 47.28, 0.09, 47.46, 0.18, 47.62, 0.06, 47.8, 0.12, 47.95, 0.03, 48.1, 0.001, 48.75], 14, gilt)
+}
+
+/// Lattice or open window in one of the narrow side bays.
+priv fn niche(mut w: kit.World, f: mesh.Fr, h: f32, open: bool, k: mesh.Mat, d: mesh.Mat) {
+    w.me.arch_wall(f, 1.9, h, 1.16, h * 0.42, h * 0.72, 0.42, 12, k, k)
+    arch_ring(mut w.me, f, 1.16, h * 0.42, h * 0.72, 0.13, 0.10, 12, d)
+    w.me.panel(f, -0.62, 0.0, 0.62, h * 0.8, -0.42, kit.mat(kit.DIRTY, if open { 0x3a332b } else { 0x5e5447 }))
+    if !open { lattice(mut w, f.moved(0.0, 0.0, -0.16), 1.14, h * 0.70, 0.022, k) }
+    for s in 0..2u32 {
+        let x = (s.to_f32() - 0.5) * 1.1
+        let e = mesh.Fr { o: f.at(x, h * 0.86, 0.0), r: f.r, u: f.n, n: f.u.mul(-1.0) }
+        w.me.lathe(e, [0.15, 0.0, 0.14, 0.05, 0.07, 0.07, 0.001, 0.09], 10, d)
+    }
+    w.me.box(f, -0.95, 0.95, h - 0.10, h, 0.0, 0.10, d, mesh.PZ | mesh.PY | mesh.NY)
 }
 
 pub fn build(mut w: kit.World, c: m.V3, yaw: f32) {
     let keep = w.me.dens
-    w.me.dens = 2.6
-    let k = stone(0xe9dcc2)
-    let trim = stone(0xf0e4cc)
-    let half: f32 = 9.6
-    let side: f32 = 7.4
+    w.me.dens = 2.4
+    let k = stone(0xefe2c8)
+    let d = mesh.Mat { g0: 0.35, g1: 0.62, ..stone(0xd9c9aa) }        // ornament, where the soot collects
+    let half: f32 = 12.2
+    let side: f32 = 10.9
     let b = mesh.Fr.yaw(c, yaw)
     for q in 0..4u32 {
         let t = b.turn(q)
         let f = t.moved(0.0, 0.0, half)
-        // great arch
-        w.me.arch_wall(f, side * 2.0, 20.8, 11.0, 8.6, 17.4, 2.6, 28, k, k)
-        for j in 0..3u32 {
-            let e = 0.30 + 0.34 * j.to_f32()
-            arch_ring(mut w.me, f, 11.0 + e * 2.0, 8.6, 17.4 + e * 1.15, 0.22, 0.16 - 0.03 * j.to_f32(), 24, trim)
+        // great arch in its raised panel
+        w.me.arch_wall(f, 13.6, 14.6, 11.0, 6.0, 12.0, 3.2, 40, k, k)
+        for j in 0..4u32 {
+            let e = 0.10 + 0.24 * j.to_f32()
+            arch_ring(mut w.me, f, 11.0 + e * 2.0, 6.0, 12.0 + e * 1.2, 0.15, 0.17 - 0.03 * j.to_f32(), 40, if j == 1 { d } else { k })
         }
-        w.me.box(f, -side, -side + 0.35, 0.0, 20.0, 0.0, 0.16, trim, mesh.PZ | mesh.PX | mesh.NX)
-        w.me.box(f, side - 0.35, side, 0.0, 20.0, 0.0, 0.16, trim, mesh.PZ | mesh.PX | mesh.NX)
-        course(mut w, f, side, 19.4, 0.30, 0.16, 0, trim)
+        w.me.lathe(f.moved(0.0, 13.1, 0.10), [0.02, -0.55, 0.16, -0.45, 0.24, -0.15, 0.20, 0.1, 0.30, 0.2, 0.28, 0.32, 0.10, 0.5, 0.05, 0.75, 0.001, 0.9], 12, d)
         for s in 0..2u32 {
-            let x = (s.to_f32() - 0.5) * 10.6
-            let e = mesh.Fr { o: f.at(x, 16.6, 0.0), r: f.r, u: f.n, n: f.u.mul(-1.0) }
-            w.me.lathe(e, [0.75, 0.0, 0.72, 0.10, 0.55, 0.10, 0.48, 0.2, 0.30, 0.16, 0.22, 0.28, 0.001, 0.32], 18, trim)
+            let x = (s.to_f32() - 0.5) * 9.2
+            let e = mesh.Fr { o: f.at(x, 12.3, 0.0), r: f.r, u: f.n, n: f.u.mul(-1.0) }
+            w.me.lathe(e, [0.78, 0.0, 0.76, 0.12, 0.64, 0.12, 0.60, 0.05], 28, d)
+            w.me.lathe(e, [0.24, 0.05, 0.20, 0.17, 0.10, 0.2, 0.001, 0.21], 14, d)
+            for i in 0..12u32 {
+                let a = i.to_f32() / 12.0 * std.f32.TAU
+                w.me.rod(e.at(std.f32.cos(a) * 0.26, 0.09, std.f32.sin(a) * 0.26), e.at(std.f32.cos(a) * 0.56, 0.07, std.f32.sin(a) * 0.56), 0.035, 0.075, 5, d)
+            }
+            // side bay: pilaster strips and four windows, one above the other
+            let g = f.moved((s.to_f32() - 0.5) * 2.0 * 8.75, 0.0, -0.05)
+            let hs = [0.0f32, 2.75, 7.0, 10.6]
+            let he = [2.75f32, 7.0, 10.6, 14.6]
+            for i in 0..4u64 { niche(mut w, g.moved(0.0, hs[i], 0.0), he[i] - hs[i], i > 1, k, d) }
+            for i in 0..5u32 {
+                let x2 = [-1.95f32, -1.55, -1.12, 1.12, 1.55][i.to_u64()] * (if s == 0 { -1.0 } else { 1.0 })
+                w.me.box(g, x2 - 0.10, x2 + 0.10, 0.0, 14.6, -0.05, 0.16, k, mesh.PZ | mesh.PX | mesh.NX)
+            }
+            w.me.panel(g, -2.2, 0.0, -0.95, 14.6, 0.0, k)
+            w.me.panel(g, 0.95, 0.0, 2.2, 14.6, 0.0, k)
         }
-        // first gallery
-        course(mut w, f, side, 21.0, 0.42, 0.75, 26, trim)
-        course(mut w, f, side, 21.42, 0.20, 0.95, 0, trim)
-        arcade(mut w, f.moved(0.0, 0.0, 0.25), side, 21.62, 4.5, 7, 0.60, 1.5, k, 14)
-        course(mut w, f.moved(0.0, 0.0, 0.25), side, 26.5, 0.36, 0.70, 30, trim)
-        // upper arcade and balustrade
-        arcade(mut w, f.moved(0.0, 0.0, 0.1), side, 26.9, 2.0, 16, 0.62, 0.9, k, 8)
-        course(mut w, f.moved(0.0, 0.0, 0.1), side, 29.3, 0.30, 0.60, 34, trim)
-        jali(mut w, f.moved(0.0, 0.0, 0.35), side, 29.6, 1.9, 13, trim)
-        // clock over the arch
-        let g = f.moved(0.0, 23.6, 0.55)
+        // leaf brackets, the walking ledge and its carved bands
+        leaves(mut w, f.moved(0.0, 14.95, 0.34), side, 0.0, -0.62, 38, d)
+        course(mut w, f, side, 14.95, 0.30, 0.42, 0, k)
+        course(mut w, f, side, 15.25, 0.34, 0.74, 74, d)
+        course(mut w, f, side, 15.59, 0.30, 0.60, 0, k)
+        course(mut w, f, side, 15.89, 0.22, 0.82, 0, d)
+        // seven-arched gallery
+        let ga = f.moved(0.0, 16.1, 0.05)
+        let s7 = 2.0 * side / 7.0
+        for i in 0..7u32 {
+            let g = ga.moved(-side + s7 * (i.to_f32() + 0.5), 0.0, 0.0)
+            w.me.arch_wall(g, s7, 4.0, 1.86, 1.45, 2.75, 1.1, 18, k, k)
+            for j in 0..2u32 { arch_ring(mut w.me, g, 1.86 + 0.30 * j.to_f32(), 1.45, 2.75 + 0.20 * j.to_f32(), 0.11, 0.13 - 0.05 * j.to_f32(), 18, if j == 0 { d } else { k }) }
+            for z in 0..2u32 {
+                let x = (z.to_f32() - 0.5) * 1.5
+                let e = mesh.Fr { o: g.at(x, 3.05, 0.0), r: g.r, u: g.n, n: g.u.mul(-1.0) }
+                w.me.lathe(e, [0.20, 0.0, 0.19, 0.07, 0.09, 0.08, 0.001, 0.13], 12, d)
+                w.me.box(g, x * 1.86 - 0.05, x * 1.86 + 0.05, 1.5, 3.6, 0.0, 0.07, d, mesh.PZ | mesh.PX | mesh.NX)
+            }
+            w.me.box(g, -s7 * 0.5, s7 * 0.5, 3.52, 3.62, 0.0, 0.10, d, mesh.PZ | mesh.PY | mesh.NY)
+            for z in 0..2u32 {   // pier capitals
+                let x = (z.to_f32() * 2.0 - 1.0) * (s7 * 0.5 - 0.22)
+                w.me.box(g, x - 0.26, x + 0.26, 1.18, 1.32, -0.1, 0.14, d, mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+                w.me.box(g, x - 0.30, x + 0.30, 1.32, 1.46, -0.1, 0.19, k, mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+                w.me.box(g, x - 0.24, x + 0.24, 0.0, 0.24, -0.1, 0.12, k, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+            }
+            w.me.box(g, -0.93, 0.93, 0.0, 0.42, -0.5, -0.3, k, mesh.PZ | mesh.PY)
+        }
+        w.me.panel(ga, -side, 0.0, side, 4.0, -3.4, kit.mat(kit.DIRTY, 0x6d6152))
+        // the clock, white with black numerals, closes the middle arch
+        let g = ga.moved(0.0, 1.42, 0.10)
+        w.me.panel(ga, -0.93, 0.0, 0.93, 2.7, -0.25, k)
         let e = mesh.Fr { o: g.o, r: g.r, u: g.n, n: g.u.mul(-1.0) }
-        w.me.lathe(e, [0.98, -0.6, 0.98, 0.10, 0.86, 0.12, 0.84, 0.06], 28, kit.metal(0x2a2622))
-        w.me.lathe(e, [0.85, 0.05, 0.001, 0.055], 28, kit.plain(0xf1ecdc, mesh.GLOSS))
-        w.me.box(g, -0.025, 0.025, 0.0, 0.62, 0.06, 0.08, kit.plain(0x14110f, 0), mesh.PZ)
-        w.me.box(g, 0.0, 0.42, -0.03, 0.03, 0.06, 0.08, kit.plain(0x14110f, 0), mesh.PZ)
-        // vault piers behind the arch
-        let i = t.moved(0.0, 0.0, half - 2.6)
-        w.me.panel(i.turn(2), -side, 0.0, -5.5, 20.0, 0.0, k)
-        w.me.panel(i.turn(2), 5.5, 0.0, side, 20.0, 0.0, k)
-        minaret(mut w, t.at(half, 0.0, half), k)
-        // roof mosque's corner cupolas
-        let d = t.moved(3.6, 30.6, 3.6)
-        w.me.lathe(d, [0.95, -1.0, 0.95, 1.4, 1.25, 1.5, 1.2, 1.7, 0.95, 1.8, 1.2, 2.4, 1.2, 3.0, 0.85, 3.7, 0.3, 4.2, 0.08, 4.6, 0.001, 5.4], 16, k)
+        let ink = kit.plain(0x15120f, 0)
+        w.me.lathe(e, [0.84, -0.4, 0.84, 0.04, 0.80, 0.09, 0.74, 0.09, 0.73, 0.04], 36, ink)
+        w.me.lathe(e, [0.735, 0.03, 0.001, 0.035], 36, kit.plain(0xf6f3ea, mesh.GLOSS))
+        for i in 0..12u32 {
+            let a = i.to_f32() / 12.0 * std.f32.TAU
+            w.me.rod(g.at(std.f32.cos(a) * 0.50, std.f32.sin(a) * 0.50, 0.045), g.at(std.f32.cos(a) * 0.67, std.f32.sin(a) * 0.67, 0.045), 0.022, 0.035, 4, ink)
+        }
+        w.me.rod(g.at(0.05, -0.08, 0.055), g.at(-0.32, 0.38, 0.055), 0.018, 0.018, 4, ink)
+        w.me.rod(g.at(-0.04, -0.04, 0.055), g.at(0.30, 0.16, 0.055), 0.026, 0.026, 4, ink)
+        // brackets with hanging buds, then the dentilled cornice
+        for i in 0..21u32 {
+            let x = -side + 2.0 * side * (i.to_f32() + 0.5) / 21.0
+            let g2 = f.moved(x, 20.1, 0.05)
+            w.me.box(g2, -0.10, 0.10, -0.05, 0.72, 0.0, 0.52, k, mesh.PZ | mesh.PX | mesh.NX | mesh.NY)
+            w.me.lathe(g2.moved(0.0, -0.42, 0.40), [0.001, -0.10, 0.09, 0.0, 0.14, 0.14, 0.09, 0.30, 0.13, 0.36, 0.13, 0.44], 8, d)
+            let g3 = g2.moved(side / 21.0, 0.0, 0.0)
+            if i < 20 { w.me.arch_wall(g3.moved(0.0, 0.0, 0.10), 0.84, 0.72, 0.62, 0.10, 0.50, 0.12, 8, d, d) }
+        }
+        w.me.panel(f, -side, 20.1, side, 20.85, 0.04, d)
+        course(mut w, f, side, 20.85, 0.26, 0.62, 0, k)
+        course(mut w, f, side, 21.11, 0.36, 0.74, 60, d)
+        course(mut w, f, side, 21.47, 0.22, 0.92, 0, k)
+        // upper arcade, stepped back, half its arches latticed
+        let u = f.moved(0.0, 21.7, -0.35)
+        let s16 = 2.0 * side / 16.0
+        for i in 0..16u32 {
+            let g4 = u.moved(-side + s16 * (i.to_f32() + 0.5), 0.0, 0.0)
+            w.me.arch_wall(g4, s16, 1.95, 0.84, 0.72, 1.28, 0.35, 10, k, k)
+            arch_ring(mut w.me, g4, 0.84, 0.72, 1.28, 0.07, 0.05, 10, d)
+            if i % 3 != 0 { lattice(mut w, g4.moved(0.0, 0.0, -0.22), 0.84, 1.22, 0.018, k) }
+        }
+        w.me.panel(u, -side, 0.0, side, 1.95, -1.6, kit.mat(kit.DIRTY, 0x554b40))
+        course(mut w, u, side, 1.95, 0.16, 0.30, 0, k)
+        course(mut w, u, side, 2.11, 0.24, 0.62, 0, d)
+        screen(mut w, u.moved(0.0, 0.0, 0.18), side, 2.42, 1.95, 14, k)
+        // inner chamber seen through the arches
+        let i2 = t.moved(0.0, 0.0, half - 3.2)
+        w.me.panel(i2.turn(2), -side, 0.0, -5.5, 14.6, 0.0, k)
+        w.me.panel(i2.turn(2), 5.5, 0.0, side, 14.6, 0.0, k)
+        w.me.panel(i2.turn(2), -5.5, 12.0, 5.5, 14.6, 0.0, k)
+        minaret(mut w, t.at(13.1, 0.0, 13.1), k, d)
+        // little turrets on the roof
+        let r = t.moved(6.2, 26.0, 6.2)
+        w.me.lathe(r, [0.45, -2.0, 0.45, 0.6, 0.62, 0.66, 0.62, 0.8, 0.42, 0.86, 0.42, 1.6, 0.60, 1.66, 0.58, 1.78, 0.42, 1.84, 0.56, 2.1, 0.55, 2.4, 0.36, 2.7, 0.10, 2.9, 0.05, 3.4, 0.001, 3.9], 14, d)
     }
-    let v = b.moved(0.0, 20.0, 0.0)
-    w.me.quad(v.at(-side - 2.0, 0.0, -side - 2.0), v.r.mul(side * 2.0 + 4.0), v.n.mul(side * 2.0 + 4.0), k)
-    w.me.quad(b.at(-half, 29.4, half), b.r.mul(half * 2.0), b.n.mul(-half * 2.0), kit.mat(kit.ROOF, 0xc8bca6))
-    // small mosque on the western half of the roof
-    let mq = b.moved(-1.5, 29.4, 0.0)
-    w.me.cbox(mq, -4.5, 3.2, 0.0, 3.4, -5.0, 5.0, 0.05, k)
-    for q in 0..5u32 { w.me.arch_wall(mq.turn(1).moved(-4.0 + 2.0 * q.to_f32(), 0.0, 3.25), 2.0, 3.3, 1.4, 1.5, 2.8, 0.02, 10, trim, trim) }
-    w.me.box(b, -11.5, 11.5, 0.0, 0.5, -11.5, 11.5, kit.mat(kit.DIRTY, 0xb0a898), mesh.SIDES | mesh.PY)
+    let v = b.moved(0.0, 14.5, 0.0)
+    w.me.quad(v.at(-half, 0.0, -half), v.r.mul(half * 2.0), v.n.mul(half * 2.0), k)
+    w.me.quad(b.at(-half, 21.65, half), b.r.mul(half * 2.0), b.n.mul(-half * 2.0), kit.mat(kit.ROOF, 0xc8bca6))
+    // the mosque on the roof and its ribbed dome
+    let mq = b.moved(6.6, 21.7, -5.4)
+    w.me.cbox(mq, -3.0, 3.0, 0.0, 4.4, -3.4, 3.4, 0.05, k)
+    w.me.lathe(mq, [2.0, 4.4, 2.0, 4.8, 2.1, 4.9, 1.95, 5.0], 32, d)
+    for i in 0..20u32 {
+        let a = i.to_f32() / 20.0 * std.f32.TAU
+        let prev = mq.at(std.f32.cos(a) * 1.72, 5.0, std.f32.sin(a) * 1.72)
+        for j in 1..=6u32 {
+            let ph = j.to_f32() / 6.0 * 1.45
+            let rr = 1.86 * std.f32.cos(ph) + 0.10 * std.f32.sin(ph * 2.0)
+            let q = mq.at(std.f32.cos(a) * rr, 5.0 + 1.75 * std.f32.sin(ph), std.f32.sin(a) * rr)
+            w.me.rod(prev, q, 0.34 * (1.0 - 0.13 * (j - 1).to_f32()), 0.34 * (1.0 - 0.13 * j.to_f32()), 7, d)
+            prev = q
+        }
+    }
+    w.me.lathe(mq, [0.5, 6.7, 0.55, 6.85, 0.24, 7.0, 0.42, 7.3, 0.40, 7.6, 0.1, 7.9, 0.04, 8.4, 0.001, 9.2], 14, d)
+    w.me.box(b, -17.2, 17.2, 0.0, 0.45, -17.2, 17.2, kit.mat(kit.DIRTY, 0xb0a898), mesh.SIDES | mesh.PY)
     w.me.dens = keep
 }
 

@@ -55,6 +55,9 @@ const NOCHART: u32 = 0xffffffff
 
 pub fn Mesh.new() -> Mesh { Mesh { v: [], r: [], charts: [], io: [], ia: [], id: [], chunks: [] } }
 
+/// An empty mesh with room set aside, for one that is known to grow large.
+pub fn Mesh.roomy(nv: u64, ni: u64) -> Mesh { Mesh { v: Vec.with_capacity<Vtx>(nv), r: [], charts: [], io: Vec.with_capacity<u32>(ni), ia: [], id: [], chunks: [] } }
+
 pub fn Fr.yaw(o: m.V3, a: f32) -> Fr {
     let c = std.f32.cos(a)
     let s = std.f32.sin(a)

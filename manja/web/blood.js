@@ -23,15 +23,21 @@ export async function load(bytes) {
   return api;
 }
 
+/** Hands the rigged figures over: vertices and clips as floats, then indices, then a table saying what is where. */
+export function giveFolk(b, h, name, meta, bin) {
+  const f = b.alloc(meta.nf * 4), i = b.alloc(meta.ni * 4); b.u8(f, meta.nf * 4).set(new Uint8Array(bin, 0, meta.nf * 4)); b.u8(i, meta.ni * 4).set(new Uint8Array(bin, meta.nf * 4, meta.ni * 4));
+  const t = [meta.bones.length, meta.figures.length, meta.clips.length, ...meta.parent.map((p) => p >>> 0)]; for (const g of meta.figures) { for (const l of g.lods) t.push(l.v, l.nv, l.i, l.ni, l.na); t.push(g.joints, g.layer); } for (const c of meta.clips) t.push(c.f, c.n, Math.round(c.dur * 1000), c.loop);
+  const p = b.alloc(t.length * 4); b.u32(p, t.length).set(t); b.guard(() => b.x[name](h, f, meta.nf, i, meta.ni, p, t.length));
+}
 /** Builds the city in Blood and copies the finished buffers out. */
-export function buildCity(b, props, propsBin, people, peopleBin) {
+export function buildCity(b, props, propsBin, folk, folkBin) {
   const x = b.x;
   return b.guard(() => {
     const h = x.manja_new();
-    for (const [list, propsBin_] of [[props, propsBin], [people, peopleBin]]) for (const p of list) {
+    giveFolk(b, h, 'manja_folk', folk, folkBin); for (const p of props) {
       const v = b.alloc(p.nv * 32), i = b.alloc(p.ni * 4);
-      b.u8(v, p.nv * 32).set(new Uint8Array(propsBin_, p.v, p.nv * 32));
-      b.u8(i, p.ni * 4).set(new Uint8Array(propsBin_, p.i, p.ni * 4));
+      b.u8(v, p.nv * 32).set(new Uint8Array(propsBin, p.v, p.nv * 32));
+      b.u8(i, p.ni * 4).set(new Uint8Array(propsBin, p.i, p.ni * 4));
       x.manja_prop(h, v, p.nv * 8, i, p.ni);
     }
     x.manja_build(h);
@@ -62,12 +68,12 @@ export function buildCity(b, props, propsBin, people, peopleBin) {
 /** The playing half: its own small instance, fed only the colliders, cables and spots. */
 export function makeGame(b, lev) {
   const x = b.x, lp = b.alloc(lev.data.length * 4); b.f32(lp, lev.data.length).set(lev.data);
-  const h = b.guard(() => x.manja_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 90000, MI = 260000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4);
+  const h = b.guard(() => x.manja_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 200000, MI = 900000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4);
   return {
     b, h,
     tick(i, dt) { b.f32(ip, 8).set([i.mx || 0, i.mz || 0, i.yaw || 0, i.pitch || 0, i.jump ? 1 : 0, i.duck ? 1 : 0, i.auto ? 1 : 0, i.clock ? 1 : 0]); b.guard(() => x.manja_game_tick(h, ip, 8, dt)); },
-    peek() { b.guard(() => x.manja_game_peek(h, op, 28)); return b.f32(op, 28).slice(); },
-    reset() { x.manja_game_reset(h); }, respawn() { x.manja_game_respawn(h); },
+    peek() { b.guard(() => x.manja_game_peek(h, op, 30)); return b.f32(op, 30).slice(); },
+    setFolk(meta, bin) { giveFolk(b, h, 'manja_game_folk', meta, bin); }, reset() { x.manja_game_reset(h); }, respawn() { x.manja_game_respawn(h); },
     setHand(ab) { const p = b.alloc(ab.byteLength); b.u8(p, ab.byteLength).set(new Uint8Array(ab)); const n = ab.byteLength >> 2; b.guard(() => x.manja_game_hand(h, p, n, p, n)); },
     /** Rebuild the moving geometry, hand it to the renderer and return the camera. */
     draw(gfx, dt) {

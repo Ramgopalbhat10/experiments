@@ -762,7 +762,7 @@ def main():
     except Err as e: print('bloodlite:', e, file=sys.stderr); sys.exit(1)
     if dead: print('bloodlite: unused:', ' '.join(dead), file=sys.stderr)
     cf = keep or tempfile.mktemp('.c'); open(cf, 'w').write(src)
-    cmd = ['clang', '--target=wasm32', '-O3', '-msimd128', '-mbulk-memory', '-ffp-contract=off', '-fno-strict-aliasing', '-nostdlib', '-ffreestanding', '-std=gnu17', '-w', '-Wl,--no-entry', '-Wl,-z,stack-size=1048576', '-Wl,--export=blood_last_trap_code', '-Wl,--export=blood_alloc', '-Wl,--export=blood_free', '-Wl,--export-memory', '-Wl,--initial-memory=67108864', '-Wl,--max-memory=2147483648', '-o', out, cf]
+    cmd = ['clang', '--target=wasm32', '-O3', '-msimd128', '-mbulk-memory', '-ffp-contract=off', '-fno-strict-aliasing', '-nostdlib', '-ffreestanding', '-std=gnu17', '-w', '-Wl,--no-entry', '-Wl,-z,stack-size=1048576', '-Wl,--export=blood_last_trap_code', '-Wl,--export=blood_alloc', '-Wl,--export=blood_free', '-Wl,--export-memory', '-Wl,--initial-memory=67108864', '-Wl,--max-memory=4294967296', '-o', out, cf]
     r = subprocess.run(cmd)
     if r.returncode: sys.exit(1)
     if tests: print('\n'.join(f'{i}\t{t.name}' for i, t in enumerate(c.tests)))

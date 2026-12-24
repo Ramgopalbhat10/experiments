@@ -13,9 +13,9 @@ def get(u, f):
     return p
 def files(n): return json.load(open(get('https://api.polyhaven.com/files/'+n, n+'.files.json')))
 # name, neutralise: divide out the mean colour so that a paint tint can be applied in the shader
-TEX = [('painted_plaster_wall', 1), ('beige_wall_001', 1), ('grey_plaster_02', .8), ('damaged_plaster', 0), ('rough_plaster_brick_04', 0),
-       ('concrete_wall_008', .7), ('dirty_concrete', .5), ('concrete_floor_02', .55), ('cracked_concrete_02', .6), ('red_brick', 0),
-       ('asbestos_sheet', .5), ('rusty_metal_02', 0), ('green_metal_rust', 1), ('worn_shutter', .8), ('old_mosaic_floor', .5),
+TEX = [('painted_plaster_wall', 1), ('beige_wall_001', 1), ('white_rough_plaster', .55), ('concrete_wall_003', .45), ('wall_bricks_plaster', 0),
+       ('concrete_wall_008', .7), ('white_plaster_02', .6), ('brushed_concrete_2', .6), ('cracked_concrete_02', .6), ('brick_wall_006', 0),
+       ('asbestos_sheet', .5), ('rusty_metal_02', 0), ('green_metal_rust', 1), ('worn_shutter', .8), ('patterned_brick_floor_02', .15),
        ('weathered_planks', .3), ('rough_linen', 1), ('asphalt_02', 0), ('palm_bark', 0), ('blue_plaster_weathered', 0), ('corrugated_iron_02', .3)]
 def tex():
     meta = []

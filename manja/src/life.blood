@@ -12,13 +12,16 @@ pub fn guide_y(z: f32) -> f32 {
             return (p.y + extra(i - 1, p.z0)) * (1.0 - t) + (l.y + extra(i, l.z1)) * t
         }
     }
-    town.stop(town.STOPS - 1).y + 2.6
+    // down the scaffold and out into the road
+    let y = 10.4f32
+    y -= 3.1 * std.f32.smoothstep(-246.0, -249.0, z)
+    y -= 3.1 * std.f32.smoothstep(-252.5, -255.5, z)
+    y - 4.2 * std.f32.smoothstep(-259.5, -265.0, z)
 }
 priv fn extra(i: u32, z: f32) -> f32 {
     match i {
         5 => std.f32.smoothstep(-105.0, -110.0, z) * 2.6,
         7 => std.f32.smoothstep(-171.0, -175.0, z) * 1.5,
-        10 => std.f32.smoothstep(-235.5, -240.0, z) * 2.7,
         _ => 0.0,
     }
 }

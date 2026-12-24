@@ -8,7 +8,7 @@ window.ready = (async () => {
   c.width = innerWidth; c.height = innerHeight;
   const b = await load(await B('manja.wasm')); const g = await createGfx(c, A);
   const p = b.alloc(512 * 512 * 4); b.x.manja_noise(p, 512 * 512 * 4, 512); g.setNoise(b.u8(p, 512 * 512 * 4), 512);
-  const w = buildCity(b, await J(A + 'props.json'), await B(A + 'props.bin'), await J(A + 'people.json'), await B(A + 'people.bin')); g.setWorld(w);
+  const w = buildCity(b, await J(A + 'props.json'), await B(A + 'props.bin'), await J(A + 'folk.json'), await B(A + 'folk.bin')); g.setWorld(w);
   g.q.static = true;
   const lm = await fetch(A + 'lm.json'); if (lm.ok) { const m = await lm.json(); const im = async (n) => createImageBitmap(await (await fetch(A + n)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (m.w === w.lw && m.h === w.lh && m.nv === w.nv) g.setLightmap(await im('lm.webp'), await im('lmv.webp'), await im('lmp.webp'), await im('lmpv.webp'), m.max); else console.log('stale lightmap'); }
   window.g = g;

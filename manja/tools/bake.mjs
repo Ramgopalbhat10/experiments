@@ -15,13 +15,13 @@ Image.fromarray(a[v:,:,:3]).save(o+'lmp.webp',lossless=True,method=3);Image.from
   fs.writeFileSync(A + 'lm.json', JSON.stringify({ ...meta, max: TOP, spp })); console.log('baked', meta, ((Date.now() - t) / 1000).toFixed(0) + ' s');
 } else {
   const { i, n } = workerData; const b = await load(fs.readFileSync(root + 'web/manja.wasm')); const ab = (f) => { const x = fs.readFileSync(A + f); return x.buffer.slice(x.byteOffset, x.byteOffset + x.length); };
-  const c = buildCity(b, JSON.parse(fs.readFileSync(A + 'props.json')), ab('props.bin'), JSON.parse(fs.readFileSync(A + 'people.json')), ab('people.bin')); const sky = JSON.parse(fs.readFileSync(A + 'sky.json')), tex = JSON.parse(fs.readFileSync(A + 'tex/meta.json'));
+  const c = buildCity(b, JSON.parse(fs.readFileSync(A + 'props.json')), ab('props.bin'), JSON.parse(fs.readFileSync(A + 'folk.json')), ab('folk.bin')); const sky = JSON.parse(fs.readFileSync(A + 'sky.json')), tex = JSON.parse(fs.readFileSync(A + 'tex/meta.json'));
   const h16 = new Uint16Array(ab('env.bin')), half = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e ? s * 2 ** (e - 15) * (1 + m / 1024) : s * 2 ** -14 * m / 1024; };
   const W = 256, H = 128, sp = b.alloc(W * H * 12), s = new Float32Array(W * H * 3); for (let k = 0; k < W * H; k++) for (let q = 0; q < 3; q++) s[k * 3 + q] = half(h16[k * 4 + q]); b.f32(sp, s.length).set(s);
   // mean albedo a paint tint is multiplied by: neutral layers are normalised in the shader, scans keep their own colour
-  const raw = new Set([3, 4, 9, 11, 17, 18, 19]), mp = b.alloc(48 * 12), m = new Float32Array(144).fill(1); tex.forEach((t, k) => { if (raw.has(k)) m.set(t.mean, k * 3); }); m.fill(.02, 66, 69); m.fill(.35, 96, 141); b.f32(mp, 144).set(m);
+  const raw = new Set([3, 4, 9, 11, 17, 18, 19]), NM = 90 * 3, mp = b.alloc(NM * 4), m = new Float32Array(NM).fill(1); tex.forEach((t, k) => { if (raw.has(k)) m.set(t.mean, k * 3); }); m.fill(.02, 66, 69); m.fill(.35, 72); b.f32(mp, NM).set(m);
   const az = Math.atan2(-Math.sin(65 * Math.PI / 180), -Math.cos(65 * Math.PI / 180)), el = sky.el * Math.PI / 180, up = b.alloc(24); b.f32(up, 6).set([Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az), ...sky.E_sun]);
-  let t = Date.now(); const nodes = b.guard(() => b.x.manja_bake_init(c.h, sp, s.length, W, mp, 144, up, 6)); if (!i) parentPort.postMessage({ log: `bvh ${nodes} nodes ${Date.now() - t} ms, ${c.charts} charts, atlas ${c.lw}x${c.lh}` });
+  let t = Date.now(); const nodes = b.guard(() => b.x.manja_bake_init(c.h, sp, s.length, W, mp, NM, up, 6)); if (!i) parentPort.postMessage({ log: `bvh ${nodes} nodes ${Date.now() - t} ms, ${c.charts} charts, atlas ${c.lw}x${c.lh}` });
   const nb = c.lw * c.lh * 4, op = b.alloc(nb); b.u8(op, nb).fill(0); t = Date.now(); const S = 64; // slices, for progress
   for (let q = 0; q < S; q++) { b.guard(() => b.x.manja_bake(c.h, 0, i + q * n, n * S, spp, TOP, op, nb)); if (!i && q % 8 === 0) parentPort.postMessage({ log: `charts ${q + 1}/${S} ${((Date.now() - t) / 1000).toFixed(0)} s` }); }
   t = Date.now(); for (let q = 0; q < S; q++) b.guard(() => b.x.manja_bake(c.h, 1, i + q * n, n * S, spp, TOP, op, nb)); if (!i) parentPort.postMessage({ log: `points ${((Date.now() - t) / 1000).toFixed(0)} s` });

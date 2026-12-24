@@ -4,7 +4,7 @@ namespace town
 
 pub const STOPS: u32 = 11
 pub const END_Z: f32 = -246.0
-pub const MINAR_Z: f32 = -332.0
+pub const MINAR_Z: f32 = -352.0
 
 pub fn stop(i: u32) -> city.Lot {
     match i {
@@ -18,7 +18,10 @@ pub fn stop(i: u32) -> city.Lot {
         7 => city.Lot { x0: -10.0, x1: 3.0, z0: -178.5, z1: -162.4, y: 9.8 },
         8 => city.Lot { x0: -4.0, x1: 10.0, z0: -199.0, z1: -182.3, y: 12.4 },
         9 => city.Lot { x0: -8.5, x1: 5.5, z0: -221.5, z1: -203.0, y: 7.6 },
-        _ => city.Lot { x0: -9.5, x1: 9.5, z0: END_Z, z1: -225.0, y: 10.4 },
+        10 => city.Lot { x0: -9.5, x1: 9.5, z0: END_Z, z1: -225.0, y: 10.4 },
+        // then the road itself: the lane down to the plaza, and the plaza
+        11 => city.Lot { x0: -9.0, x1: 9.0, z0: -300.0, z1: -262.0, y: 0.0 },
+        _ => city.Lot { x0: -14.0, x1: 14.0, z0: -341.0, z1: -303.0, y: 0.0 },
     }
 }
 /// The tall blank wall that carries the wall run between stops 3 and 4.
@@ -51,7 +54,7 @@ pub fn route(mut w: kit.World) {
     let paints = [0xe6d8b4u32, 0xe9e2d2, 0xa9c8c0, 0xdab9a2, 0xe8e0cc, 0xcbd3bb, 0xf0e6cf, 0xaac0cc, 0xdfc894, 0xe7dccb, 0xe3dac4]
     for i in 0..STOPS {
         let q = i.to_u64()
-        st[q].wall = mesh.Mat { wear: 80 + (i * 37) % 90, reveal: kit.DIRTY, ..kit.mat(if i % 3 == 2 { kit.GREY } else { kit.PAINT }, paints[q]) }
+        st[q].wall = mesh.Mat { wear: 40 + (i * 37) % 70, reveal: if i % 2 == 0 { kit.DIRTY } else { kit.BRICKY }, ..kit.mat([kit.PAINT, kit.BROKEN, kit.GREY, kit.PAINT, kit.SMOOTH, kit.PAINT, kit.BROKEN, kit.PAINT, kit.GREY, kit.PAINT, kit.BROKEN][q], paints[q]) }
         let sides = [0u32, 4, 16, 0, 64, 1, 0, 0, 8, 0, 0][q]
         w.me.dens = 5.0
         city.building(mut w, stop(i), 0, sides, st[q], false, mut r)
@@ -216,10 +219,10 @@ pub fn route(mut w: kit.World) {
 
     // 10: the last terrace, over the plaza.
     l = stop(10)
-    rim(mut w, l, st[1].wall, 0.0, 0.95, 0.95)
-    city.mumty(mut w, put(l, 5.6, -240.0), 3.6, 4.0, 2.6, st[1], 3)
-    steps(mut w, put(l, 2.4, -236.6), 1.9, 8, 0.33, 0.42, step)
-    w.block(put(l, 2.4, -241.0), -1.4, 1.4, 0.0, 2.64, -1.0, 1.04, mesh.Mat { g1: 0.8, ..st[1].wall }, kit.STONE)
+    rim(mut w, l, st[1].wall, 0.0, 0.0, 0.95)
+    city.parapet(mut w, l.x0, l.z0 + 0.09, 4.3, l.z0 + 0.09, l.y, 0.95, st[1].wall)
+    city.parapet(mut w, 8.6, l.z0 + 0.09, l.x1, l.z0 + 0.09, l.y, 0.95, st[1].wall)
+    city.mumty(mut w, put(l, -4.4, -241.0), 3.6, 4.0, 2.6, st[1], 1)
     city.paint(mut w, m.v(-6.2, l.y, -231.0), m.v(3.6, 0.0, 0.0), m.v(0.0, 0.0, -3.6), 0.25, 0.625, 0.5, 0.875)
     w.tank_stand(put(l, -8.4, -228.0), 1.3, 0x17181a)
     w.tank_stand(put(l, -8.4, -230.0), 1.3, 0x17181a)
@@ -236,10 +239,26 @@ pub fn route(mut w: kit.World) {
     for i in 0..14u64 {
         if ys[i] == 0.0 { continue }
         let p = m.v(crowd[i * 4], ys[i], crowd[i * 4 + 1])
-        people.person(mut w, mesh.Fr.yaw(p, crowd[i * 4 + 3]), crowd[i * 4 + 2].to_u32())
+        folk.still(mut w, mesh.Fr.yaw(p, crowd[i * 4 + 3]), match crowd[i * 4 + 2].to_u32() { 1 => folk.KITE, 2 => folk.POINT, _ => folk.STAND })
         w.solid(mesh.Fr.yaw(p, 0.0), -0.22, 0.22, 0.0, 1.6, -0.22, 0.22, kit.WOOD)
         if crowd[i * 4 + 2] == 1.0 { w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a: crowd[i * 4 + 3] }) }
     }
+    for i in 0..STOPS {
+        let l = stop(i)
+        let zc = (l.z0 + l.z1) / 2.0
+        let hz = (l.z1 - l.z0) / 2.0 - 0.6
+        w.rubble(put(l, l.x0 + 0.42, zc), 0.20, hz, 90)
+        w.rubble(put(l, l.x1 - 0.42, zc), 0.20, hz, 90)
+        let pipe = kit.plain(if i % 2 == 0 { 0xcfccc2 } else { 0x8a8d8c }, mesh.GLOSS)
+        w.me.rod(m.v(l.x0 + 0.24, l.y + 0.07, l.z0 + 0.3), m.v(l.x0 + 0.24, l.y + 0.07, l.z1 - 0.3), 0.024, 0.024, 8, pipe)
+        w.me.rod(m.v(l.x1 - 0.24, l.y + 0.16, l.z0 + 0.3), m.v(l.x1 - 0.24, l.y + 0.16, l.z1 - 0.3), 0.016, 0.016, 7, kit.plain(0x2a2c30, 0))
+        for j in 0..(hz / 1.2).to_u32() { w.me.box(put(l, l.x0 + 0.24, l.z0 + 0.8 + 2.4 * j.to_f32()), -0.06, 0.06, 0.0, 0.045, -0.04, 0.04, kit.mat(kit.BRICK, 0xe8c8b8), mesh.SIDES | mesh.PY) }
+    }
+    w.solar(put(stop(1), 3.4, -30.4).rot(-0.2))
+    w.aerial(put(stop(0), -5.9, 1.4), 3.4)
+    w.aerial(put(stop(6), 6.3, -157.0).rot(0.6), 3.6)
+    w.aerial(put(stop(8), -3.4, -197.4).rot(1.1), 3.2)
+    w.aerial(put(stop(10), 8.6, -243.0).rot(0.3), 3.4)
     w.me.dens = 4.0
 }
 
@@ -318,7 +337,12 @@ priv fn fit(mut l: city.Lot) -> bool {
     let dx = (l.x0.max(-l.x1)).max(0.0)
     let dz = ((l.z0 - MINAR_Z).max(MINAR_Z - l.z1)).max(0.0)
     if dx * dx + dz * dz < 52.0 * 52.0 { return false }
-    !(l.x1 > -9.0 && l.x0 < 9.0 && l.z1 < -240.0)
+    if l.x1 > -9.0 && l.x0 < 9.0 && l.z1 < -240.0 {
+        // houses line the lane to the plaza
+        if l.x0 + l.x1 < 0.0 { l.x1 = -9.0 } else { l.x0 = 9.0 }
+        if l.x1 - l.x0 < 4.2 { return false }
+    }
+    true
 }
 
 pub fn neighbours(mut w: kit.World) {
@@ -344,12 +368,18 @@ pub fn neighbours(mut w: kit.World) {
             if lod < 2 && r.chance(0.42) {
                 let p = m.v((l.x0 + l.x1) / 2.0 + r.r(-2.0, 2.0), l.y, (l.z0 + l.z1) / 2.0 + r.r(-2.0, 2.0))
                 let a = r.r(0.0, 6.28)
-                people.person(mut w, mesh.Fr.yaw(p, a), 1)
+                folk.still(mut w, mesh.Fr.yaw(p, a), folk.KITE)
                 w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a })
-                if r.chance(0.8) { people.person(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), 2) }
+                if r.chance(0.8) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), folk.POINT) }
             }
         }
         z -= deep + (if r.chance(0.5) { r.r(2.4, 3.6) } else { 0.6 })
+    }
+    for i in 0..150u32 {
+        let side = if (i & 1) == 0 { -1.0f32 } else { 1.0 }
+        let a = m.v(side * r.r(9.0, 34.0), r.r(9.0, 12.5), 20.0 - 1.85 * i.to_f32() + r.r(-3.0, 3.0))
+        let b = a.add(m.v(side * r.r(9.0, 22.0), r.r(-1.5, 1.5), r.r(-14.0, 14.0)))
+        for q in 0..2 + r.n(3) { w.me.wire(a.add(m.v(0.0, 0.14 * q.to_f32(), 0.05 * q.to_f32())), b.add(m.v(0.0, 0.10 * q.to_f32(), 0.0)), r.r(0.35, 1.1), 0.011, 12, kit.plain(0x1d1c1b, 0)) }
     }
 }
 
@@ -412,7 +442,7 @@ pub fn outskirts(mut w: kit.World) {
 }
 
 /// Market cloth on two poles: sagging between its ropes, striped or patched, with a scalloped front edge.
-priv fn awning(mut w: kit.World, p: m.V3, wid: f32, deep: f32, c: u32, style: u32, sag: f32) {
+pub fn awning(mut w: kit.World, p: m.V3, wid: f32, deep: f32, c: u32, style: u32, sag: f32) {
     let base = w.me.v.len().to_u32()
     let nx: u32 = 16
     let nz: u32 = 6
@@ -438,7 +468,7 @@ priv fn awning(mut w: kit.World, p: m.V3, wid: f32, deep: f32, c: u32, style: u3
     }
 }
 /// Goods piled on a stall: fruit one by one where you can see it, a mound elsewhere.
-priv fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng) {
+pub fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng) {
     let c = match goods {
         0 => [0xe07a1cu32, 0xc8342a, 0xd8b83a, 0x6f9a3a][r.n(4).to_u64()],
         1 => [0xf0a81cu32, 0xe8e0c8, 0xd05a1c, 0xc42a60][r.n(4).to_u64()],
@@ -463,7 +493,7 @@ priv fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng)
 }
 
 /// A four-wheeled handcart heaped with goods, under an umbrella.
-priv fn handcart(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
+pub fn handcart(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
     let wood = mesh.Mat { wear: 0, ..kit.mat(kit.PLANK, [0x5a8a9au32, 0xc8a884, 0xb8583c, 0x6a9a5a][r.n(4).to_u64()]) }
     w.me.cbox(f, -0.95, 0.95, 0.72, 0.84, -0.5, 0.5, 0.012, wood)
     for i in 0..4u32 {
@@ -530,36 +560,18 @@ pub fn streets(mut w: kit.World) {
             for i in 0..5u32 { heap(mut w, f.moved((i.to_f32() - 2.0) * wid * 0.165, 0.85, 0.0), goods, fine, mut r) }
             if fine && r.chance(0.6) { w.me.cbox(f.moved(r.r(-0.8, 0.8), 0.0, 0.85 * s), -0.28, 0.28, 0.0, 0.34, -0.2, 0.2, 0.015, kit.mat(kit.PLANK, 0xd8bc90)) }
             if (x + wid * 0.5).abs() < 48.0 {
-                people.person(mut w, mesh.Fr.yaw(m.v(x + r.r(0.4, 2.0), 0.0, z + 0.4 * s), if q == 0 { 3.14 } else { 0.0 }), 0)
-                for i in 0..2u32 { if r.chance(0.75) { people.person(mut w, mesh.Fr.yaw(m.v(x + r.r(0.0, 3.0), 0.0, z + r.r(2.6, 6.4) * s), r.r(0.0, 6.28)), 3) } }
+                folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.4, 2.0), 0.0, z + 0.4 * s), if q == 0 { 3.14 } else { 0.0 }), folk.STAND)
+                for i in 0..2u32 { if r.chance(0.75) { folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.0, 3.0), 0.0, z + r.r(2.6, 6.4) * s), r.r(0.0, 6.28)), if r.chance(0.7) { folk.WALK } else { folk.PHONE }) } }
             }
             x += wid + r.r(0.1, 1.4)
         }
     }
-    for i in 0..9u32 { people.auto(mut w, mesh.Fr.yaw(m.v(-46.0 + 11.0 * i.to_f32() + r.r(-2.0, 2.0), 0.0, if (i & 1) == 0 { -126.2 } else { -130.4 }), (if (i & 1) == 0 { 1.57f32 } else { -1.57 }) + r.r(-0.12, 0.12))) }
+    for i in 0..13u32 {
+        let f = mesh.Fr.yaw(m.v(-48.0 + 8.0 * i.to_f32() + r.r(-2.0, 2.0), 0.0, if (i & 1) == 0 { -126.2 } else { -130.4 }), (if (i & 1) == 0 { 1.57f32 } else { -1.57 }) + r.r(-0.2, 0.2))
+        folk.put(mut w, [folk.AUTO, folk.AUTO, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.BIKE_BLACK][(i % 7).to_u64()], f, 1.0, 0xffffff)
+    }
     for i in 0..9u32 { w.bulbs(m.v(-60.0 + 14.0 * i.to_f32(), 7.2, -117.3), m.v(-56.0 + 14.0 * i.to_f32(), 7.0, -138.9), 1.0, 26) }
-    // plaza: carts and people around the monument
-    for i in 0..190u32 {
-        let a = r.r(0.0, 6.28)
-        let d = 18.0 + 30.0 * r.f().sqrt()
-        let p = m.v(std.f32.sin(a) * d, 0.0, MINAR_Z + std.f32.cos(a) * d)
-        if i % 17 == 0 { people.auto(mut w, mesh.Fr.yaw(p, a + 1.57)) } else { people.person(mut w, mesh.Fr.yaw(p, r.r(0.0, 6.28)), 3) }
-    }
-    // hawkers: handcarts of fruit, bangles and flowers under big umbrellas, in a loose ring
-    for i in 0..34u32 {
-        let a = i.to_f32() / 34.0 * std.f32.TAU + r.r(-0.06, 0.06)
-        let d = r.r(23.0, 29.0) + (if (i & 1) == 0 { 0.0 } else { 9.0 })
-        let f = mesh.Fr.yaw(m.v(std.f32.sin(a) * d, 0.0, MINAR_Z + std.f32.cos(a) * d), a + r.r(-0.3, 0.3))
-        handcart(mut w, f, mut r)
-        people.person(mut w, f.moved(r.r(-0.4, 0.4), 0.0, -1.0), 0)
-        if r.chance(0.8) { people.person(mut w, f.moved(r.r(-0.7, 0.7), 0.0, 1.3).turn(2), 0) }
-    }
-    for i in 0..8u32 {
-        let a = i.to_f32() / 8.0 * std.f32.TAU
-        let b = a + std.f32.TAU / 8.0
-        w.bulbs(m.v(std.f32.sin(a) * 31.0, 5.6, MINAR_Z + std.f32.cos(a) * 31.0), m.v(std.f32.sin(b) * 31.0, 5.6, MINAR_Z + std.f32.cos(b) * 31.0), 0.9, 22)
-        w.me.rod(m.v(std.f32.sin(a) * 31.0, 0.0, MINAR_Z + std.f32.cos(a) * 31.0), m.v(std.f32.sin(a) * 31.0, 5.7, MINAR_Z + std.f32.cos(a) * 31.0), 0.05, 0.04, 8, kit.plain(0x55524c, 0))
-    }
+    street.build(mut w)
     // overhead service lines that cross the lanes beside the route
     for i in 0..26u32 {
         let z = 20.0 - 11.0 * i.to_f32()
@@ -584,7 +596,7 @@ pub fn greenery(mut w: kit.World) {
         if z > -140.0 && z < -116.0 { continue }
         w.tree(m.v(x, 0.0, z), r.r(11.0, 17.0), r.r(3.8, 5.6), if r.chance(0.6) { 0 } else { 4 }, 1)
     }
-    for i in 0..9u32 { w.tree(m.v(-46.0 + 11.5 * i.to_f32(), 0.0, MINAR_Z + 38.0 + r.r(-4.0, 4.0)), r.r(9.0, 12.0), 4.0, 0, 0) }
+    for i in 0..9u32 { w.tree(m.v(-46.0 + 11.5 * i.to_f32(), 0.0, MINAR_Z - 44.0 + r.r(-4.0, 4.0)), r.r(9.0, 12.0), 4.0, 0, 0) }
     for i in 0..130u32 {
         let a = r.r(0.0, 6.28)
         let d = r.r(260.0, 640.0)
