@@ -8,7 +8,10 @@ if (isMainThread) {
   const tmp = os.tmpdir() + '/manja_lm.raw'; fs.writeFileSync(tmp, out);
   execFileSync('python3', ['-c', `import sys,numpy as np;from PIL import Image
 a=np.fromfile(sys.argv[1],np.uint8).reshape(int(sys.argv[3]),int(sys.argv[2]),4)
-Image.fromarray(a[...,:3]).save(sys.argv[4]+'lm.webp',quality=93,method=4);Image.fromarray(a[...,3]).save(sys.argv[4]+'lmv.webp',quality=80,method=4)`, tmp, meta.w, meta.h, A]); fs.unlinkSync(tmp);
+v=int(sys.argv[5]);o=sys.argv[4]
+Image.fromarray(a[:v,:,:3]).save(o+'lm.webp',quality=95,method=4);Image.fromarray(a[:v,:,3]).save(o+'lmv.webp',quality=82,method=4)
+# object vertices own one texel each, so a lossy codec would smear neighbours into one another
+Image.fromarray(a[v:,:,:3]).save(o+'lmp.webp',lossless=True,method=3);Image.fromarray(a[v:,:,3]).save(o+'lmpv.webp',lossless=True,method=3)`, tmp, meta.w, meta.h, A, meta.vt0]); fs.unlinkSync(tmp);
   fs.writeFileSync(A + 'lm.json', JSON.stringify({ ...meta, max: TOP, spp })); console.log('baked', meta, ((Date.now() - t) / 1000).toFixed(0) + ' s');
 } else {
   const { i, n } = workerData; const b = await load(fs.readFileSync(root + 'web/manja.wasm')); const ab = (f) => { const x = fs.readFileSync(A + f); return x.buffer.slice(x.byteOffset, x.byteOffset + x.length); };
@@ -22,5 +25,5 @@ Image.fromarray(a[...,:3]).save(sys.argv[4]+'lm.webp',quality=93,method=4);Image
   const nb = c.lw * c.lh * 4, op = b.alloc(nb); b.u8(op, nb).fill(0); t = Date.now(); const S = 64; // slices, for progress
   for (let q = 0; q < S; q++) { b.guard(() => b.x.manja_bake(c.h, 0, i + q * n, n * S, spp, TOP, op, nb)); if (!i && q % 8 === 0) parentPort.postMessage({ log: `charts ${q + 1}/${S} ${((Date.now() - t) / 1000).toFixed(0)} s` }); }
   t = Date.now(); for (let q = 0; q < S; q++) b.guard(() => b.x.manja_bake(c.h, 1, i + q * n, n * S, spp, TOP, op, nb)); if (!i) parentPort.postMessage({ log: `points ${((Date.now() - t) / 1000).toFixed(0)} s` });
-  parentPort.postMessage({ px: b.u8(op, nb).slice(), meta: { w: c.lw, h: c.lh, nv: c.nv } });
+  parentPort.postMessage({ px: b.u8(op, nb).slice(), meta: { w: c.lw, h: c.lh, nv: c.nv, vt0: c.vt0 } });
 }

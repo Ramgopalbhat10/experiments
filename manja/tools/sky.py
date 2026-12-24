@@ -25,8 +25,8 @@ def cirrus():
         for i in range(o): r = r+a*n(u*2**i/64+i*.37, v*2**i/64+i*.71); a *= .52
         return r
     a = math.radians(24); u = x*math.cos(a)+z*math.sin(a); v = -x*math.sin(a)+z*math.cos(a); w = fb(u*1.1, v*1.1, 5)
-    fib = fb(u*.8+w*.9, v*9+w*1.5, 6); mass = fb(u*.42+9, v*1.05+3, 4); d = np.clip((mass-.45)*4.2, 0, 1)*np.clip((fib-.33)*2.6, 0, 1); puff = np.clip((fb(u*3.1+w*.5, v*4.6+7, 6)-.50)*3, 0, 1)*np.clip((mass-.42)*4, 0, 1)
-    return np.clip(d*.50+puff*.28, 0, .62)*np.clip((np.sin(E)-.02)/.10, 0, 1), E, P
+    fib = fb(u*.8+w*.9, v*9+w*1.5, 6); mass = fb(u*.42+9, v*1.05+3, 4); d = np.clip((mass-.50)*4.0, 0, 1)*np.clip((fib-.33)*2.6, 0, 1); puff = np.clip((fb(u*3.1+w*.5, v*4.6+7, 6)-.50)*3, 0, 1)*np.clip((mass-.42)*4, 0, 1)
+    return np.clip(d*.42+puff*.30, 0, .50)*np.clip((np.sin(E)-.02)/.10, 0, 1), E, P
 cl, E, P = cirrus(); from scipy.ndimage import zoom
 f = 4096/W; vis = np.dstack([zoom(np.concatenate([sk[:H//2], sk[H//2-1:H//2]]), (f, f, 1), order=1)[:1024, :4096][..., i] for i in range(3)]) if f > 1 else sk[:H//2][::int(1/f), ::int(1/f)]
 ang2 = np.arccos(np.clip(np.sin(E)*math.sin(se)+np.cos(E)*math.cos(se)*np.cos(P), -1, 1)); warm = np.array([1.0, .80, .58]); tint = np.array([1.0, .93, .84])*(.62+2.0*np.exp(-ang2/.5)[..., None])+vis*.75

@@ -56,7 +56,8 @@ export async function createGfx(canvas, base, progress = () => {}) {
   g.setNoise = (px, n) => { const t = gl.createTexture(); bind(8, T2, t); gl.texStorage2D(T2, Math.log2(n) + 1, gl.RGBA8, n, n); gl.texSubImage2D(T2, 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(T2); filt(T2, gl.LINEAR, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); };
   const px1 = (unit, fmt, d) => { const t = gl.createTexture(); bind(unit, T2, t); gl.texImage2D(T2, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d)); filt(T2, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE); return t; };
   px1(6, 0, [150, 158, 170, 255]); px1(7, 0, [255, 255, 255, 255]); g.lmMax = 6;
-  g.setLightmap = (a, v, max) => { flat(6, a, gl.RGBA8, gl.CLAMP_TO_EDGE, false); flat(7, v, gl.RGBA8, gl.CLAMP_TO_EDGE, false); g.lmMax = max; };
+  /** Baked light: charts (lossy) on top, one-texel vertices (lossless) in the rows below them. */
+  g.setLightmap = (a, v, ap, vp, max) => { for (const [u, top, low] of [[6, a, ap], [7, v, vp]]) { const t = gl.createTexture(); bind(u, T2, t); gl.texStorage2D(T2, 1, gl.RGBA8, top.width, top.height + low.height); gl.texSubImage2D(T2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, top); gl.texSubImage2D(T2, 0, 0, top.height, gl.RGBA, gl.UNSIGNED_BYTE, low); filt(T2, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE); } g.lmMax = max; };
   const gain = new Float32Array(96), rev = new Float32Array(96);
   meta.forEach((m, i) => { const t = TINTS[i]; for (let c = 0; c < 3; c++) { gain[i * 4 + c] = t ? 1 / m.mean[c] : 1; rev[i * 4 + c] = t ? t[c] / m.mean[c] : 1; } });
   for (const p of [P.main, P.alpha, P.decal]) { gl.useProgram(p); gl.uniform4fv(p.u('uGain'), gain); gl.uniform4fv(p.u('uRev'), rev); }
@@ -132,7 +133,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
 
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     bind(9, TA, null); gl.viewport(0, 0, SM, SM); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 2.5);
-    for (const i of todo) { gl.bindFramebuffer(gl.FRAMEBUFFER, shF[i]); gl.clear(gl.DEPTH_BUFFER_BIT); const pl = planes(casc[i].m).slice(0, 4).concat([planes(casc[i].m)[5]]); gl.useProgram(P.depth); gl.uniform1i(P.depth.u('uC'), i); draw(0, pl); if (i < 2) drawDyn(false); gl.useProgram(P.deptha); gl.uniform1i(P.deptha.u('uC'), i); draw(1, pl); if (i < 2) drawDyn(true); }
+    for (const i of todo) { gl.bindFramebuffer(gl.FRAMEBUFFER, shF[i]); gl.clear(gl.DEPTH_BUFFER_BIT); const pl = planes(casc[i].m).slice(0, 4).concat([planes(casc[i].m)[5]]); gl.useProgram(P.depth); gl.uniform1i(P.depth.u('uC'), i); draw(0, pl); if (!i) drawDyn(false); gl.useProgram(P.deptha); gl.uniform1i(P.deptha.u('uC'), i); draw(1, pl); if (!i) drawDyn(true); }
     gl.disable(gl.POLYGON_OFFSET_FILL); bind(9, TA, shT);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.ms); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); const pl = planes(vp);

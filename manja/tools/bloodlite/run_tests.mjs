@@ -1,6 +1,6 @@
 // node run_tests.mjs tests.wasm < names
 import fs from 'node:fs'
-const names = fs.readFileSync(0, 'utf8').trim().split('\n').map(l => l.split('\t'))
+const names = fs.readFileSync(0, 'utf8').trim().split('\n').map(l => l.split('\t')).filter(l => l.length === 2)
 const env = new Proxy({}, { get: () => () => 0 })
 let bad = 0
 for (const [i, n] of names) {

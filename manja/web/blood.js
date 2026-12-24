@@ -36,7 +36,7 @@ export function buildCity(b, props, propsBin, people, peopleBin) {
     }
     x.manja_build(h);
     const n = (k) => x.manja_count(h, k);
-    const nv = n(0), out = { h, nv, lw: n(5), lh: n(6), charts: n(7), cols: n(8), index: [] };
+    const nv = n(0), out = { h, nv, lw: n(5), lh: n(6), vt0: n(11), charts: n(7), cols: n(8), index: [] };
     const vp = b.alloc(nv * 36);
     x.manja_read_verts(h, vp, nv);
     out.verts = b.u8(vp, nv * 36);

@@ -1,0 +1,82 @@
+/// Behaviour the run depends on. `python3 tools/bloodlite/bloodlite.py --test`
+namespace tests
+
+const DT: f32 = 1.0 / 120.0
+
+/// Two flat roofs with a gap of `gap` metres between them, the second `drop` lower.
+priv fn roofs(gap: f32, drop: f32) -> Vec<kit.Col> {
+    let v: Vec<kit.Col> = []
+    v.push(kit.Col { lo: m.v(-5.0, 0.0, -10.0), hi: m.v(5.0, 9.0, 10.0) })
+    v.push(kit.Col { lo: m.v(-5.0, 0.0, -40.0), hi: m.v(5.0, 9.0 - drop, -10.0 - gap) })
+    v
+}
+priv fn at(z: f32) -> play.Body { play.Body { p: m.v(0.0, 9.0, z), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run } }
+
+test "standing still stays put" {
+    let c = roofs(3.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(0.0)
+    for i in 0..240u32 { play.step(c, z, mut b, play.Input {}, DT) }
+    assert (b.p.y - 9.0).abs() < 0.01
+    assert b.p.z.abs() < 0.01
+    assert b.st == play.Move.Run
+}
+test "running builds up to a steady speed" {
+    let c = roofs(0.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    for i in 0..360u32 { play.step(c, z, mut b, play.Input { mz: 1.0 }, DT) }
+    assert b.speed > 6.0 && b.speed < 9.5
+    assert b.p.z < -5.0
+}
+test "a running jump clears a four metre lane" {
+    let c = roofs(4.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    let i: u32 = 0
+    while i < 900 && b.p.z > -18.0 {
+        play.step(c, z, mut b, play.Input { mz: 1.0, jump: b.p.z < -9.3 && b.p.z > -10.0 }, DT)
+        i += 1
+    }
+    assert b.p.z <= -18.0
+    assert b.n.deaths == 0
+    assert (b.p.y - 9.0).abs() < 0.05
+}
+test "missing the jump costs a fall, then you are back" {
+    let c = roofs(9.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    for i in 0..1200u32 { play.step(c, z, mut b, play.Input { mz: if b.n.deaths == 0 { 1.0 } else { 0.0 } }, DT) }
+    assert b.n.deaths == 1
+    assert b.st != play.Move.Down
+}
+test "sliding fits under a bar that stops a runner" {
+    let z: Vec<kit.Zip> = []
+    for pass in 0..2u32 {
+        let c = roofs(0.0, 0.0)
+        c.push(kit.Col { lo: m.v(-5.0, 10.1, -1.0), hi: m.v(5.0, 12.5, -0.7) })
+        let b = at(8.0)
+        for i in 0..360u32 { play.step(c, z, mut b, play.Input { mz: 1.0, duck: pass == 1 && b.p.z < 2.0 }, DT) }
+        if pass == 1 { assert b.p.z < -1.5 } else { assert b.p.z > -1.2 }
+    }
+}
+test "the string never jumps between frames" {
+    let p = life.guide(5.0)
+    let s: u32 = 0
+    while s < 4800 {
+        let q = life.guide(5.0 - s.to_f32() * 0.05)
+        assert q.sub(p).len() < 0.45
+        p = q
+        s += 1
+    }
+}
+test "birds stay near home and at sane speeds" {
+    let sp: Vec<kit.Spot> = []
+    sp.push(kit.Spot { p: m.v(0.0, 9.0, -80.0), kind: 0, a: 0.0 })
+    let b: Vec<life.Bird> = []
+    life.flocks(sp, mut b)
+    let up: u32 = 0
+    for i in 0..3600u32 { up += life.fly(mut b, m.v(0.0, 9.0, -78.0), i.to_f32() * DT, DT) }
+    assert up == 34
+    for q in b { assert q.v.len() <= 13.01 && q.p.sub(q.home).len() < 80.0 }
+}

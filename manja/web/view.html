@@ -10,7 +10,7 @@ window.ready = (async () => {
   const p = b.alloc(512 * 512 * 4); b.x.manja_noise(p, 512 * 512 * 4, 512); g.setNoise(b.u8(p, 512 * 512 * 4), 512);
   const w = buildCity(b, await J(A + 'props.json'), await B(A + 'props.bin'), await J(A + 'people.json'), await B(A + 'people.bin')); g.setWorld(w);
   g.q.static = true;
-  const lm = await fetch(A + 'lm.json'); if (lm.ok) { const m = await lm.json(); const im = async (n) => createImageBitmap(await (await fetch(A + n)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (m.w === w.lw && m.h === w.lh) g.setLightmap(await im('lm.webp'), await im('lmv.webp'), m.max); else console.log('stale lightmap'); }
+  const lm = await fetch(A + 'lm.json'); if (lm.ok) { const m = await lm.json(); const im = async (n) => createImageBitmap(await (await fetch(A + n)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (m.w === w.lw && m.h === w.lh && m.nv === w.nv) g.setLightmap(await im('lm.webp'), await im('lmv.webp'), await im('lmp.webp'), await im('lmpv.webp'), m.max); else console.log('stale lightmap'); }
   window.g = g;
   window.shot = (o) => { Object.assign(g.q, o.q || {}); const yaw = o.yaw || 0, pi = o.pitch || 0, r = o.roll || 0; const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pi), sp = Math.sin(pi);
     const f = [sy * cp, sp, -cy * cp], x = [cy, 0, sy], y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]].map((v) => v);

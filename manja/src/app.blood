@@ -28,7 +28,7 @@ pub fn count(h: u64, what: u32) -> u32 {
     defer { std.hot.box_put<State>(h, move s) }
     match what {
         0 => s.w.me.v.len().to_u32(), 1 => s.w.me.io.len().to_u32(), 2 => s.w.me.ia.len().to_u32(), 3 => s.w.me.id.len().to_u32(),
-        4 => s.w.me.chunks.len().to_u32(), 5 => s.w.me.lw, 6 => s.w.me.lh, 7 => s.w.me.charts.len().to_u32(), 8 => s.w.cols.len().to_u32(), 9 => s.w.zips.len().to_u32(), _ => s.w.spots.len().to_u32(),
+        4 => s.w.me.chunks.len().to_u32(), 5 => s.w.me.lw, 6 => s.w.me.lh, 7 => s.w.me.charts.len().to_u32(), 8 => s.w.cols.len().to_u32(), 9 => s.w.zips.len().to_u32(), 11 => s.w.me.vt0, _ => s.w.spots.len().to_u32(),
     }
 }
 @export("manja_read_verts")
