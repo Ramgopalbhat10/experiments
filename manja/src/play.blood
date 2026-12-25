@@ -1,6 +1,7 @@
 /// The runner: a kinematic body over axis-aligned colliders, and the moves strung between them.
 namespace play
 
+@derive(Copy, Eq)
 pub enum Move { Run, Air, Slide, Climb, Wall, Zip, Down, Won }
 
 /// One frame of intent, from a person or from the bot.
@@ -328,7 +329,7 @@ pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f
             if b.p.x > l.x0 && b.p.x < l.x1 && b.p.z < l.z1 && b.p.z > l.z0 && b.p.y > l.y - 0.3 { b.stage = q }
         }
     }
-    let floor = if b.stage == 0 { 10.0 } else { town.stop(b.stage).y.min(town.stop((b.stage + 1).min(town.STOPS - 1)).y) }
+    let floor = if b.stage == 0 { 10.0 } else { town.stop(b.stage).y.min(town.stop(std.num.min<u32>(b.stage + 1, town.STOPS - 1)).y) }
     // the last roof ends in a climb down to the road
     if b.stage >= 10 { floor = if b.p.z > town.END_Z { 8.0 } else { 0.5 } }
     if b.st != Move.Down && b.p.y < floor - 3.4 {

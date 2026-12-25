@@ -5,6 +5,7 @@ export async function load(bytes) {
   const imports = { env: new Proxy({}, { get: (_, k) => (k === 'memory' ? undefined : trap) }) };
   const r = await WebAssembly.instantiate(bytes, imports);
   mod = r.instance.exports;
+  mod.__wasm_call_ctors?.();
   const mem = () => mod.memory.buffer;
   const api = {
     x: mod, mem,
@@ -12,11 +13,11 @@ export async function load(bytes) {
     f32: (p, n) => new Float32Array(mem(), p, n),
     u32: (p, n) => new Uint32Array(mem(), p, n),
     u8: (p, n) => new Uint8Array(mem(), p, n),
-    /** Run f, turning a wasm trap into file:line of the Blood source. */
+    /** Run f; if it traps, say which Blood function did. The record is { kind u32, expr u32, name ptr u32, name len u32 }. */
     guard(f) {
       try { return f(); } catch (e) {
-        const c = mod.blood_last_trap_code ? mod.blood_last_trap_code() : 0;
-        throw new Error(`${e.message} at blood file ${Math.floor(c / 100000)} line ${c % 100000}`);
+        const p = mod.__blood_last_trap_ptr ? mod.__blood_last_trap_ptr() >>> 0 : 0; if (!p) throw e;
+        const [kind, expr, at, len] = new Uint32Array(mem(), p, 4); throw new Error(`${e.message} in Blood ${new TextDecoder().decode(new Uint8Array(mem(), at, len))} (trap ${kind}, expression ${expr})`);
       }
     },
   };

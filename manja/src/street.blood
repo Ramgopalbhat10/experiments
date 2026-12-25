@@ -23,7 +23,7 @@ pub fn build(mut w: kit.World) {
     let far = w.far
     w.far = false
     let z0 = town.END_Z
-    let conc = mesh.Mat { wear: 110, reveal: kit.CRACK, ..kit.mat(kit.DIRTY, 0xb9b1a3) }
+    let _conc = mesh.Mat { wear: 110, reveal: kit.CRACK, ..kit.mat(kit.DIRTY, 0xb9b1a3) }
     // the road is ground here, not a fall
     w.cols.push(kit.Col { lo: m.v(-9.0, -2.0, TRENCH_A), hi: m.v(9.0, 0.0, z0), kind: kit.STONE })
     w.cols.push(kit.Col { lo: m.v(-60.0, -2.0, -430.0), hi: m.v(60.0, 0.0, TRENCH_B), kind: kit.STONE })
@@ -393,7 +393,8 @@ pub fn cast(mut v: Vec<Actor>) {
     // evening traffic round the monument, one every so often
     for i in 0..9u32 {
         let id = [folk.AUTO, folk.BIKE_BLACK, folk.SCOOTER, folk.AUTO, folk.CAR_WHITE, folk.BIKE, folk.AUTO, folk.SCOOTER_GREY, folk.BIKE_RED][i.to_u64()]
-        add(mut v, mut r, id, 0, i.to_f32() / 9.0 * std.f32.TAU + r.r(-0.12, 0.12), 0.0, 0.0)
+        let turn = i.to_f32() / 9.0 * std.f32.TAU + r.r(-0.12, 0.12)
+        add(mut v, mut r, id, 0, turn, 0.0, 0.0)
         last(mut v, Actor { how: 2, speed: 5.4, r: if id == folk.AUTO { 0.95 } else if id == folk.CAR_WHITE { 1.15 } else { 0.55 }, to: m.v(if id == folk.CAR_WHITE || id == folk.AUTO { 23.4 } else { 21.2 }, 0.0, 0.0), ..v[v.len() - 1] })
         let seat = match id { folk.AUTO => m.v(0.0, 0.66, 0.42), folk.CAR_WHITE => m.v(0.36, 0.62, 0.10), folk.SCOOTER | folk.SCOOTER_GREY => m.v(0.0, 0.76, -0.22), _ => m.v(0.0, 0.80, -0.12) }
         let fig = [folk.SHIRT, folk.TEE, folk.POLO, folk.KURTA][r.n(4).to_u64()]
@@ -443,7 +444,7 @@ pub fn live(mut v: Vec<Actor>, mut b: play.Body, dt: f32) -> u32 {
                 a.speed += ((if stop { 1.4 } else { 5.4 }) - a.speed) * m.ease(3.0, dt)
                 if stop && a.hit <= 0.0 && d2 < 30.0 {
                     a.hit = 2.0
-                    what = what.max(3)
+                    what = std.num.max<u32>(what, 3)
                 }
                 a.at.x += a.speed / a.to.x * dt
                 a.yaw = a.at.x
@@ -486,7 +487,7 @@ pub fn live(mut v: Vec<Actor>, mut b: play.Body, dt: f32) -> u32 {
                         a.hit = 0.8
                         b.dipv -= 1.2
                         b.drive *= 0.5
-                        what = what.max(if a.fig >= folk.BIKE { 2 } else { 1 })
+                        what = std.num.max<u32>(what, if a.fig >= folk.BIKE { 2 } else { 1 })
                     }
                 }
             }

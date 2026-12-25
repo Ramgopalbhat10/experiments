@@ -18,7 +18,7 @@ priv fn Svf.run(mut s: Svf, x: f32, hz: f32, q: f32) -> f32 {
 /// Karplus-Strong string with a bright, slightly buzzing bridge.
 priv fn pluck(mut out: [f32], at: f32, hz: f32, dur: f32, amp: f32, bright: f32, mut r: m.Rng) {
     let period = SR / hz - 0.5          // the averaging filter in the loop delays by half a sample
-    let n = period.to_u64().max(8)
+    let n = std.num.max<u64>(period.to_u64(), 8)
     let frac = period - n.to_f32()
     let line: Vec<f32> = Vec.with_capacity<f32>(n + 1)
     let lp = 0.0f32

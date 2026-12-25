@@ -39,7 +39,7 @@ pub fn Rng.f(mut r: Rng) -> f32 {
     (((w >> 22) ^ w) >> 8).to_f32() * 0.000000059604645
 }
 @inline pub fn Rng.r(mut r: Rng, a: f32, b: f32) -> f32 { a + (b - a) * r.f() }
-@inline pub fn Rng.n(mut r: Rng, n: u32) -> u32 { (r.f() * n.to_f32()).to_u32().min(n - 1) }
+@inline pub fn Rng.n(mut r: Rng, n: u32) -> u32 { std.num.min<u32>((r.f() * n.to_f32()).to_u32(), n - 1) }
 @inline pub fn Rng.chance(mut r: Rng, p: f32) -> bool { r.f() < p }
 
 /// Value noise in 0..1.

@@ -35,7 +35,7 @@ pub struct Ref { pub chart: u32, pub s: f32 = 0.0, pub t: f32 = 0.0 }
 @derive(Copy)
 pub struct Chart { pub p: m.V3, pub a: m.V3, pub b: m.V3, pub n: m.V3, pub w: u32, pub h: u32, pub x: u32 = 0, pub y: u32 = 0 }
 
-@derive(Copy)
+@repr(C) @derive(Copy)
 pub struct Chunk { pub list: u32, pub first: u32, pub count: u32, pub x0: f32, pub y0: f32, pub z0: f32, pub x1: f32, pub y1: f32, pub z1: f32 }
 
 pub struct Mesh {
@@ -97,7 +97,7 @@ pub fn pack_n(n: m.V3, w: f32) -> u32 {
     m.v(x, y, z).norm()
 }
 
-@inline pub fn Mat.word(k: Mat) -> u32 { (k.layer & 255) | ((k.reveal & 255) << 8) | (k.wear.min(255) << 16) | (k.flags << 24) }
+@inline pub fn Mat.word(k: Mat) -> u32 { (k.layer & 255) | ((k.reveal & 255) << 8) | (std.num.min<u32>(k.wear, 255) << 16) | (k.flags << 24) }
 
 pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32, r: Ref) -> u32 {
     let id = me.v.len().to_u32()
@@ -345,7 +345,7 @@ pub fn Mesh.sheet(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, amp: f32, pitch: f32,
     let la = a.len()
     let lb = b.len()
     let c = me.chart(p.mad(n, amp), a, b, n, k.dens)
-    let seg = (la / pitch * 6.0).ceil().to_u32().max(2)
+    let seg = std.num.max<u32>((la / pitch * 6.0).ceil().to_u32(), 2)
     let base = me.v.len().to_u32()
     for i in 0..=seg {
         let s = i.to_f32() / seg.to_f32()
@@ -452,7 +452,7 @@ pub fn Mesh.pack(mut me: Mesh) {
             y += row
             row = 0
         }
-        row = row.max(me.charts[i].h)
+        row = std.num.max<u32>(row, me.charts[i].h)
         me.charts[i].x = x
         me.charts[i].y = y
         x += w
@@ -478,7 +478,7 @@ pub fn Mesh.pack(mut me: Mesh) {
             u += c.x.to_f32() + r.s * (c.w - 1).to_f32()
             v += c.y.to_f32() + r.t * (c.h - 1).to_f32()
         }
-        me.v[i].lm = (u * kx).round().to_u32().min(65535) | ((v * ky).round().to_u32().min(65535) << 16)
+        me.v[i].lm = std.num.min<u32>((u * kx).round().to_u32(), 65535) | (std.num.min<u32>((v * ky).round().to_u32(), 65535) << 16)
     }
 }
 

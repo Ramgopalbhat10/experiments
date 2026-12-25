@@ -38,22 +38,18 @@ Touch: left half moves, right half looks, two buttons for jump and slide. *Watch
 | `game.blood`, `hands.blood`, `life.blood` | camera, first-person hands, kites, string, pigeons |
 | `synth.blood` | footsteps, wind, wings, city bed, voices, horns, engines, strings and drums |
 
-### About the Blood compiler
-
-The source is written in [Blood](https://blood-lang.org/), but **it has not been compiled or checked by the official Blood compiler**, which could not be downloaded where this was made. `tools/bloodlite` is a small stand-in written for this project: it accepts the subset of Blood used here, type-checks it, and compiles it through C to WebAssembly. Expect the official compiler to object to some things.
-
 ## Build
 
-Python 3, Node 22 and clang with the wasm32 target.
+Node 22, clang and `wasm-ld` with the wasm32 target, and the [Blood](https://blood-lang.org/) compiler (built and tested with 0.0.22; prebuilt archives are on [GitHub Releases](https://github.com/anomalyco/blood/releases)). Python 3 only for the asset tools.
 
 ```bash
-python3 tools/bloodlite/bloodlite.py web/manja.wasm src
+blood build manja --release --emit cdylib --target wasm32-unknown-unknown -o web/manja.wasm
 ```
 
 Tests and a full run of the route by the bot (it must finish without falling):
 
 ```bash
-python3 tools/bloodlite/bloodlite.py --test /tmp/t.wasm src > /tmp/t.txt && node tools/bloodlite/run_tests.mjs /tmp/t.wasm < /tmp/t.txt
+blood check && blood test
 ```
 
 ```bash

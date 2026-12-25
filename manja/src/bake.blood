@@ -105,7 +105,7 @@ pub fn build(mut s: Scene) {
             while q < first + cnt {
                 let i = idx[q.to_u64()].to_u64()
                 let t = s.tris[i]
-                let b = ((axis(cen[i], k) - c0) / w * 12.0).to_u32().min(11).to_u64()
+                let b = std.num.min<u32>(((axis(cen[i], k) - c0) / w * 12.0).to_u32(), 11).to_u64()
                 grow(mut bl[b], mut bh[b], t.p)
                 grow(mut bl[b], mut bh[b], t.p.add(t.a))
                 grow(mut bl[b], mut bh[b], t.p.add(t.b))
@@ -150,7 +150,7 @@ pub fn build(mut s: Scene) {
             let i = first
             let j = first + cnt
             while i < j {
-                let b = ((axis(cen[idx[i.to_u64()].to_u64()], bk) - c0) / w * 12.0).to_u32().min(11)
+                let b = std.num.min<u32>(((axis(cen[idx[i.to_u64()].to_u64()], bk) - c0) / w * 12.0).to_u32(), 11)
                 if b <= bs { i += 1 } else {
                     j -= 1
                     let t = idx[i.to_u64()]
@@ -263,7 +263,7 @@ priv fn sky(s: Scene, d: m.V3) -> m.V3 {
     let u = std.f32.atan2(ez, ex) / std.f32.TAU
     if u < 0.0 { u += 1.0 }
     let v = std.f32.acos(d.y.clamp(-1.0, 1.0)) / std.f32.PI
-    let i = (((v * s.sh.to_f32()).to_u32().min(s.sh - 1) * s.sw + (u * s.sw.to_f32()).to_u32().min(s.sw - 1)) * 3).to_u64()
+    let i = ((std.num.min<u32>((v * s.sh.to_f32()).to_u32(), s.sh - 1) * s.sw + std.num.min<u32>((u * s.sw.to_f32()).to_u32(), s.sw - 1)) * 3).to_u64()
     m.v(s.sky[i], s.sky[i + 1], s.sky[i + 2])
 }
 priv fn hemi(n: m.V3, u1: f32, u2: f32) -> m.V3 {
@@ -285,7 +285,7 @@ pub struct Lit { pub e: m.V3, pub vis: f32, pub ok: bool }
 pub fn light(s: Scene, p: m.V3, n: m.V3, both: bool, spp: u32, mut r: m.Rng) -> Lit {
     let e = m.v(0.0, 0.0, 0.0)
     let bad: u32 = 0
-    let g = (spp.to_f32()).sqrt().to_u32().max(1)
+    let g = std.num.max<u32>(spp.to_f32().sqrt().to_u32(), 1)
     let tot = g * g
     let o0 = p.mad(n, 0.004)
     for i in 0..tot {

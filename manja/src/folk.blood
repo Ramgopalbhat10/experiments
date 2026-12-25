@@ -134,8 +134,8 @@ priv fn sample(mut s: Set, clip: u32, t: f32, mix: f32) {
     let stride = 3 + nb * 4
     let x = t / c.dur
     x = if c.lp { (x - x.floor()) * c.n.to_f32() } else { x.clamp(0.0, 0.999) * (c.n - 1).to_f32() }
-    let a = x.floor().to_u32().min(c.n - 1)
-    let b = if c.lp { (a + 1) % c.n } else { (a + 1).min(c.n - 1) }
+    let a = std.num.min<u32>(x.floor().to_u32(), c.n - 1)
+    let b = if c.lp { (a + 1) % c.n } else { std.num.min<u32>(a + 1, c.n - 1) }
     let k = x - a.to_f32()
     if c.n < 6 { k = k * k * (3.0 - 2.0 * k) }
     let fa = (c.f + a * stride.to_u32()).to_u64()
@@ -303,7 +303,7 @@ pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: D
             }
         }
         let u = q[6]
-        let part = u.floor().to_u64().min(5)
+        let part = std.num.min<u64>(u.floor().to_u64(), 5)
         me.vs(p.add(f.o), n, u, q[7], kit.shade(dye[part], q[8]) & 0xffffff, word)
     }
     index(mut me, s, l, base, k)

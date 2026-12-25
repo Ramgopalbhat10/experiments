@@ -1,4 +1,4 @@
-/// Behaviour the run depends on. `python3 tools/bloodlite/bloodlite.py --test`
+/// Behaviour the run depends on. `blood test`
 namespace tests
 
 const DT: f32 = 1.0 / 120.0
