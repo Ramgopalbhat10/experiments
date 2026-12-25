@@ -83,12 +83,17 @@ export const MAIN_FS = (alpha) => COMMON + ENV + SHADOW + `
 in vec3 vP; centroid in vec3 vN; centroid in vec2 vUv; in vec2 vLm; in vec4 vCol; flat in uint vMat; flat in float vDyn; in vec4 vE; flat in float vPt;
 uniform highp sampler2D uDepth; uniform sampler2D uPrevC; const float FAR = 3200.;
 float lin(float z){ float n = uZ.w; return n*FAR/(FAR - z*(FAR-n)); }
-// what a mirror at p sees: march the previous frame, colour in rgb, confidence in a
-vec4 ssr(vec3 p, vec3 r, float jit){ float t = .12+.10*jit, pt = 0.; 
-  for(int i=0;i<44;i++){ vec4 c = uPrevVP*vec4(p+r*t,1.); if(c.w <= 0.) break; vec2 u = c.xy/c.w*.5+.5; if(any(lessThan(u,vec2(0.))) || any(greaterThan(u,vec2(1.)))) break;
-    float d = lin(textureLod(uDepth,u,0.).r); if(c.w > d+.02 && c.w-d < .35+t*.28 && d < 900.){ float a = pt, b = t; for(int j=0;j<5;j++){ float m = (a+b)*.5; vec4 q = uPrevVP*vec4(p+r*m,1.); vec2 w = q.xy/q.w*.5+.5; if(q.w > lin(textureLod(uDepth,w,0.).r)) { b = m; u = w; } else a = m; }
-      vec2 e = smoothstep(vec2(0.),vec2(.10),u)*smoothstep(vec2(0.),vec2(.06),1.-u); return vec4(min(textureLod(uPrevC,u,0.).rgb,vec3(30.)), e.x*e.y); }
-    pt = t; t = t*1.135+.05; } return vec4(0.); }
+// what a mirror at p sees in the previous frame: even steps across the screen, each tested with the depth the ray covers in it, so nothing falls between two of them.
+// A ray that slips behind something, or out of the picture, takes the soft colour of the place where it was last seen: a torn hole is what gives such water away.
+vec3 soft(vec2 u){ vec3 c = vec3(0.); for(int i=0;i<6;i++){ float a = float(i)*2.4; c += min(textureLod(uPrevC,clamp(u+vec2(cos(a),sin(a)*1.6)*(.004+.0035*float(i)),vec2(.002),vec2(.998)),0.).rgb,vec3(12.)); } return c/6.; }
+vec4 ssr(vec3 p, vec3 r, float jit){ vec4 A = uPrevVP*vec4(p+r*.04,1.), B = uPrevVP*vec4(p+r*90.,1.); if(A.w < .1) return vec4(0.); if(B.w < .2) B = mix(A,B,(A.w-.2)/(A.w-B.w));
+  vec4 pa = vec4(A.w-A.x,A.w+A.x,A.w-A.y,A.w+A.y), pb = vec4(B.w-B.x,B.w+B.x,B.w-B.y,B.w+B.y), k = mix(vec4(1.), pa/max(pa-pb,vec4(1e-5)), lessThan(pb,vec4(0.))); B = mix(A,B,clamp(min(min(k.x,k.y),min(k.z,k.w)),0.,1.));
+  vec3 a = vec3(A.xy/A.w*.5+.5,1./A.w), b = vec3(B.xy/B.w*.5+.5,1./B.w), q; float fp = 0., wp = A.w;
+  for(int i=0;i<32;i++){ float f = pow((float(i)+jit)/32.,1.25); q = mix(a,b,f); float w = 1./q.z, d = lin(textureLod(uDepth,q.xy,0.).r);
+    if(w > d+.02 && min(w,wp) < d+.30+.05*d && d < 900.){ float lo = fp, hi = f; for(int j=0;j<5;j++){ float m = (lo+hi)*.5; vec3 h = mix(a,b,m); if(1./h.z > lin(textureLod(uDepth,h.xy,0.).r)) hi = m; else lo = m; }
+      vec3 h = mix(a,b,hi); if(1./h.z-lin(textureLod(uDepth,h.xy,0.).r) < .25+.03*d) return vec4(min(textureLod(uPrevC,h.xy,0.).rgb,vec3(30.)), 1.); }
+    fp = f; wp = w; }
+  return vec4(soft(b.xy), B.w > 1. ? .92 : 0.); }
 uniform sampler2DArray uAlb, uNrm, uPAlb, uPNrm; uniform sampler2D uDecal, uFol, uLM, uLV, uNoise; uniform vec4 uGain[24]; uniform vec4 uRev[24];
 layout(location=0) out vec4 o;
 const vec3 GRIME = vec3(.23,.205,.17);
@@ -180,7 +185,8 @@ void main(){
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;
   vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ)*(fuzz > .5 ? .35 : lock ? .22 : 1.);
-  if(pud > .02 && dist < 70.){ vec3 rr2 = reflect(-V, normalize(vec3((texture(uNoise,vP.xz*.9+uEye.w*.012).rg-.5)*.008,1.).xzy)); vec4 h2 = ssr(vP, rr2, .5); float fr = .02+.98*pow(1.-max(V.y,0.),5.); vec3 sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, h2.rgb, h2.a*(1.-.85*smoothstep(16.,34.,dist)))*fr, pud); }
+  if(pud > .02 && dist < 70.){ vec2 rip = (texture(uNoise,vP.xz*.9+uEye.w*.012).rg-.5)*.008, fw = normalize(V.xz+1e-4), sd = vec2(-fw.y,fw.x); vec3 rr2 = reflect(-V, normalize(vec3(rip,1.).xzy)); vec4 h2 = vec4(0.);
+    for(int i=0;i<3;i++){ vec2 q = rip+(fw*(float(i)-1.)+sd*(i==1?-.35:.18))*.0032; vec4 h = ssr(vP, reflect(-V, normalize(vec3(q,1.).xzy)), .3+.3*float(i)); h2 += vec4(h.rgb/(1.+lum(h.rgb))*h.a, h.a); } h2.rgb /= max(h2.a,1e-3); h2.rgb /= max(1.-lum(h2.rgb),.02); h2.a /= 3.; float fr = .02+.98*pow(1.-max(V.y,0.),5.); vec3 sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, h2.rgb, h2.a*(1.-.85*smoothstep(16.,34.,dist)))*fr, pud); }
   if(glass) sp *= 1.25; if(foliage) sp *= .45;
   col += sp + emit;
   float am = airmass(uEye.y, vP.y, dist); float T = exp(-am); col = mix(haze(-V), col, T);
