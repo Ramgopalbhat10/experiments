@@ -248,7 +248,7 @@ pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f
     let wx = (cy * i.mx + sy * i.mz) * k
     let wz = (sy * i.mx - cy * i.mz) * k
     if ml > 0.1 || press { b.idle = false }
-    if b.on && !b.idle { b.time += dt }
+    if b.on && !b.idle && b.st != Move.Won { b.time += dt }
 
     match b.st {
         .Run => ground(cols, mut b, i, wx, wz, ml.min(1.0), press, dpress, dt),

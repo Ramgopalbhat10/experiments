@@ -37,11 +37,12 @@ function hud(p) {
 let padJump = false, padDuck = false;
 function pad(dt) { const g = navigator.getGamepads?.().find?.((x) => x); if (!g) return null; const d = (v) => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84; const lx = d(g.axes[2] || 0), ly = d(g.axes[3] || 0); if (mode === 'run') { yaw += lx * Math.abs(lx) * dt * 3.4 * set.sens; pitch -= ly * Math.abs(ly) * dt * 2.2 * set.sens; } padJump = g.buttons[0]?.pressed || g.buttons[5]?.pressed; padDuck = g.buttons[1]?.pressed || g.buttons[7]?.pressed; return [d(g.axes[0]), -d(g.axes[1])]; }
 
+let watched = false; // the end card came from a watched run, so the bot keeps the camera
 /** Advance and draw one frame of `dt` seconds. */
 function frame(dt, W, H) {
   const k = (c) => (keys.has(c) ? 1 : 0), gp = pad(dt); let cam;
   if (mode === 'run' || mode === 'watch' || mode === 'end') {
-    const i = { mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touch.mx + (gp ? gp[0] : 0), mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') + touch.mz + (gp ? gp[1] : 0), yaw, pitch, jump: keys.has('Space') || touch.jump || padJump, duck: keys.has('ShiftLeft') || keys.has('KeyC') || keys.has('ControlLeft') || touch.duck || padDuck, auto: mode === 'watch', clock: mode !== 'end' };
+    const i = { mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touch.mx + (gp ? gp[0] : 0), mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') + touch.mz + (gp ? gp[1] : 0), yaw, pitch, jump: keys.has('Space') || touch.jump || padJump, duck: keys.has('ShiftLeft') || keys.has('KeyC') || keys.has('ControlLeft') || touch.duck || padDuck, auto: mode === 'watch' || (mode === 'end' && watched), clock: mode !== 'end' };
     if (mode === 'end') i.mx = i.mz = i.jump = i.duck = 0; pitch = Math.max(-1.45, Math.min(1.45, pitch));
     game.tick(i, dt); const p = game.peek(); if (mode !== 'end') hud(p); audio?.update(p, dt);
     if (p[6] === 7 && p[26] > 1.6 && mode !== 'end') finish(p);
@@ -53,7 +54,7 @@ function frame(dt, W, H) {
   gfx.q.scale = shots ? (gfx.q.shotScale || 1) : scale; gfx.render(cam, W, H);
 }
 function finish(p) {
-  const w = mode === 'watch'; setMode('end'); if (document.pointerLockElement) document.exitPointerLock(); const best = store.get('best', 0), rec = !w && (!best || p[8] < best); if (rec) store.set('best', p[8]);
+  const w = watched = mode === 'watch'; setMode('end'); if (document.pointerLockElement) document.exitPointerLock(); const best = store.get('best', 0), rec = !w && (!best || p[8] < best); if (rec) store.set('best', p[8]);
   $('eh').textContent = p[9] === 0 ? 'Caught it.' : 'Caught it, eventually.'; $('stats').innerHTML = `<dt>Time</dt><dd>${fmt(p[8])}${rec ? ', your best' : ''}</dd>${best && !rec && !w ? `<dt>Best</dt><dd>${fmt(best)}</dd>` : ''}<dt>Falls</dt><dd>${p[9]}</dd><dt>Clean landings</dt><dd>${p[21] - p[13]} of ${p[21]}</dd>`; $('e1').focus();
 }
 function loop(t) {

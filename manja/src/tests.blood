@@ -50,6 +50,18 @@ test "missing the jump costs a fall, then you are back" {
     assert b.n.deaths == 1
     assert b.st != play.Move.Down
 }
+test "the clock stops at the catch" {
+    let c = roofs(0.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    b.on = true
+    for i in 0..60u32 { play.step(c, z, mut b, play.Input { mz: 1.0 }, DT) }
+    let t = b.time
+    assert t > 0.3
+    b.st = play.Move.Won
+    for i in 0..60u32 { play.step(c, z, mut b, play.Input {}, DT) }
+    assert b.time == t
+}
 test "sliding fits under a bar that stops a runner" {
     let z: Vec<kit.Zip> = []
     for pass in 0..2u32 {
