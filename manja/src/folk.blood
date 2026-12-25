@@ -230,14 +230,9 @@ pub fn Set.pose2(mut s: Set, fig: u32, clip: u32, t: f32, into: u32, u: f32, k: 
 
 priv fn pick(f: Fig, detail: u32) -> Lod { match detail { 0 => f.near, 1 => f.mid, _ => f.far } }
 
-priv fn index(mut me: mesh.Mesh, s: Set, l: Lod, base: u32, k: mesh.Mat) {
-    let a = mesh.Mat { flags: mesh.PROP | mesh.FOLIAGE, ..k }
-    let j: u32 = 0
-    while j < l.ni + l.na {
-        let q = (l.i + j).to_u64()
-        me.tri(base + s.ix[q], base + s.ix[q + 1], base + s.ix[q + 2], if j < l.ni { k } else { a })
-        j += 3
-    }
+priv fn index(mut me: mesh.Mesh, s: Set, l: Lod, base: u32) {
+    for x in s.ix[l.i.to_u64()..(l.i + l.ni).to_u64()] { me.io.push(base + x) }
+    for x in s.ix[(l.i + l.ni).to_u64()..(l.i + l.ni + l.na).to_u64()] { me.ia.push(base + x) }
 }
 
 /// One leg as cloth sees it: joints at rest, and the bones that carry them.
@@ -324,7 +319,7 @@ pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: D
         let who = u.floor().to_u64()
         me.vs(p.add(f.o), n, u, q[7], dye[std.num.min<u64>(who & 7, 5)], word[(who >> 3) & 1])
     }
-    index(mut me, s, l, base, k)
+    index(mut me, s, l, base)
 }
 
 /// Stamp a rigid thing.
@@ -340,7 +335,7 @@ pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tin
         let leaf = u >= 4.0
         me.vl(f.at(s.fl[q] * size, s.fl[q + 1] * size, s.fl[q + 2] * size), f.dir(m.v(s.fl[q + 3], s.fl[q + 4], s.fl[q + 5])).norm(), u, s.fl[q + 7], mesh.Mat { flags: if leaf { mesh.PROP | mesh.FOLIAGE } else { mesh.PROP }, wind: if leaf { 0.35 } else { 0.0 }, ..k }, 0.0)
     }
-    index(mut me, s, l, base, k)
+    index(mut me, s, l, base)
 }
 
 const SHIRTS: [u32; 14] = [0xf0ece2, 0xa9c0d2, 0x7f9fc0, 0xc06a58, 0xdccb9e, 0x7f9c86, 0x9a9fa8, 0x4a5c7e, 0xd29a5a, 0xd8dedb, 0xb7a6c4, 0x8a3b3b, 0xe3b9a4, 0x5d6b58]

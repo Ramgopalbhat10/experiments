@@ -116,7 +116,7 @@ pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32,
     let y = (n.y * k + 128.5).to_u32() + 128
     let z = (n.z * k + 128.5).to_u32() + 128
     me.v.push(Vtx { x: p.x, y: p.y, z: p.z, n: (x & 255) | ((y & 255) << 8) | ((z & 255) << 16), u: u, v: v, lm: me.free, col: col, mat: word })
-    me.r.push(Ref { chart: NOCHART })
+    if me.free != 0xffffffff { me.r.push(Ref { chart: NOCHART }) }   // moving things have no place on the lightmap
 }
 
 pub fn Mesh.reset(mut me: Mesh) {

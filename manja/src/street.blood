@@ -570,7 +570,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, eye: m.V3, fwd: m
         let side = d.z * fx - d.x * fz
         let wide = 2.2 + 1.35 * ahead.max(0.0)
         if far > 3.0 && (ahead < -2.0 || side > wide || side < -wide - 8.0) { continue }
-        let lod: u32 = if far < (if folk.person(a.fig) { 7.0f32 } else { 11.0 }) { 0 } else if far < 21.0 { 1 } else { 2 }
+        let lod: u32 = if far < (if folk.person(a.fig) { 9.5f32 } else { 11.0 }) { 0 } else if far < 21.0 { 1 } else { 2 }
         let f = mesh.Fr.yaw(a.now, a.face)
         if folk.person(a.fig) {
             // a step a stride: feet stay where they are put

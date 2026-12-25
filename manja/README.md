@@ -75,7 +75,7 @@ node tools/bake.mjs 48
 |---|---|
 | `assets.py`, `sky.py`, `props.mjs`, `foliage.py`, `decals.*` | surface scans, sky light, small props, leaves, signs |
 | `rocketbox_dump.py` | reads the avatars the townspeople are cast from (runs in a Python with `bpy`) |
-| `drapes.py` | takes the shape of a sari, a salwar suit, a lungi from a model of one, fits it to a body, and marks what hangs from the hips so the game can drape it over both legs as people walk |
+| `drapes.py` | takes the shape of a sari, a salwar suit or a lungi from a model of one, fits it to a body, and marks what hangs from the hips so the game can drape it over both legs as people walk |
 | `people.py`, `simplify.mjs` | the twenty townspeople: whose head on whose clothes, complexion, hair, moustache, bindi, bangles, cloth woven and printed afresh, two texture pages each (`NODE_MODULES` must hold `meshoptimizer`) |
 | `folk.py`, `attire.py`, `drape.py`, `drape_sim.py`, `skirt.py` | the runner's arms and clothes, the skeleton everybody shares, and the cloth and raster helpers the tools above use |
 | `mocap.py` | fits captured motion to their skeleton and cuts loops |

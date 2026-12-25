@@ -116,6 +116,12 @@ def beneath(v, f, cv, cf):   # what a drape hides altogether would only show thr
     from trimesh.ray.ray_pyembree import RayMeshIntersector; import trimesh; it = RayMeshIntersector(trimesh.Trimesh(cv, cf, process=False)); n = norm(np.cross(v[f[:, 1]]-v[f[:, 0]], v[f[:, 2]]-v[f[:, 0]])); r = np.ones(len(f), bool)
     for w in ((.8, .1, .1), (.1, .8, .1), (.1, .1, .8)): o = np.einsum('k,ikj->ij', np.array(w), v[f]); h = it.intersects_first(o+n*.0005, n); r &= (h >= 0) & (np.abs(cv[cf[h, 0]]-o).max(1) < .09)
     print('   hidden under the drape', int(r.sum()), 'of', len(f)); return r
+def under(v, n, f, cv, cf, bare, by=.013):   # what stays under a drape draws in from it, so that no stride or raised arm brings it through
+    from trimesh.ray.ray_pyembree import RayMeshIntersector; import trimesh; _, w = np.unique(np.round(v, 5), axis=0, return_inverse=True); w = w.reshape(-1); m = w.max()+1; mean = lambda a: np.stack([np.bincount(w, a[:, k], m) for k in range(a.shape[1])], 1)/np.maximum(np.bincount(w, minlength=m), 1)[:, None]
+    P, Nw = mean(v), norm(mean(n)); it = RayMeshIntersector(trimesh.Trimesh(cv, cf, process=False)); h = it.intersects_first(P+Nw*.0005, Nw); a = ((h >= 0) & (np.abs(cv[cf[h, 0]]-P).max(1) < .09)).astype(float)*(1-mean(bare[:, None])[:, 0]); e = w[np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])]; e = np.unique(np.sort(e, 1), axis=0); c = np.maximum(np.bincount(e.ravel(), minlength=m), 1); lim = 1-mean(bare[:, None])[:, 0]
+    for _ in range(4): a = np.minimum(a*.4+.6*(np.bincount(e[:, 0], a[e[:, 1]], m)+np.bincount(e[:, 1], a[e[:, 0]], m))/c, lim)
+    for _ in range(3): Nw = norm(Nw+np.stack([np.bincount(e[:, 0], Nw[e[:, 1], k], m)+np.bincount(e[:, 1], Nw[e[:, 0], k], m) for k in range(3)], 1))
+    return v-(Nw*(a*by)[:, None])[w]
 def packed(pieces, size=2048):
     """Unfold everything onto one page and paint it there. Each piece: v, n, f, uv (its own picture's), dens, paint(q, uv, n, more) -> colour, dye, roughness, skin, own normal (xyz, tangent) and height."""
     import xatlas; from scipy.ndimage import distance_transform_edt
@@ -140,7 +146,7 @@ def split(a, sel):   # one vertex per position, uv and normal
 def page(c, n, rough, skin, m=None):
     """Colour with the dye mask in alpha (1 = keep, .6 = dye) and normal with roughness and skin."""
     g = lambda a: np.dstack([np.asarray(Image.fromarray(a[..., k].astype(np.float32)).resize((PG, PG), Image.LANCZOS)) for k in range(a.shape[2])]); a = c[..., 3] if m is None else 1-.4*np.clip(m, 0, 1); return np.clip(g(np.dstack([srgb(c[..., :3]), a])), 0, 1), np.clip(g(np.dstack([n[..., :2], rough, .5+.5*skin])), 0, 1)
-def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(), tan=1., grey=0., extra=None, mous=0., bindi=None, bump=1., drape=None, weft='silk', keep_body='skin', feet=None, fscale=1., gold=None, lids=.0008, hairline=None, plain=None, cap=None, bib=False, comb=None):
+def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(), tan=1., grey=0., extra=None, mous=0., bindi=None, bump=1., drape=None, weft='silk', keep_body='skin', feet=None, fscale=1., gold=None, lids=.0008, hairline=None, plain=None, cap=None, bib=0, comb=None, tail=9., bare=False):
     b = load(body); h = b if head is None else load(head); o = Out(); pages = []; h['v'][:, 1] -= lids*h['lid']
     # ---- the head first: it says what the skin is
     T_ = tga(h, 'head', 'color'); col = lin(T_[..., :3].astype(float)); nr = tga(h, 'head', 'normal'); TS = col.shape[0]; kb = [m.endswith('body') for m in h['mats']].index(True); kh = [m.endswith('head') for m in h['mats']].index(True); hs = h['mat'] == kh; vi, uv, nn, f = split(h, hs); P = h['v'][vi]; ey = h['eye'][vi] > .5
@@ -148,8 +154,9 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
     if tone is not None: col = recolour(col, tone, ref, same); lum = col@lw; gl = lin(np.array(tone)/255.)@lw; dark = (1-same)*~E*sm(lum, gl*.9, gl*.35)*(Q[..., 1] > lip[1]-.09); col = col*(1-.55*dark)[..., None]
     elif tan != 1: col = col*(1-same[..., None]*(1-np.array([tan**.8, tan, tan**1.15])))
     if hairline: st_ = noise(Q*[1, .16, .16], 620, 3)*.6+noise(Q*[1, .2, .2], 260, 4)*.5; d_ = Q[..., 1]-(browy+hairline-7.5*Q[..., 0]**2); top_ = sm(d_+.007*st_, -.009, .009); side_ = sm(eyl[2]-.060-Q[..., 2]+.006*st_, -.006, .010)*(Q[..., 1] > lip[1]+.022)*(1-sm(np.abs(Q[..., 0]), .064, .068)*(Q[..., 1] < eyl[1]+.022)); same = same*(1-np.maximum(top_, side_))
+    same = same*(1-sm(eyl[2]-Q[..., 2], tail-.01, tail+.01))   # what hangs that far behind is hair, however fair
     if hair is not None:   # any hair of theirs, on the head and brows
-        hm = np.clip((1-same)*1.3, 0, 1)*~E*np.maximum(sm(Q[..., 1], eyl[1]-.03, eyl[1]+.006), (Q[..., 2] < eyl[2]-.115)*(np.ptp(col, axis=-1) < .2)); hc = lin(np.array(hair)/255.); l = col@lw; hm = hm*(sm(l/(lin(np.array(tone)/255.)@lw if tone else ref@lw), .80, .50) if sum(hair) > 250 else 1)*1.; hm = np.maximum(hm*np.maximum(sm(np.abs(Q[..., 1]-browy), .010, .006)*.6, np.maximum(sm(Q[..., 1], browy+.030, browy+.045), sm(eyl[2]-Q[..., 2], .026, .040))), np.clip((1-same)*1.3, 0, 1)*~E*sm(Q[..., 1], browy+.045, browy+.065)) if sum(hair) > 250 else hm; med = np.median(l[hm > .6]) if (hm > .6).any() else .05; col = col*(1-hm[..., None])+hc*np.clip(l/med, .25, 2.4)[..., None]*hm[..., None]
+        hm = np.clip((1-same)*1.3, 0, 1)*~E*np.maximum(sm(Q[..., 1], eyl[1]-.03, eyl[1]+.006), (Q[..., 2] < eyl[2]-.115)*((np.ptp(col, axis=-1) < .2) | (Q[..., 2] < eyl[2]-tail))); hc = lin(np.array(hair)/255.); l = col@lw; hm = hm*(sm(l/(lin(np.array(tone)/255.)@lw if tone else ref@lw), .80, .50) if sum(hair) > 250 else 1)*1.; hm = np.maximum(hm*np.maximum(sm(np.abs(Q[..., 1]-browy), .010, .006)*.6, np.maximum(sm(Q[..., 1], browy+.030, browy+.045), sm(eyl[2]-Q[..., 2], .026, .040))), np.clip((1-same)*1.3, 0, 1)*~E*sm(Q[..., 1], browy+.045, browy+.065)) if sum(hair) > 250 else hm; med = np.median(l[hm > .6]) if (hm > .6).any() else .05; col = col*(1-hm[..., None])+hc*np.clip(l/med, .25, 2.4)[..., None]*hm[..., None]
     oil = np.zeros((TS, TS))
     if hair is not None: oil = hm*~E*np.maximum(sm(Q[..., 1], browy+.018, browy+.026), sm(eyl[2]-Q[..., 2], .050, .062))
     if comb is not None:
@@ -171,7 +178,7 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
     if op:   # hair and fringes share the foot of the page
         oc = tga(h, 'opacity', 'color'); hh = 192; keep = 1-hh/PG; big = lambda a, hgt: np.dstack([np.asarray(Image.fromarray(a[..., k].astype(np.float32)).resize((PG, hgt), Image.LANCZOS)) for k in range(a.shape[2])]); q = lin(oc[..., :3].astype(float)); al = oc[..., 3]
         if hair is not None and (hair[0]+hair[1]+hair[2])/3 < 60 or (tone is not None and hair is None): l = q@lw; med = max(np.median(l[al > .5]), 1e-3); q = lin(np.array(hair or (22, 17, 15))/255.)*np.clip(l/med, .2, 2.6)[..., None]
-        elif hair is not None: l = q@lw; med = max(np.median(l[al > .5]), 1e-3); q = lin(np.array(hair)/255.)*np.clip((l/med)**.5, .55, 1.5)[..., None]
+        elif hair is not None: l = q@lw; med = max(np.median(l[al > .5]), 1e-3); q = lin(np.array(hair)/255.)*np.clip((l/med)**.5, .55, 1.3)[..., None]*.72
         from scipy.ndimage import distance_transform_edt
         i_ = distance_transform_edt(al < .5, return_distances=False, return_indices=True); q = q[i_[0], i_[1]]; pc = np.concatenate([big(pc, PG-hh), np.clip(big(np.dstack([srgb(q), al]), hh), 0, 1)]); pn = np.concatenate([big(pn, PG-hh), np.broadcast_to(np.array([.5, .5, .6, .5]), (hh, PG, 4))])
     hpage = (pc, pn)
@@ -182,6 +189,8 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
     href = np.median(cb[(hand > .9)], 0); sk = gaussian_filter(likeness(cb, href, 1.15), 1.5)*np.clip(sm(hand, .2, .6)+sm(arm, .5, .9)+sm(foot, .5, .9)*(y < .14)+sm(neck, .3, .7)+sm(y, 1.30*b['J'][ix['head']][1]/1.587, 1.36*b['J'][ix['head']][1]/1.587), 0, 1); sk = np.maximum(sk, sm(hand, .85, .97))
     if tone is not None: cb = recolour(cb, tone, href, sk, gamma=.85)
     elif tan != 1: cb = cb*(1-sk[..., None]*(1-np.array([tan**.8, tan, tan**1.15])))
+    if bare:   # no ink on the arms
+        ma = (sk > .5)*sm(arm, .5, .9)*(hand < .5); l = cb@lw; md = np.median(l[ma > .5]); wt = ma*(l > .82*md)+1e-6; bs_ = np.dstack([gaussian_filter(cb[..., k]*wt, 26) for k in range(3)])/gaussian_filter(wt, 26)[..., None]; bad = np.clip(gaussian_filter(((l < .86*(bs_@lw)) & (ma > .5)).astype(float), 5)*4, 0, 1)[..., None]; cb = cb*(1-bad)+bs_*(1+.05*nz(1.)[..., None])*bad; nb = nb.copy(); nb[..., :2] = nb[..., :2]*(1-bad*.7)+.5*bad*.7
     M_ = np.zeros((TS, TS)); tid = np.ones(len(ub), int)
     for t, (sel, pos, wide, gain) in enumerate(dye, 1):   # (where to look, where it may lie, tolerance, how light it is left)
         z = sel(ar[..., :3], ar) & (sk < .3); r_ = np.median(cb[z], 0); a_ = gaussian_filter((wide(cb) if callable(wide) else np.linalg.norm(np.log(np.maximum(cb, 2e-3))-np.log(np.maximum(cb@lw, 2e-3))[..., None]-(np.log(r_)-math.log(r_@lw)), axis=-1) < wide).astype(float), 2.5)*(1-sk)*pos(ar[..., :3], ar); a_ = np.clip(a_*1.5-.25, 0, 1)*sm(gaussian_filter(cb@lw, 6)/(r_@lw), .16, .30); l = cb@lw; g = np.clip(l/np.median(l[a_ > .6]), .12, 2.0)*gain; cb = cb*(1-a_[..., None])+g[..., None]*a_[..., None]; M_ = np.maximum(M_, a_)
@@ -202,9 +211,9 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
         vt = unfold(g['v'][at], ft, D.smoother(ft, len(at))(fine['n'][at], 3)); pieces.append(dict(v=vt, n=smooth_n(vt, ft), f=ft, uv=gu[at], fine=fine, paint=cloth, own=(g['id'][at], g['w0'][at], g['w1'][at]), kind='cloth', tint=2 if drape in ('lungi', 'dhoti') else 1, imp=1.5))
         def photo(im, nm, sk_, r_, m_): return lambda q, u, n, more: (tex(im, u), tex(m_[..., None], u)[:, 0], tex(r_[..., None], u)[:, 0], tex(sk_[..., None], u)[:, 0], norm(tex(nm[..., :3], u)*2-1), None)
         cu_ = ub[fb].mean(1); at_ = lambda im: im[np.clip(((1-cu_[:, 1])*TS).astype(int), 0, TS-1), np.clip((cu_[:, 0]*TS).astype(int), 0, TS-1)]; leg = part('thigh', 'calf', 'foot', 'ball', 'pelvis')[fb].mean(1); yy_ = Pb[fb][:, :, 1].mean(1)
-        if keep_body == 'skin': sk = sm(sk, .35, .60); cb = cb*sk[..., None]+(1-sk[..., None])*.50; M_ = np.maximum(M_, 1-sk); z = (at_(sk) > .3) & (part('upperarm', 'lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky', 'neck', 'head', 'clavicle')[fb].max(1) > .3) | (part('upperarm', 'lowerarm', 'clavicle', 'neck', 'hand')[fb].max(1) > .35); z = (z | (yy_ > 1.18)) & (leg < .5) & ~(beneath(v_, fb, g['v'], g['f']) & (at_(sk) < .3) & (yy_ < b['J'][ix['neck_01']][1]-.075))
+        if keep_body == 'skin': sk = sm(sk, .35, .60); cb = cb*sk[..., None]+(1-sk[..., None])*.50; M_ = np.maximum(M_, 1-sk); z = (at_(sk) > .3) & (part('upperarm', 'lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky', 'neck', 'head', 'clavicle')[fb].max(1) > .3) | (part('upperarm', 'lowerarm', 'clavicle', 'neck', 'hand')[fb].max(1) > .35); ar_ = b['J'][ix['upperarm_l']]; flank = (np.abs(Pb[fb][:, :, 0]).mean(1) > .075) & (yy_ > ar_[1]-.30) & (yy_ < ar_[1]+.02); z = (z | (yy_ > 1.18) | flank) & (leg < .5) & ~(beneath(v_, fb, g['v'], g['f']) & ~flank & (at_(sk) < .3) & (yy_ < b['J'][ix['neck_01']][1]-.075)); bare_ = sm(tex(sk[..., None], ub)[:, 0], .3, .6)
         else: z = (yy_ > 1.02) | (yy_ > .80) & (at_(M_) > .4) | (at_(sk) > .4)
-        vk, nk, uk, wk, fk = v_, n_, ub, wb, fb[z]
+        vk, nk, uk, wk, fk = v_ if keep_body != 'skin' else under(v_, n_, fb, g['v'], g['f'], bare_), n_, ub, wb, fb[z]
         if keep_body != 'skin':
             Ms = gaussian_filter(M_, 2); at2, f2 = np.hstack([v_, n_, ub, wb, Pb[:, 1:2]]), fb
             def field(a_, f_): c_ = np.zeros((len(a_), 2)); n__ = np.zeros(len(a_)); [(np.add.at(c_, f_[:, k], a_[f_][:, :, 6:8].mean(1)), np.add.at(n__, f_[:, k], 1)) for k in range(3)]; q = a_[:, 6:8]*.88+.12*c_/np.maximum(n__, 1)[:, None]; g_ = lambda im: im[np.clip(((1-q[:, 1])*TS).astype(int), 0, TS-1), np.clip((q[:, 0]*TS).astype(int), 0, TS-1)]; y_ = a_[:, -1]; arm_ = a_[:, 8:-1][:, [i for i, x in enumerate(BONES) if x.startswith(('lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))]].sum(1) > .5; return np.maximum(np.maximum(np.where(y_ > .78, g_(Ms)-.45, -1), np.where(arm_, g_(sk)-.4, -1)), (y_-.90)*8)
@@ -250,7 +259,7 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
     v_, n_ = stand(h, P, nn, h['w'][vi]); wh = h['w'][vi]
     if bib:   # a wider neckline than their own shirt had: carry the skin on down under it
         _, wd = np.unique(np.round(P, 5), axis=0, return_inverse=True); wd = wd.reshape(-1); e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]); k_ = wd[e[:, 0]]*len(P)+wd[e[:, 1]]; rim = e[~np.isin(k_, wd[e[:, 1]]*len(P)+wd[e[:, 0]]) & (P[e].max(1)[:, 1] < lip[1]-.05)]; c0 = v_[rim].mean((0, 1)); prev = rim; n0 = len(v_); from scipy.spatial import cKDTree; bv_, bn_ = stand(b, Pb, bn, wb); bn_ = norm(bn_); dense = bv_[fb].mean(1); wfa = np.concatenate([wb, wb[fb].mean(1)]); bn_ = np.concatenate([bn_, norm(bn_[fb].mean(1))]); bv_ = np.concatenate([bv_, dense]); tee_ = cKDTree(bv_)
-        for out_, dn in ((.012, .010), (.030, .024), (.055, .050), (.080, .090)):
+        for out_, dn in ((.012, .010), (.030, .024), (.055, .050), (.080, .090))[:bib]:
             q = v_[rim]; d_ = norm((q-c0)*[1, 0, 1]); nv = (q+d_*out_*[1.25, 1, .8]-[0, dn, 0]).reshape(-1, 3); id_ = np.arange(len(nv)).reshape(-1, 2)+n0; n0 += len(nv); P_ = nv; dt_, kt_ = tee_.query(P_, 4); wt_ = 1/(dt_+.004)**2; wt_ /= wt_.sum(1, keepdims=True); mt_ = norm((bn_[kt_]*wt_[..., None]).sum(1)); sd_ = ((P_[:, None]-bv_[kt_])*bn_[kt_]).sum(-1)@np.ones(4)/4; P_ = P_-mt_*(np.maximum(sd_+.014, 0)*(dt_[:, 0] < .06))[:, None]; v_ = v_; f = np.concatenate([f, np.stack([prev[:, 1], prev[:, 0], id_[:, 0]], 1), np.stack([prev[:, 1], id_[:, 0], id_[:, 1]], 1)]); prev = id_; add_ = (P_, norm(d_*.6+[0, .8, 0]).reshape(-1, 3), uv[rim].reshape(-1, 2)+(uv.mean(0)-uv[rim].reshape(-1, 2))*0, (lambda t_: wh[rim].reshape(-1, wh.shape[1])*(1-t_)+t_*(wfa[kt_]*wt_[..., None]).sum(1))(min(1., out_/.030))); bibs = [add_] if out_ == .012 else bibs+[add_]
         v_, n_, uv, wh = (np.concatenate([a_]+[b_[i_] for b_ in bibs]) for i_, a_ in enumerate((v_, n_, uv, wh)))
     o.add(v_, n_, np.stack([uv[:, 0], (1-uv[:, 1])*keep], 1), wh, f, 'skin', 1, 0, imp=1.25)
@@ -266,24 +275,24 @@ KID = (lambda q, a: (q[..., 1] > .80) & (q[..., 1] < 1.02) & (np.abs(q[..., 0]) 
 CAST = dict(
   m_shirt=dict(body='Male_Adult_08', head='Business_Male_06', tone=BR(1), mous=.95, hair=INK, dye=(SHIRT,)),
   m_polo=dict(body='Male_Adult_11', head='Medical_Male_01', tone=BR(.94), hair=INK, dye=(SHIRT,)),
-  m_tee=dict(body='Male_Adult_09', head='Male_Adult_07', tone=BR(.90), hair=INK, dye=((chest, above(.80), .5, .7),)),
+  m_tee=dict(body='Male_Adult_09', head='Male_Adult_20', bib=3, bare=True, mous=.9, tone=BR(.88), hair=INK, dye=((chest, above(.80), .5, .7),)),
   m_kurta=dict(body='Male_Adult_15', tone=BR(1.05), dye=((chest, above(.12), .30, .80),)),
   m_old=dict(body='Male_Adult_08', head='Male_Adult_03', tone=BR(.92), hair=(172, 170, 168), lids=.0014, drape='lungi', weft='check', keep_body='shirt', feet='Male_Adult_15', dye=(SHIRT,)),
-  w_sari=dict(body='Medical_Female_01', head='Medical_Female_01', tone=BR(1.0), hair=(17, 14, 13), bindi=(150, 12, 24), comb=(150, 14, 20), drape='sari', weft='silk', feet='Male_Adult_15', fscale=.93, gold=(120, 8, 16)),
-  w_sari2=dict(body='Medical_Female_01', head='Female_Adult_07', tone=BR(.92), hair=(17, 14, 13), bindi=(120, 10, 20), comb=(0, 0, 0), drape='sari', weft='cotton', feet='Male_Adult_15', fscale=.93, gold=(14, 84, 44)),
-  w_kameez=dict(body='Medical_Female_01', head='Female_Adult_08', tone=BR(1.06), hair=(17, 14, 13), bindi=(40, 8, 14), drape='kameez', weft='kurti', feet='Male_Adult_15', fscale=.93, gold=(150, 60, 14)),
+  w_sari=dict(body='Medical_Female_01', head='Medical_Female_01', bib=3, tone=BR(1.0), hair=(17, 14, 13), bindi=(150, 12, 24), comb=(150, 14, 20), drape='sari', weft='silk', feet='Male_Adult_15', fscale=.93, gold=(120, 8, 16)),
+  w_sari2=dict(body='Medical_Female_01', head='Female_Adult_07', bib=3, tone=BR(.92), hair=(17, 14, 13), bindi=(120, 10, 20), comb=(0, 0, 0), drape='sari', weft='cotton', feet='Male_Adult_15', fscale=.93, gold=(14, 84, 44)),
+  w_kameez=dict(body='Medical_Female_01', head='Female_Adult_08', bib=3, tone=BR(1.06), hair=(17, 14, 13), bindi=(40, 8, 14), drape='kameez', weft='kurti', feet='Male_Adult_15', fscale=.93, gold=(150, 60, 14)),
   w_kameez2=dict(body='Female_Adult_06', tone=BR(1.04), dye=((lambda q, a: (q[..., 1] > .6) & (q[..., 1] < 1.0) & (np.abs(q[..., 0]) < .2), below(1.45), .35, .80),)),
   w_abaya=dict(body='Female_Adult_10', tone=BR(1.05)),
   b_shirt=dict(body='Male_Child_01', tone=BR(.95), hair=INK, dye=((KID[0], above(.62), lambda c: (c[..., 2] > c[..., 0]*2.2) & (c[..., 1] < c[..., 2]*.66), .78),)),
-  b_tee=dict(body='Male_Child_02', head='Male_Child_01', bib=True, tone=BR(.82), hair=(26, 18, 15), dye=(KID,)),
+  b_tee=dict(body='Male_Child_02', head='Male_Child_01', bib=3, tone=BR(.82), hair=(26, 18, 15), dye=(KID,)),
   g_frock=dict(body='Female_Child_02', tone=BR(1.05)),
   m_old2=dict(body='Male_Adult_15', head='Male_Adult_05', tone=BR(.93), hair=(26, 23, 22), dye=((chest, above(.12), .30, .80),)),
-  w_granny=dict(body='Medical_Female_01', head='Female_Adult_02', tone=BR(.94), hair=(150, 148, 146), lids=.0020, comb=(0, 0, 0), drape='sari_white', weft='shawl', feet='Male_Adult_15', fscale=.93, gold=(20, 80, 40)),
+  w_granny=dict(body='Medical_Female_01', head='Female_Adult_02', bib=2, tone=BR(.94), hair=(150, 148, 146), lids=.0020, comb=(0, 0, 0), drape='sari', weft='cotton', feet='Male_Adult_15', fscale=.93, gold=(20, 80, 40)),
   m_cap=dict(body='Wood_Male_01', tone=BR(.96)),
   m_track=dict(body='Male_Adult_17', tone=BR(.88)),
   m_police=dict(body='Police_Male_01', tone=BR(.95), plain=lambda q, a: (q[..., 1] > 1.10) & (q[..., 1] < 1.48) & (np.abs(q[..., 0]) > .20) & (np.abs(q[..., 0]) < .46), cap=(1.55, 1.05, .52), dye=((chest, above(.0), .45, .80),)),
-  g_tee=dict(body='Female_Child_01', tone=BR(1.0), hair=(18, 15, 14), hairline=.046, comb=(0, 0, 0), dye=((lambda q, a: (q[..., 1] > .85) & (q[..., 1] < 1.0) & (np.abs(q[..., 0]) < .1), above(.62), .75, .8),)),
-  w_jeans=dict(body='Female_Adult_08', head='Female_Adult_03', tone=BR(1.08), hair=(18, 15, 14), dye=(SHIRT,)),
+  g_tee=dict(body='Female_Child_01', tail=.165, tone=BR(1.0), hair=(18, 15, 14), hairline=.046, comb=(0, 0, 0), dye=((lambda q, a: (q[..., 1] > .85) & (q[..., 1] < 1.0) & (np.abs(q[..., 0]) < .1), above(.62), .75, .8),)),
+  w_jeans=dict(body='Female_Adult_08', head='Female_Adult_03', bib=3, tone=BR(1.08), hair=(18, 15, 14), dye=(SHIRT,)),
 )
 if __name__ == '__main__':
     from multiprocessing import get_context; from concurrent.futures import ProcessPoolExecutor   # unlike Pool, this one says so when a worker dies

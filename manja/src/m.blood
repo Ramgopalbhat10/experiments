@@ -69,6 +69,13 @@ pub fn rgb(r: f32, g: f32, b: f32) -> u32 {
 /// 0xRRGGBB, as written in a colour picker, to the packed vertex order.
 @inline pub fn hex(c: u32) -> u32 { ((c >> 16) & 255) | (c & 0xff00) | ((c & 255) << 16) }
 
+/// A sine good to a thousandth, for ripples in cloth: many thousands are needed a frame.
+@inline pub fn wave(a: f32) -> f32 {
+    let q = a * 0.15915494
+    let t = q - (q + 0.5).floor()
+    let y = 8.0 * t - 16.0 * t * t.abs()
+    y + 0.225 * (y * y.abs() - y)
+}
 /// Frame-rate independent approach factor.
 /// Angle folded into -pi..pi.
 pub fn wrap(a: f32) -> f32 { a - (a / std.f32.TAU + 0.5).floor() * std.f32.TAU }

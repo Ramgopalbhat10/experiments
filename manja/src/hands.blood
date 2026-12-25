@@ -186,22 +186,22 @@ priv fn sleeve0(s: f32) -> f32 { 0.0665 - 0.004 * s.clamp(0.0, 1.0) + 0.005 * (s
 /// Sleeve radius at `s` along what covers the forearm (0 elbow, 1 the roll) and angle `a`.
 priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let x = s * len * 118.0
-    let c = std.f32.cos(a + sd)
+    let c = m.wave(a + sd + 1.5707963)
     // sharp-crested wrinkles that wander, split and die out round the arm
-    let w1 = std.f32.sin(x * 0.62 + c * 2.1 + std.f32.sin(a * 2.0 + sd) * 1.1)
-    let w2 = std.f32.sin(x * 1.07 - c * 2.7 + 1.3 + std.f32.sin(a + s * 1.5) * 1.6)
-    let w3 = std.f32.sin(a * 3.0 + x * 0.21 + sd)
-    let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * std.f32.sin(a + sd + x * 0.1)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * std.f32.sin(a + sd + x * 0.13)) * 0.8
+    let w1 = m.wave(x * 0.62 + c * 2.1 + m.wave(a * 2.0 + sd) * 1.1)
+    let w2 = m.wave(x * 1.07 - c * 2.7 + 1.3 + m.wave(a + s * 1.5) * 1.6)
+    let w3 = m.wave(a * 3.0 + x * 0.21 + sd)
+    let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * m.wave(a + sd + x * 0.1)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * m.wave(a + sd + x * 0.13)) * 0.8
     let near = k * 0.0100 - 0.0030 + w3 * 0.0022
     // above the elbow the cloth hangs loose: a few long folds slanting round the arm, no two alike
     let y = s * len
-    let f1 = std.f32.sin(y * 31.0 + a * 1.0 + sd + 0.9 * std.f32.sin(y * 9.0 + c))
-    let f2 = std.f32.sin(y * 17.0 - a * 2.0 + sd * 2.0 + 1.2 * std.f32.sin(y * 7.0 + 1.0))
-    let g1 = 0.5 + 0.5 * std.f32.sin(y * 13.0 + a * 2.0 + sd * 3.0)
+    let f1 = m.wave(y * 31.0 + a * 1.0 + sd + 0.9 * m.wave(y * 9.0 + c))
+    let f2 = m.wave(y * 17.0 - a * 2.0 + sd * 2.0 + 1.2 * m.wave(y * 7.0 + 1.0))
+    let g1 = 0.5 + 0.5 * m.wave(y * 13.0 + a * 2.0 + sd * 3.0)
     // sharp small creases, gathered in patches where the arm pulls the cloth
-    let f3 = 1.0 - std.f32.sin(y * 52.0 + a * 1.6 + sd + 1.5 * std.f32.sin(y * 15.0 + a)).abs()
-    let f4 = 1.0 - std.f32.sin(y * 41.0 - a * 2.3 + sd + 1.8 * std.f32.sin(y * 12.0 - a * 0.7)).abs()
-    let g2 = 0.5 + 0.5 * std.f32.sin(y * 8.0 - a * 1.4 + sd * 2.0)
+    let f3 = 1.0 - m.wave(y * 52.0 + a * 1.6 + sd + 1.5 * m.wave(y * 15.0 + a)).abs()
+    let f4 = 1.0 - m.wave(y * 41.0 - a * 2.3 + sd + 1.8 * m.wave(y * 12.0 - a * 0.7)).abs()
+    let g2 = 0.5 + 0.5 * m.wave(y * 8.0 - a * 1.4 + sd * 2.0)
     let crease = f3 * f3 * f3 * 0.0048 * g2 + f4 * f4 * f4 * 0.0042 * (1.0 - g2)
     let long = (0.5 + 0.5 * f1) * (0.5 + 0.5 * f1) * 0.0135 * g1 + (0.5 + 0.5 * f2) * (0.5 + 0.5 * f2) * (0.5 + 0.5 * f2) * 0.0150 * (1.0 - 0.6 * g1) - 0.0035 + crease
     let up = std.f32.smoothstep(0.15, -0.7, s)
@@ -211,7 +211,7 @@ priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
         let q = (s - 0.52) / 0.16
         let g = q - q.floor()
         let ridge = (1.0 - (2.0 * g - 1.0) * (2.0 * g - 1.0)).max(0.0).sqrt()
-        let turn = 0.0620 + 0.0065 * ridge + 0.0014 * std.f32.sin(a * 4.0 + q.floor() * 2.0 + sd) + 0.0010 * w3
+        let turn = 0.0620 + 0.0065 * ridge + 0.0014 * m.wave(a * 4.0 + q.floor() * 2.0 + sd) + 0.0010 * w3
         let b = std.f32.smoothstep(0.52, 0.56, s)
         r = r * (1.0 - b) + turn * b
     }
