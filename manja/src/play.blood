@@ -43,7 +43,9 @@ const R: f32 = 0.30
 const STEP: f32 = 0.45
 pub const TALL: f32 = 1.75
 const LOW: f32 = 0.85
-const TOP_SPEED: f32 = 7.6
+pub const TOP_SPEED: f32 = 7.6
+const SPRING: f32 = 3.45
+const LIFT: f32 = 0.10
 
 pub fn spawn(i: u32) -> m.V3 {
     let x = [-0.6f32, 0.0, 1.4, -1.0, -1.0, -2.2, 0.0, -1.0, 0.9, 0.6, 0.5, 5.6, 2.0]
@@ -137,6 +139,7 @@ pub const STEP_UP: u32 = 0      // a foot on it and on
 pub const VAULT: u32 = 1        // one hand down, legs swung past
 pub const KONG: u32 = 2         // both hands down, knees through between them
 pub const MANTLE: u32 = 3       // chest high: press up, a knee, a foot
+const HAUL: f32 = 1.36          // hanging to standing, before tiredness
 pub const HANG: u32 = 4         // caught by the hands: swing in, pull, elbow over, a knee, stand
 
 /// Smooth curve through keys (time, value), flat at both ends.
@@ -191,15 +194,15 @@ priv fn over_edge(b: Body, t: f32) -> m.V3 {
         }
         _ => {
             // hands on the edge, eyes just under it, then up and over in three efforts
-            let hy = (-1.86f32).max(ay - 0.25).min(ay.max(-1.86) + 0.1)
+            let hy = (-1.78f32).max(ay - 0.25).min(ay.max(-1.78) + 0.1)
             if q < 0.0 {
                 u = track([-b.pre, au, -b.pre + 0.12, au.max(-0.62), 0.0, -0.50], q)
                 y = track([-b.pre, ay, -b.pre + 0.16, ay + (hy - ay) * 0.42, -b.pre + 0.28, ay + (hy - ay) * 0.72, 0.0, hy + 0.06], q)
             } else {
                 let sy = if b.pre > 0.0 { hy + 0.06 } else { ay }
                 let su = if b.pre > 0.0 { -0.50f32 } else { au }
-                u = track([0.0, su, 0.11, -0.40, 0.26, -0.47, 0.40, -0.41, 0.60, -0.33, 0.76, -0.04, 0.90, 0.20, 1.02, 0.34, b.dur - b.pre, bu], q)
-                y = track([0.0, sy, 0.10, hy, 0.24, hy - 0.13, 0.38, hy - 0.07, 0.56, -1.30, 0.70, -1.06, 0.80, -1.00, 0.92, -0.76, 1.06, -0.40, b.dur - b.pre, by], q)
+                u = track([0.0, su, 0.11, -0.38, 0.26, -0.42, 0.40, -0.38, 0.60, -0.33, 0.76, -0.04, 0.90, 0.20, 1.02, 0.34, b.dur - b.pre, bu], q)
+                y = track([0.0, sy, 0.10, hy, 0.24, hy - 0.05, 0.38, hy - 0.02, 0.56, -1.30, 0.70, -1.06, 0.80, -1.00, 0.92, -0.76, 1.06, -0.40, b.dur - b.pre, by], q)
             }
         }
     }
@@ -230,7 +233,8 @@ priv fn ledge(cols: Vec<kit.Col>, mut b: Body, fx: f32, fz: f32, low: f32, high:
     let h = best - b.p.y
     let sp = b.speed
     let air = b.st == Move.Air
-    if depth < 1.0 && h < 1.35 && sp > 3.0 {
+    let late = air && b.v.y < -3.2
+    if depth < 1.0 && h < 1.35 && sp > 3.0 && !late {
         // over in one movement, landing wherever the far side is
         let far = m.v(b.p.x + fx * (face + depth + 1.05), best + 0.12, b.p.z + fz * (face + depth + 1.05))
         if !free(cols, far, 1.0) { return false }
@@ -248,20 +252,21 @@ priv fn ledge(cols: Vec<kit.Col>, mut b: Body, fx: f32, fz: f32, low: f32, high:
         if !free(cols, to, 1.0) { return false }
         b.b = to
         b.pre = 0.0
-        if h < 0.62 {
+        if h < (if late { 0.40 } else { 0.62 }) {
+            // just short: a shin on the edge and a stumble
             b.kind = STEP_UP
-            b.dur = 0.36
-            b.exit = (sp * 0.92).max(3.6)
+            b.dur = if late { 0.46 } else { 0.36 }
+            b.exit = if late { (sp * 0.55).max(2.4) } else { (sp * 0.92).max(3.6) }
         } else if h < 1.25 {
             b.kind = MANTLE
-            b.dur = 0.92
-            b.exit = 3.6
+            b.dur = if late { 1.25 } else { 0.95 }
+            b.exit = if late { 2.2 } else { 3.4 }
         } else {
             b.kind = HANG
             // from the ground a high wall is run up first, two steps of it
             b.pre = if !air && h > 1.7 { 0.44 } else { 0.0 }
-            b.dur = 1.36 + b.pre
-            b.exit = 3.2
+            b.dur = HAUL + b.pre
+            b.exit = 2.8
         }
     }
     b.a = b.p
@@ -308,8 +313,8 @@ priv fn glance(cols: Vec<kit.Col>, b: Body) -> f32 {
 priv fn room(cols: Vec<kit.Col>, b: Body, len: f32) -> bool {
     let l = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
     if l < 0.5 { return false }
-    for i in 1..=4u32 {
-        let q = len * i.to_f32() * 0.25
+    for i in 1..=8u32 {
+        let q = len * i.to_f32() * 0.125
         let x = b.p.x + b.v.x / l * q
         let z = b.p.z + b.v.z / l * q
         let k: u32 = 0
@@ -321,6 +326,7 @@ priv fn room(cols: Vec<kit.Col>, b: Body, len: f32) -> bool {
 }
 
 pub const ROLL_AT: f32 = 5.8        // falling faster than this, the legs alone will not do
+const FEET: f32 = 0.70              // this far through a roll a foot is down again: from here a jump or a vault takes over
 
 priv fn land(cols: Vec<kit.Col>, mut b: Body, y: f32, kind: u32) {
     let v = -b.v.y
@@ -338,13 +344,23 @@ priv fn land(cols: Vec<kit.Col>, mut b: Body, y: f32, kind: u32) {
     b.fallv = v
     let sp = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
     let timed = b.duckbuf > 0.0
-    if sp > 3.0 && (v > ROLL_AT || timed && v > 4.2 || sp > 8.4 && v > 4.2) && room(cols, b, 4.3) {
+    // a jump asked for just before the ground comes is a jump: knees take what they can of the fall and throw it back
+    if b.buffer > 0.0 && v < 8.6 {
+        b.drive *= (1.35 - 0.08 * v).clamp(0.5, 1.0)
+        b.dipv -= v * 0.6
+        go(mut b, Move.Run)
+        jump(mut b)
+        b.v.y *= (1.28 - 0.055 * v).clamp(0.80, 1.0)
+        return
+    }
+    // nobody goes over their shoulder into a wall or off an edge: what is coming is looked at first, with room left to act on it
+    if sp > 3.0 && (v > ROLL_AT || timed && v > 3.9) && room(cols, b, if timed { 3.8 } else { 1.0 + 0.70 * sp }) {
         // over the shoulder and up on one foot; called for at the right moment it costs no speed at all
         b.rt = 0.0
-        b.rdur = if timed { 0.98 } else { 1.10 }
+        b.rdur = if timed { 0.86 } else { 0.94 }
         b.roll = b.rdur
         b.r0 = sp.clamp(4.6, 7.2)
-        b.r1 = if timed { 6.4 } else { 4.4 }
+        b.r1 = if timed { 6.6 } else { 5.4 }
         b.n.rolls += 1
         b.duckbuf = 0.0
         b.buffer = 0.0
@@ -363,19 +379,20 @@ priv fn land(cols: Vec<kit.Col>, mut b: Body, y: f32, kind: u32) {
         // knees take it: the harder, the deeper, and a deep one costs a stride
         b.dipv -= (v * 1.12).min(7.4)
         if v > ROLL_AT {
-            b.v.x *= 0.62
-            b.v.z *= 0.62
-            b.drive *= 0.4
-            b.soft = 0.40
-        }
+            let k = (1.20 - 0.050 * v).clamp(0.66, 0.90)
+            b.v.x *= k
+            b.v.z *= k
+            b.drive *= k
+            b.soft = 0.22
+        } else { b.drive *= 0.94 }
     }
     go(mut b, Move.Run)
-    if b.buffer > 0.0 { jump(mut b) }
 }
 priv fn jump(mut b: Body) {
     // a rope cot under the feet throws you
     let cot = b.n.ground == kit.BOUNCE && b.st != Move.Wall
-    b.v.y = if cot { 9.0 } else { 4.95 }
+    // legs lift a body half a metre from standing; a run-up turns some of its speed into height, and all of the distance
+    b.v.y = if cot { 9.0 } else { SPRING + LIFT * b.speed.min(TOP_SPEED) }
     if cot { b.n.bounces += 1 }
     b.coyote = 0.0
     b.buffer = 0.0
@@ -395,8 +412,9 @@ pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f
     b.pitch = i.pitch
     b.t += dt
     b.coyote = (b.coyote - dt).max(0.0)
-    b.buffer = if press { 0.13 } else { (b.buffer - dt).max(0.0) }
-    b.duckbuf = if dpress { 0.42 } else { (b.duckbuf - dt).max(0.0) }
+    // pressed during a roll, it waits for the feet
+    b.buffer = if press { (if b.roll > 0.0 { b.roll - (1.0 - FEET) * b.rdur } else { 0.0 }).max(0.0) + 0.17 } else { (b.buffer - dt).max(0.0) }
+    b.duckbuf = if dpress { (if b.roll > 0.0 { b.roll - (1.0 - FEET) * b.rdur } else { 0.0 }).max(0.0) + 0.42 } else { (b.duckbuf - dt).max(0.0) }
     b.nowall = (b.nowall - dt).max(0.0)
     b.nozip = (b.nozip - dt).max(0.0)
     b.roll = (b.roll - dt).max(0.0)
@@ -421,6 +439,8 @@ pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f
         .Slide => ground(cols, mut b, i, wx, wz, ml.min(1.0), press, dpress, dt),
         .Air => air(cols, zips, mut b, i, wx, wz, dt),
         .Climb => {
+            // a body is heavy: hauling it over takes its time, and more after a fall caught at the last moment
+            if b.kind == HANG && b.t > b.pre { b.t -= dt * (if b.a.y < b.lip.y - 1.75 { 0.24 } else { 0.14 }) }
             // hanging there: up when asked, down when asked
             if b.kind == HANG && b.t > b.pre + 0.28 && b.t < b.pre + 0.34 && i.mz < 0.1 && !i.jump {
                 b.t = b.pre + 0.30
@@ -459,7 +479,7 @@ pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f
             b.v = d.mul(b.zv)
             let q = zip_at(z, b.s.min(1.0))
             let e = m.ease(16.0, dt)
-            b.p = b.p.lerp(m.v(q.x, q.y - 2.06, q.z), e)
+            b.p = b.p.lerp(m.v(q.x, q.y - 2.10, q.z), e)
             if b.s > 0.93 || press && b.t > 0.4 {
                 b.v = m.v(d.x, 0.0, d.z).norm().mul(b.zv.min(9.0))
                 b.v.y = if press { 3.2 } else { 0.6 }
@@ -513,14 +533,18 @@ pub fn step(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, dt: f
     }
 }
 
+/// How high an edge the hands can get to from the ground: a jump from standing, or two steps up the wall for somebody who arrives running.
+priv fn reach_up(sp: f32) -> f32 { 2.15 + 0.50 * std.f32.smoothstep(3.0, 5.4, sp) }
+
 priv fn ground(cols: Vec<kit.Col>, mut b: Body, i: Input, wx: f32, wz: f32, amt: f32, press: bool, dpress: bool, dt: f32) {
     let sy = std.f32.sin(b.yaw)
     let cy = std.f32.cos(b.yaw)
     let sliding = b.st == Move.Slide
+    let up = b.roll <= 0.0 || b.rt > FEET
     let cramped = b.h < 1.3 && ceiling(cols, b.p, b.p.y + 0.3) < b.p.y + TALL
     if sliding {
         // hips down: gravity of the slide fades, and a little steering
-        let f = (1.0 - (if b.t < 0.55 { 0.35 } else { 2.6 }) * dt).max(0.0)
+        let f = (1.0 - (if b.t < 0.60 { 0.40 } else { 2.2 }) * dt).max(0.0)
         b.v.x = b.v.x * f + wx * 2.0 * dt
         b.v.z = b.v.z * f + wz * 2.0 * dt
         if cramped && b.speed < 2.6 {
@@ -530,10 +554,10 @@ priv fn ground(cols: Vec<kit.Col>, mut b: Body, i: Input, wx: f32, wz: f32, amt:
         if !cramped && (b.t > 0.35 && !i.duck || b.t > 1.05) { go(mut b, Move.Run) }
     } else {
         let forward = (wx * sy - wz * cy).max(0.0)
-        b.drive = if amt > 0.5 && forward > 0.6 && b.speed > 2.5 { (b.drive + dt * 0.75).min(1.0) } else { (b.drive - dt * 1.6).max(0.0) }
+        b.drive = if amt > 0.5 && forward > 0.6 && b.speed > 2.5 { (b.drive + dt * 0.62).min(1.0) } else { (b.drive - dt * 1.6).max(0.0) }
         let top = (4.9 + (TOP_SPEED - 4.9) * b.drive) * (0.62 + 0.38 * forward) * amt
         if i.duck && b.roll <= 0.0 { top = top.min(2.4) }
-        if b.soft > 0.0 { top *= 0.55 }
+        if b.soft > 0.0 { top *= if b.soft > 0.3 { 0.55 } else { 0.85 } }
         let tx = wx * top / amt.max(0.01)
         let tz = wz * top / amt.max(0.01)
         let e = m.ease(if amt > 0.1 { 9.0 } else { 11.0 }, dt)
@@ -547,39 +571,41 @@ priv fn ground(cols: Vec<kit.Col>, mut b: Body, i: Input, wx: f32, wz: f32, amt:
             let al = (ax * ax + az * az).sqrt().max(0.01)
             b.v.x = ax / al * want
             b.v.z = az / al * want
-            b.drive = if b.r1 > 5.0 { 0.80 } else { 0.35 }
+            b.drive = if b.r1 > 6.0 { 0.85 } else { 0.50 }
         } else {
             b.v.x += (tx - b.v.x) * e
             b.v.z += (tz - b.v.z) * e
         }
-        if b.roll <= 0.0 && dpress && b.speed > 4.0 || b.duckbuf > 0.0 && b.speed > 4.6 && b.roll <= 0.0 && b.t > 0.02 {
+        if up && dpress && b.speed > 4.0 || b.duckbuf > 0.0 && b.speed > 4.0 && up && b.t > 0.02 {
             let s = 8.6 / b.speed.max(1.0)
             if s > 1.0 {
                 b.v.x *= s
                 b.v.z *= s
             }
             b.duckbuf = 0.0
+            b.roll = 0.0
             b.n.slides += 1
             go(mut b, Move.Slide)
         }
     }
+    let before = b.speed
     b.p.x += b.v.x * dt
     b.p.z += b.v.z * dt
     let hit = push(cols, mut b, STEP)
     // a low wall is seen coming: the hands go out for it a stride early, while there is still room to throw the legs
-    if b.st == Move.Run && amt > 0.5 && b.roll <= 0.0 && b.speed > 4.4 && !i.duck {
+    if b.st == Move.Run && amt > 0.5 && up && b.speed > (if b.buffer > 0.0 { 3.0 } else { 4.2 }) && !i.duck {
         let l = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt().max(0.01)
         let x = b.v.x / l
         let z = b.v.z / l
         if x.abs().max(z.abs()) > 0.80 && x * wx + z * wz > 0.7 * amt {
             let ax = if x.abs() > z.abs() { x / x.abs() } else { 0.0 }
-            if ledge(cols, mut b, ax, if ax == 0.0 { z / z.abs() } else { 0.0 }, 0.55, 1.30, 0.40 + 0.045 * b.speed) { return }
+            if ledge(cols, mut b, ax, if ax == 0.0 { z / z.abs() } else { 0.0 }, 0.55, 1.30, (if b.buffer > 0.0 { 0.62 } else { 0.40 }) + 0.045 * b.speed) { return }
         }
     }
     // run straight at something waist high and the body goes over it by itself
-    if !sliding && amt > 0.5 && b.roll <= 0.0 {
+    if !sliding && amt > 0.5 && up {
         let l = (wx * wx + wz * wz).sqrt().max(0.01)
-        if hit.x * wx + hit.z * wz < -0.55 * l && (press || i.jump || b.speed > 2.0 || b.t > 0.2) && ledge(cols, mut b, -hit.x, -hit.z, STEP, if press || i.jump { 2.75 } else { 1.25 }, 0.34) { return }
+        if hit.x * wx + hit.z * wz < -0.55 * l && (b.buffer > 0.0 || b.speed > 2.0 || b.t > 0.2) && ledge(cols, mut b, -hit.x, -hit.z, STEP, if b.buffer > 0.0 { (if b.t > 0.1 { reach_up(before) } else { 1.9 }) } else { 1.25 }, 0.34) { return }
     }
     let kind: u32 = 0
     let y = floor_at(cols, b.p.x, b.p.z, R * 0.55, b.p.y + STEP, mut kind)
@@ -599,10 +625,11 @@ priv fn ground(cols: Vec<kit.Col>, mut b: Body, i: Input, wx: f32, wz: f32, amt:
         b.phase += b.speed * dt / (1.35 + 0.42 * b.speed)
         if (ph * 2.0).floor() != (b.phase * 2.0).floor() && b.speed > 0.8 && (b.roll <= 0.0 || b.rt > 0.72) { b.n.steps += 1 }
     }
-    if b.buffer > 0.0 && !cramped && b.roll <= 0.0 {
+    if b.buffer > 0.0 && !cramped && up {
         // jumping at a wall climbs it
         let l = (wx * wx + wz * wz).sqrt()
-        if l > 0.3 && ledge(cols, mut b, wx / l, wz / l, 0.95, if b.speed > 3.5 { 2.75 } else { 2.15 }, 0.34) { return }
+        if l > 0.3 && ledge(cols, mut b, wx / l, wz / l, 0.95, reach_up(before), 0.34) { return }
+        b.roll = 0.0
         jump(mut b)
     }
 }
@@ -616,15 +643,15 @@ priv fn air(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, wx: f
     }
     // steering in the air bends the arc but never adds much speed
     let sp = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
-    b.v.x += wx * 9.0 * dt
-    b.v.z += wz * 9.0 * dt
+    b.v.x += wx * 4.0 * dt
+    b.v.z += wz * 4.0 * dt
     let s2 = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
-    let cap = sp.max(4.6)
+    let cap = sp.max(2.4)
     if s2 > cap {
         b.v.x *= cap / s2
         b.v.z *= cap / s2
     }
-    b.v.y -= G * (if b.v.y > 0.0 && !i.jump && b.t > 0.05 { 1.18 } else { 1.0 }) * dt
+    b.v.y -= G * (if b.v.y > 0.0 && !i.jump && b.t > 0.05 { 1.55 } else { 1.0 }) * dt
     if b.v.y < -24.0 { b.v.y = -24.0 }
     b.p.x += b.v.x * dt
     b.p.z += b.v.z * dt
@@ -680,28 +707,31 @@ priv fn air(cols: Vec<kit.Col>, zips: Vec<kit.Zip>, mut b: Body, i: Input, wx: f
         let along = (vx * vx + vz * vz - into * into).max(0.0).sqrt()
         // mostly along a tall blank wall: run on it
         let side = if vz.abs() > vx.abs() { m.v(hit.x.signum(), 0.0, 0.0) } else { m.v(0.0, 0.0, hit.z.signum()) }
-        if b.nowall <= 0.0 && along > 4.0 && side.dot(hit) > 0.3 && wall_beside(cols, b, side) {
+        if b.nowall <= 0.0 && along > 4.6 && side.dot(hit) > 0.3 && wall_beside(cols, b, side) {
             b.v = b.v.mad(side, -b.v.dot(side))
             b.side = if side.x * std.f32.cos(b.yaw) + side.z * std.f32.sin(b.yaw) > 0.0 { -1.0 } else { 1.0 }
-            let s = along.max(7.2)
+            let s = along.clamp(6.4, 7.6)
             let tx = b.v.x / (b.v.x * b.v.x + b.v.z * b.v.z).sqrt().max(0.01)
             let tz = b.v.z / (b.v.x * b.v.x + b.v.z * b.v.z).sqrt().max(0.01)
-            b.v = m.v(tx * s, b.v.y.max(2.2), tz * s)
+            b.v = m.v(tx * s, b.v.y.max(1.9), tz * s)
             b.a = side
             b.n.steps += 1
             go(mut b, Move.Wall)
             return
         }
-        if into < -0.5 || wx * hit.x + wz * hit.z < -0.4 {
+        // fingers hold a body that is falling, up to a point
+        if (into < -0.5 || wx * hit.x + wz * hit.z < -0.4) && b.v.y > -6.2 {
             b.speed = before
-            let _ = ledge(cols, mut b, -hit.x, -hit.z, 0.35, 2.1, 0.34)
+            let _ = ledge(cols, mut b, -hit.x, -hit.z, 0.12, CATCH, 0.26)
         }
-    } else if b.v.y < 1.5 {
+    } else if b.v.y < 1.0 && b.v.y > -6.2 {
         // reach for a ledge that is just ahead
         let l = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
-        if l > 1.0 && wx * b.v.x + wz * b.v.z > 0.0 { let _ = ledge(cols, mut b, b.v.x / l, b.v.z / l, 0.35, 2.1, 0.34) }
+        if l > 1.0 && wx * b.v.x + wz * b.v.z > 0.0 { let _ = ledge(cols, mut b, b.v.x / l, b.v.z / l, 0.30, CATCH, 0.24) }
     }
 }
+const CATCH: f32 = 2.05            // an edge this far above the feet is in reach of raised hands
+
 priv fn wall_beside(cols: Vec<kit.Col>, b: Body, n: m.V3) -> bool {
     let x = b.p.x - n.x * (R + 0.14)
     let z = b.p.z - n.z * (R + 0.14)
@@ -718,7 +748,7 @@ priv fn wall(cols: Vec<kit.Col>, mut b: Body, i: Input, press: bool, dt: f32) {
     if (ph * 2.0).floor() != (b.phase * 2.0).floor() { b.n.steps += 1 }
     if press {
         b.v = b.v.mad(b.a, 3.4)
-        b.v.y = 4.9
+        b.v.y = 4.3
         b.nowall = 0.35
         b.n.jumps += 1
         go(mut b, Move.Air)
@@ -735,14 +765,14 @@ priv fn wall(cols: Vec<kit.Col>, mut b: Body, i: Input, press: bool, dt: f32) {
 
 /// Bot: x, z to run through, and what to do on arrival (1 jump, 2 slide, 3 brace for a roll, 4 look left at the wall).
 pub const PATH: [f32; 171] = [
-    0.0, -8.0, 0.0,   0.0, -12.3, 1.0,   0.8, -19.0, 0.0,   1.0, -26.2, 2.0,   1.0, -30.2, 0.0,   1.0, -31.5, 1.0,
+    0.0, -8.0, 0.0,   0.0, -12.3, 1.0,   0.8, -19.0, 0.0,   1.0, -26.2, 2.0,   1.0, -30.2, 0.0,   1.0, -32.0, 1.0,
     1.3, -39.0, 0.0,   1.4, -45.0, 0.0,  1.4, -50.2, 1.0,   0.6, -54.0, 3.0,  -1.0, -60.0, 0.0,  -4.0, -66.0, 0.0,
     -4.55, -71.0, 1.0,  -4.6, -77.5, 0.0,  -4.6, -79.3, 1.0,  -3.2, -84.0, 0.0,  -2.7, -89.6, 2.0,  -2.45, -93.4, 0.0,
     -2.4, -96.1, 1.0,  -2.2, -103.5, 0.0,  -2.2, -109.3, 1.0,  -2.2, -112.8, 1.0,  -0.4, -146.0, 0.0,  -1.0, -151.4, 0.0,
     -1.0, -156.0, 0.0,  -1.0, -157.8, 1.0,  -1.0, -166.0, 0.0,  -1.0, -171.8, 0.0,  -0.9, -177.9, 1.0,  0.6, -186.0, 0.0,
     0.8, -194.0, 0.0,  0.9, -199.5, 1.0,  0.4, -202.5, 3.0,  -1.0, -209.0, 0.0,  -0.7, -212.4, 2.0,  -0.8, -216.4, 0.0,
-    -1.2, -219.4, 1.0,  -0.4, -227.0, 0.0,  1.6, -233.0, 0.0,  5.0, -240.0, 0.0,  6.3, -245.6, 0.0,  6.8, -253.4, 0.0,
-    6.8, -260.6, 0.0,  6.6, -266.0, 0.0,  5.4, -271.4, 2.0,  5.0, -276.0, 0.0,  3.7, -278.7, 1.0,  3.8, -287.0, 0.0,
+    -1.2, -219.4, 1.0,  -0.4, -227.0, 0.0,  1.6, -233.0, 0.0,  5.0, -240.0, 0.0,  6.3, -245.6, 0.0,  6.4, -253.4, 0.0,
+    5.3, -260.6, 0.0,  4.7, -266.0, 0.0,  5.0, -270.2, 2.0,  5.0, -276.0, 0.0,  3.7, -278.7, 1.0,  3.8, -287.0, 0.0,
     4.7, -291.0, 0.0,  3.6, -296.0, 0.0,  2.2, -303.0, 0.0,  2.4, -309.0, 0.0,  1.0, -314.0, 0.0,  0.0, -321.0, 0.0,
     0.0, -331.0, 0.0,  0.0, -336.0, 0.0,  0.0, -338.0, 0.0,
 ]
@@ -765,7 +795,7 @@ pub fn drive(mut o: Bot, b: Body, dt: f32) -> Input {
         let w = PATH[q + 2].to_u32()
         if w > 0 {
             o.what = w
-            o.hold = if w == 1 { 0.30 } else if w == 2 { 0.75 } else { 0.0 }
+            o.hold = if w == 1 { 0.30 } else if w == 2 { 0.50 } else { 0.0 }
         }
         o.i += 1
         q = (o.i * 3).to_u64()

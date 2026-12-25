@@ -9,11 +9,11 @@ pub struct Fig { pub near: Lod, pub mid: Lod, pub far: Lod, pub j: u32, pub laye
 pub struct Clip { pub f: u32, pub n: u32, pub dur: f32, pub lp: bool }
 pub struct Set { pub fl: Vec<f32>, pub ix: Vec<u32>, pub figs: Vec<Fig>, pub clips: Vec<Clip>, pub parent: Vec<u32>, pub bone: Vec<mesh.Fr>, pub turn: Vec<mesh.Fr>, pub q: Vec<f32> }
 
-/// What somebody is wearing: dyes for skin, the upper garment, the lower one and the accent.
+/// What somebody is wearing: dyes for the upper garment, the lower one and the accent, laid only where the figure's picture takes them.
 @derive(Copy)
-pub struct Dress { pub skin: u32 = 0xffffff, pub top: u32 = 0xffffff, pub low: u32 = 0xffffff, pub acc: u32 = 0xffffff }
+pub struct Dress { pub top: u32 = 0xffffff, pub low: u32 = 0xffffff, pub acc: u32 = 0xffffff }
 
-// figures, in the order tools/folk.py lists them
+// figures, in the order tools/folk_pack.mjs lists them
 pub const SHIRT: u32 = 0
 pub const POLO: u32 = 1
 pub const TEE: u32 = 2
@@ -55,6 +55,17 @@ pub const BIKE_BLACK: u32 = 36
 pub const SCOOTER_GREY: u32 = 37
 pub const CAR_WHITE: u32 = 38
 pub const RUNNER: u32 = 39
+// and the rest of the crowd
+pub const GRANDPA: u32 = 40
+pub const GRANNY: u32 = 41
+pub const CAP: u32 = 42
+pub const TRACK: u32 = 43
+pub const POLICE: u32 = 44
+pub const GIRL2: u32 = 45
+pub const JEANS: u32 = 46
+
+pub fn person(fig: u32) -> bool { fig < BIKE || fig > RUNNER }
+pub fn child(fig: u32) -> bool { fig >= BOY && fig <= GIRL || fig == GIRL2 }
 // clips, in the order tools/mocap.py cuts them; a quarrel, a tussle or a chat is two clips captured together, on one shared spot
 pub const STAND: u32 = 0
 pub const WALK: u32 = 1
@@ -92,16 +103,17 @@ pub const WALK_BIG: u32 = 33
 pub fn paired(clip: u32) -> bool { clip >= ARGUE && clip <= RESTRAIN || clip >= ARGUE2 && clip <= LISTEN }
 /// How this body stands about, and how it walks.
 pub fn idle(fig: u32) -> u32 {
-    match fig { OLD => WAIT_OLD, SARI | SARI2 | KAMEEZ | KAMEEZ2 | ABAYA => WAIT_LADY, POLO | TEE | BOY | BOY2 | GIRL => WAIT_TEEN, _ => STAND }
+    match fig { OLD | GRANDPA | GRANNY => WAIT_OLD, SARI | SARI2 | KAMEEZ | KAMEEZ2 | ABAYA | JEANS => WAIT_LADY, POLO | TEE | TRACK | BOY | BOY2 | GIRL | GIRL2 => WAIT_TEEN, _ => STAND }
 }
 pub fn gait(fig: u32) -> u32 {
-    match fig { OLD | ABAYA | SARI => WALK_OLD, KAMEEZ | SARI2 | GIRL => WALK_LADY, KAMEEZ2 | TEE | BOY | BOY2 => WALK_TEEN, _ => WALK }
+    match fig { OLD | GRANDPA | GRANNY | ABAYA => WALK_OLD, KAMEEZ | SARI | SARI2 | JEANS | GIRL | GIRL2 => WALK_LADY, KAMEEZ2 | TEE | TRACK | BOY | BOY2 => WALK_TEEN, _ => WALK }
 }
 /// Metres a second at which a captured walk keeps its feet still on the ground.
 pub fn pace(clip: u32) -> f32 {
     match clip { WALK => 1.51, RUN => 2.93, PUSH => 1.31, WALK_LADY => 1.53, WALK_OLD => 1.01, WALK_TEEN => 1.15, WALK_BIG => 0.59, _ => 1.4 }
 }
-pub fn suit(fig: u32, clip: u32) -> u32 { match clip { STAND => idle(fig), WALK => gait(fig), _ => clip } }
+/// A shawl does not go up with the arms: grandmothers wait with their hands down.
+pub fn suit(fig: u32, clip: u32) -> u32 { match clip { POINT | PHONE | FOLDED | KITE if fig == GRANNY => WAIT_OLD, STAND => idle(fig), WALK => gait(fig), _ => clip } }
 
 const FIRST: u32 = 15       // texture layers before the figures': the scanned props
 
@@ -245,9 +257,10 @@ pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: D
     let g = s.figs[fig.to_u64()]
     let l = pick(g, detail)
     let k = mesh.Mat { layer: g.layer, tint: 0xffffff, wear: 0, flags: mesh.PROP }
-    let dye = [m.hex(d.skin), m.hex(d.top), m.hex(d.low), m.hex(d.acc), 0xffffffu32, 0xffffff]
+    let dye = [0xffffffu32, m.hex(d.top) & 0xffffff, m.hex(d.low) & 0xffffff, m.hex(d.acc) & 0xffffff, 0xffffff, 0xffffff]
     let base = me.v.len().to_u32()
-    let word = k.word()
+    // clothes lie on one page of the picture, head and hair on the next
+    let word = [k.word(), mesh.Mat { layer: g.layer + 1, ..k }.word()]
     // bones turned to the street's axes, about the feet, so that a vertex is moved once
     let feet = mesh.Fr { o: m.v(0.0, 0.0, 0.0), ..f }
     let bone = [mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0); 64]
@@ -308,8 +321,8 @@ pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: D
             }
         }
         let u = q[6]
-        let part = std.num.min<u64>(u.floor().to_u64(), 5)
-        me.vs(p.add(f.o), n, u, q[7], kit.shade(dye[part], q[8]) & 0xffffff, word)
+        let who = u.floor().to_u64()
+        me.vs(p.add(f.o), n, u, q[7], dye[std.num.min<u64>(who & 7, 5)], word[(who >> 3) & 1])
     }
     index(mut me, s, l, base, k)
 }
@@ -334,34 +347,37 @@ const SHIRTS: [u32; 14] = [0xf0ece2, 0xa9c0d2, 0x7f9fc0, 0xc06a58, 0xdccb9e, 0x7
 const KURTAS: [u32; 7] = [0xf4f0e6, 0xeae0c8, 0xdcbf84, 0xb2c6cc, 0xf6f3ec, 0x93ae9a, 0xd0a878]
 const TROUSERS: [u32; 7] = [0x4a505c, 0x6a5f52, 0x56657c, 0x8f8574, 0x3a3e46, 0xa89c88, 0x66564a]
 const SARIS: [u32; 12] = [0xc8303f, 0xe2802e, 0x23907a, 0xbe4488, 0xe6b034, 0x3a6cb4, 0x8e3a6c, 0x4a9e54, 0xd85a6c, 0x6a50a0, 0x1f7f8c, 0xe07a9a]
+const LUNGIS: [u32; 5] = [0x4c78b8, 0x3f8f7a, 0xb0484a, 0x8f86b8, 0xd8d0bc]
+const WIDOWS: [u32; 4] = [0xe8e2d4, 0xc9b98f, 0x9fb0a4, 0xb89aa6]
+const BRIGHT: [u32; 8] = [0xe2682e, 0x2f74c8, 0xd23a44, 0x2f9a68, 0xe8b838, 0x7a58b0, 0xf0ece2, 0x2c9aa8]
 const PALE: [u32; 6] = [0xf2ead8, 0xe8d0a8, 0xf0c8b8, 0xc8dccc, 0xd8d0e4, 0xffffff]
 
 pub fn dress(fig: u32, mut r: m.Rng) -> Dress {
-    let warm = r.r(0.86, 1.22)
-    let skin = kit.shade(0xf0f0f0, warm)
     let a = SARIS[r.n(12).to_u64()]
     let b = SARIS[r.n(12).to_u64()]
     match fig {
-        KURTA => { let k = KURTAS[r.n(7).to_u64()]
-            Dress { skin, top: k, low: if r.chance(0.6) { 0xf2eee4 } else { k }, acc: k } }
-        OLD => Dress { skin, top: KURTAS[r.n(7).to_u64()], low: [0xe8e4d8u32, 0x8fb0c4, 0xb8c89a][r.n(3).to_u64()], acc: a },
-        SARI | SARI2 => Dress { skin, top: a, low: a, acc: b },
-        KAMEEZ | KAMEEZ2 | GIRL => Dress { skin, top: if r.chance(0.35) { PALE[r.n(6).to_u64()] } else { a }, low: if r.chance(0.5) { PALE[r.n(6).to_u64()] } else { b }, acc: b },
-        ABAYA => { let k = [0x35343au32, 0x39363c, 0x413c4a, 0x4a3c38][r.n(4).to_u64()]
-            Dress { skin, top: k, low: k, acc: k } }
-        _ => Dress { skin, top: SHIRTS[r.n(14).to_u64()], low: TROUSERS[r.n(7).to_u64()], acc: a },
+        KURTA | GRANDPA => { let k = KURTAS[r.n(7).to_u64()]
+            Dress { top: k, low: k, acc: k } }
+        OLD => Dress { top: KURTAS[r.n(7).to_u64()], low: LUNGIS[r.n(5).to_u64()], acc: a },
+        SARI | SARI2 | KAMEEZ => Dress { top: a, low: a, acc: b },
+        KAMEEZ2 => Dress { top: if r.chance(0.5) { PALE[r.n(6).to_u64()] } else { a }, low: b, acc: b },
+        GRANNY => { let k = WIDOWS[r.n(4).to_u64()]
+            Dress { top: k, low: k, acc: k } }
+        POLICE => Dress { top: 0xbfa67c, low: 0xbfa67c, acc: 0xbfa67c },
+        BOY | BOY2 | GIRL2 | JEANS => Dress { top: BRIGHT[r.n(8).to_u64()], low: b, acc: a },
+        _ => Dress { top: SHIRTS[r.n(14).to_u64()], low: TROUSERS[r.n(7).to_u64()], acc: a },
     }
 }
-/// Somebody you might meet: grown men, women of the old city, and now and then a child.
+/// Somebody you might meet: grown men, women of the old city, the old, and now and then a child.
 pub fn someone(mut r: m.Rng, kids: f32) -> u32 {
-    if r.chance(kids) { return [BOY, BOY2, GIRL][r.n(3).to_u64()] }
-    if r.chance(0.42) { return [SARI, SARI2, KAMEEZ, KAMEEZ2, ABAYA, ABAYA][r.n(6).to_u64()] }
-    [SHIRT, SHIRT, POLO, POLO, TEE, KURTA, KURTA, OLD][r.n(8).to_u64()]
+    if r.chance(kids) { return [BOY, BOY2, GIRL, GIRL2][r.n(4).to_u64()] }
+    if r.chance(0.46) { return [SARI, SARI, SARI2, SARI2, KAMEEZ, KAMEEZ, KAMEEZ2, ABAYA, JEANS, GRANNY][r.n(10).to_u64()] }
+    [SHIRT, SHIRT, POLO, POLO, TEE, KURTA, KURTA, OLD, GRANDPA, CAP, TRACK][r.n(11).to_u64()]
 }
 
 /// Somebody who stays put in the baked city.
 pub fn still(mut w: kit.World, f: mesh.Fr, clip: u32) {
-    let fig = if clip == KITE { [SHIRT, POLO, TEE, BOY, BOY2, KURTA][w.rng.n(6).to_u64()] } else if clip == POINT { [BOY, BOY2, GIRL, SHIRT, KAMEEZ][w.rng.n(5).to_u64()] } else { someone(mut w.rng, 0.15) }
+    let fig = if clip == KITE { [SHIRT, POLO, TEE, BOY, BOY2, KURTA, TRACK][w.rng.n(7).to_u64()] } else if clip == POINT { [BOY, BOY2, GIRL, GIRL2, SHIRT, KAMEEZ][w.rng.n(6).to_u64()] } else { someone(mut w.rng, 0.15) }
     still_as(mut w, f, fig, clip)
 }
 pub fn still_as(mut w: kit.World, f: mesh.Fr, fig: u32, clip: u32) {

@@ -180,6 +180,25 @@ priv fn above(c: mesh.Fr, y: f32, q: hands.Pose) -> hands.Pose {
     a.n = a.n.mad(up, -1.2 * near).norm()
     a
 }
+/// The point of the cable the towel hangs from: a little ahead of the eyes, wherever the swing has them.
+priv fn over_hands(g: Game, z: kit.Zip) -> m.V3 {
+    let ab = z.b.sub(z.a)
+    let d = g.rig.eye.sub(z.a)
+    let s = (d.x * ab.x + d.z * ab.z) / (ab.x * ab.x + ab.z * ab.z)
+    play.zip_at(z, (s + 0.37 / ab.len()).clamp(0.0, 1.0))
+}
+/// Where the shoulder is, in camera space: under the eyes and square to the body, however the head is held.
+priv fn shoulder(g: Game, c: mesh.Fr, s: f32) -> m.V3 {
+    let r = g.rig
+    let near = m.v(0.185 * s, -0.235, 0.05)
+    // going over, the trunk goes with the head
+    if g.b.roll > 0.0 { return near }
+    let ahead = m.v(std.f32.sin(r.head), 0.0, -std.f32.cos(r.head))
+    let across = m.v(-ahead.z, 0.0, ahead.x)
+    let up = if g.b.st == play.Move.Zip { -0.20f32 } else { -0.24 }
+    let w = seen(c, r.eye.add(m.v(0.0, up, 0.0)).mad(across, 0.185 * s).mad(ahead, -0.05))
+    near.lerp(w, 0.75)
+}
 /// The hand at the end of the body's own arm. `lift` cheats it up into view.
 priv fn arm(g: Game, c: mesh.Fr, left: bool, lift: m.V3, curl: f32) -> hands.Pose {
     let s = if left { -1.0f32 } else { 1.0 }
@@ -196,7 +215,7 @@ priv fn press(c: mesh.Fr, w: m.V3, dir: m.V3, s: f32, curl: f32) -> hands.Pose {
     let p = seen(c, w)
     let f = m.v(dir.dot(c.r), dir.dot(c.u), dir.dot(c.n)).add(m.v(-0.22 * s, 0.0, 0.0)).norm()
     let dn = m.v(-c.r.y, -c.u.y, -c.n.y)
-    let sh = m.v(0.21 * s, -0.24, 0.06)
+    let sh = m.v(0.32 * s, -0.52, 0.0)
     hands.Pose { p: p.mad(f, -0.07), f, n: dn, e: sh, curl, thumb: 0.15, spread: 0.55 }
 }
 
@@ -280,10 +299,11 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
         }
         .Zip => {
             let z = g.zips[b.zip.to_u64()]
-            let len = z.b.sub(z.a).len()
-            let at = seen(c, play.zip_at(z, (b.s + 0.40 / len).min(1.0)))
-            let p = m.v(at.x + 0.175 * s, at.y - 0.36, at.z)
-            hands.Pose { p, f: m.v(-0.30 * s, 0.90, -0.20).norm(), n: m.v(-0.75 * s, -0.1, -0.60).norm(), e: m.v(0.36 * s, -0.46, 0.02), curl: 0.95, thumb: 0.9, spread: 0.0 }
+            let at = seen(c, over_hands(g, z))
+            // an end of the towel in each fist, a forearm's length under the wire
+            let dn = m.v(-c.r.y, -c.u.y, -c.n.y)
+            let p = at.mad(dn, 0.47).add(m.v(0.150 * s, 0.0, 0.0))
+            hands.Pose { p, f: m.v(-0.30 * s, 0.90, -0.20).norm(), n: m.v(-0.75 * s, -0.1, -0.60).norm(), e: m.v(0.33 * s, -0.62, -0.10), curl: 0.95, thumb: 0.9, spread: 0.0 }
         }
         .Down => hands.Pose { p: m.v(0.30 * s, -0.05, -0.45), f: m.v(0.3 * s, 0.6, -0.7).norm(), n: m.v(0.0, -0.4, -0.9).norm(), e: m.v(0.38 * s, -0.33, -0.18), curl: 0.2, thumb: 0.1, spread: 1.0 },
         .Won => if left { q } else { hands.Pose { p: m.v(0.13, -0.20, -0.50), f: m.v(-0.20, 0.80, -0.55).norm(), n: m.v(-0.75, 0.1, -0.6).norm(), e: m.v(0.30, -0.45, -0.20), curl: 0.72, thumb: 0.95, spread: 0.0 } },
@@ -341,17 +361,18 @@ pub fn draw(h: u64, mut out: [f32]) {
     let c = frame(g)
     g.dyn.reset()
     if g.b.on || g.b.st == play.Move.Won { g.rig.wear(g.b, mut g.dyn, mut g.folk) }
+    let l = hands.reach(g.hand, g.lp, shoulder(g, c, -1.0))
+    let r = hands.reach(g.hand, g.rp, shoulder(g, c, 1.0))
     if g.hand.v.len() > 0 {
-        hands.emit(mut g.dyn, g.hand, g.lp, true, c, g.clock)
-        hands.emit(mut g.dyn, g.hand, g.rp, false, c, g.clock)
+        hands.emit(mut g.dyn, g.hand, l, true, c, g.clock)
+        hands.emit(mut g.dyn, g.hand, r, false, c, g.clock)
     }
     if g.b.st == play.Move.Zip && g.b.t > 0.05 {
         let z = g.zips[g.b.zip.to_u64()]
-        let len = z.b.sub(z.a).len()
-        let top = play.zip_at(z, (g.b.s + 0.40 / len).min(1.0)).add(m.v(0.0, 0.02, 0.0))
-        let l = g.lp.p.mad(g.lp.f, 0.085).mad(g.lp.n, 0.03)
-        let r = g.rp.p.mad(g.rp.f, 0.085).mad(g.rp.n, 0.03)
-        hands.towel(mut g.dyn, c.at(l.x, l.y, l.z), top, c.at(r.x, r.y, r.z), z.b.sub(z.a).norm())
+        let top = over_hands(g, z).add(m.v(0.0, 0.02, 0.0))
+        let lh = l.p.mad(l.f, 0.085).mad(l.n, 0.03)
+        let rh = r.p.mad(r.f, 0.085).mad(r.n, 0.03)
+        hands.towel(mut g.dyn, c.at(lh.x, lh.y, lh.z), top, c.at(rh.x, rh.y, rh.z), z.b.sub(z.a).norm())
     }
     let v = g.kv
     let up = m.v(0.0, 1.0, 0.0).mad(v, 0.10).mad(m.v(std.f32.sin(g.clock * 1.1), 0.0, std.f32.cos(g.clock * 0.9)), 0.35)

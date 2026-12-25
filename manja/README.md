@@ -22,7 +22,9 @@ Needs a browser with WebGL2 and a real GPU. Everything is prebuilt; nothing is f
 | Slide; tap just before a long drop ends for a faster roll | Shift or C | B |
 | Back to the last roof | R | |
 
-The body does the rest by itself. Run at a low wall and it goes over on one hand, or on both with the knees through between them. Run at a high one and it takes two steps up the face, hangs, pulls, gets a knee on the edge and stands. A long drop is rolled off over one shoulder when there is room, or taken in the knees when there is not. *Level head* in the settings keeps the horizon still for anyone who gets motion sick.
+The body does the rest by itself. Run at a low wall and it goes over on one hand, or on both with the knees through between them. Run at a high one and it takes two steps up the face, hangs, pulls, gets a knee on the edge and stands. A long drop is rolled off over one shoulder when the way ahead is clear, or taken in the knees when something stands there to be jumped.
+
+Jumps are a runner's, not a superhero's: how far one carries depends on the speed behind it, and the wide gaps need a full run-up. A jump or slide pressed during a roll is kept and happens as soon as the feet are down. *Level head* in the settings keeps the horizon still for anyone who gets motion sick.
 
 Touch: left half moves, right half looks, two buttons for jump and slide. *Watch a run* plays the route with the built-in bot.
 
@@ -72,9 +74,10 @@ node tools/bake.mjs 48
 | Tool | What it makes |
 |---|---|
 | `assets.py`, `sky.py`, `props.mjs`, `foliage.py`, `decals.*` | surface scans, sky light, small props, leaves, signs |
-| `folk.py`, `attire.py` | the thirteen townspeople and the runner's arms: body and face shape, painted skin, hair and beards of strands, jewellery, garments cut in one piece |
-| `drape.py`, `drape_sim.py` | hangs those garments with Blender's cloth solver (`BPY_PYTHON` must point at a Python with `bpy`) and bakes the folds |
-| `skirt.py` | marks the cloth that hangs from the hips, so the game can drape it over both legs as people walk |
+| `rocketbox_dump.py` | reads the avatars the townspeople are cast from (runs in a Python with `bpy`) |
+| `drapes.py` | takes the shape of a sari, a salwar suit, a lungi from a model of one, fits it to a body, and marks what hangs from the hips so the game can drape it over both legs as people walk |
+| `people.py`, `simplify.mjs` | the twenty townspeople: whose head on whose clothes, complexion, hair, moustache, bindi, bangles, cloth woven and printed afresh, two texture pages each (`NODE_MODULES` must hold `meshoptimizer`) |
+| `folk.py`, `attire.py`, `drape.py`, `drape_sim.py`, `skirt.py` | the runner's arms and clothes, the skeleton everybody shares, and the cloth and raster helpers the tools above use |
 | `mocap.py` | fits captured motion to their skeleton and cuts loops |
 | `moves.py` | captured running, leaping, ducking and rolling, reduced to `moves.blood` |
 | `runner_body.py` | the runner's trousers, shirt and shoes, rounded out for a camera inside them |
@@ -87,12 +90,11 @@ node tools/bake.mjs 48
 | | |
 |---|---|
 | Surface scans, props, leaves, skies (`qwantani_late_afternoon_puresky`, `rocky_ridge_puresky`) | [Poly Haven](https://polyhaven.com/), CC0 |
-| Human body, rig, shapes, skin photographs, brows, lashes, eyes | [MakeHuman / MPFB2](https://static.makehumancommunity.org/), CC0; reshaped, repainted and dressed by `tools/folk.py` |
-| Trousers, shorts, sandals | Elvaerwyn, MakeHuman community, CC BY 4.0 (changed) |
-| Jeans | punkduck, MakeHuman community, CC BY 4.0 (changed) |
-| Trousers | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
-| Oxford shoes | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
-| Sneakers, tennis shoes | punkduck, MakeHuman community, CC BY 3.0 (changed) |
+| Townspeople: bodies, faces, clothes and their photographs | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT, Copyright (c) 2020 Microsoft ([licence](assets/LICENSE-rocketbox.md)); recombined, recoloured and re-dressed by `tools/people.py` |
+| Shape of the saris, salwar suit, lungi | [mint.gg](https://mint.gg/) (*Woman in Traditional Sari*, *Indian Old Woman in Sari*, *Indian Woman in Salwar Kameez*, *Bangladeshi Man in Lungi*), CC0; cloth only, refitted and rewoven by `tools/drapes.py` |
+| The runner's body, the shared rig, skin photographs | [MakeHuman / MPFB2](https://static.makehumancommunity.org/), CC0; reshaped and dressed by `tools/folk.py` |
+| The runner's trousers | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
+| The runner's shoes | punkduck, MakeHuman community, CC BY 3.0 (changed) |
 | Motion | The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. |
 | Rozha One, Rajdhani, Noto Sans Telugu | SIL Open Font License |
 

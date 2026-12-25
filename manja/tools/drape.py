@@ -9,8 +9,10 @@ int X0=a0<0?0:(int)a0,X1=a1>W-1?W-1:(int)a1+1,Y0=b0<0?0:(int)b0,Y1=b1>H-1?H-1:(i
 def lib():
     p = os.path.join(tempfile.gettempdir(), f'rast{os.getpid()}'); open(p+'.c', 'w').write(C); subprocess.check_call(['cc', '-O3', '-shared', '-fPIC', '-o', p+'.so', p+'.c']); return ctypes.CDLL(p+'.so')
 L_ = None
-def raster(uv, at, f, W, H):
-    global L_; L_ = L_ or lib(); uv = uv.astype(np.float32).copy(); at = at.astype(np.float32).copy(); f = f.astype(np.int32).copy(); o = np.zeros((H, W, at.shape[1]), np.float32); z = np.zeros((H, W), np.float32); P = lambda a: a.ctypes.data_as(ctypes.c_void_p); L_.raster(P(uv), P(at), P(f), len(f), at.shape[1], W, H, P(o), P(z)); d = distance_transform_edt(z < .5, return_distances=False, return_indices=True); return o[d[0], d[1]]
+def raster(uv, at, f, W, H, raw=False):   # raw: what was painted and where, without filling the gaps
+    global L_; L_ = L_ or lib(); uv = uv.astype(np.float32).copy(); at = at.astype(np.float32).copy(); f = f.astype(np.int32).copy(); o = np.zeros((H, W, at.shape[1]), np.float32); z = np.zeros((H, W), np.float32); P = lambda a: a.ctypes.data_as(ctypes.c_void_p); L_.raster(P(uv), P(at), P(f), len(f), at.shape[1], W, H, P(o), P(z));
+    if raw: return o, z > .5
+    d = distance_transform_edt(z < .5, return_distances=False, return_indices=True); return o[d[0], d[1]]
 def comps(f, n):
     p = np.arange(n)
     while True:

@@ -6,7 +6,7 @@ const M4 = {
 const NEAR = 0.05, FAR = 3200, SM = 2048;
 const TINTS = { 5: [.42, .39, .35], 6: [.36, .325, .275], 7: [.5, .46, .40], 8: [.40, .37, .32], 10: [.4, .38, .35], 12: [.3, .34, .32], 13: [.3, .3, .3], 14: [.4, .36, .3], 15: [.34, .24, .155], 20: [.4, .4, .4], 0: [.6, .56, .5], 1: [.6, .56, .5], 2: [.42, .4, .37], 16: [.5, .5, .5] };
 
-export async function createGfx(canvas, base, progress = () => {}, np = 57) {
+export async function createGfx(canvas, base, progress = () => {}, np = 84) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!globalThis.__shots });
   if (!gl) throw new Error('This game needs WebGL 2.');
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This game needs float render targets.');

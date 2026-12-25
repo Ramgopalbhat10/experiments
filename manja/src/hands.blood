@@ -6,7 +6,7 @@ pub struct HV { pub p: m.V3, pub n: m.V3, pub b0: u32, pub b1: u32, pub b2: u32,
 /// Vertices, triangles, twenty knuckles with the axis each one bends about, and where the elbow is.
 pub struct Model { pub v: Vec<HV>, pub i: Vec<u32>, pub bone: Vec<m.V3>, pub axis: Vec<m.V3>, pub elbow: m.V3 }
 
-const LAYER: u32 = 55      // hand, then forearm
+const LAYER: u32 = 42      // hand, then forearm
 
 /// Where a hand is and what it is doing, in camera space (x right, y up, z towards the viewer).
 @derive(Copy)
@@ -15,6 +15,7 @@ pub struct Pose {
     pub f: m.V3                     // along the fingers
     pub n: m.V3                     // out of the palm
     pub e: m.V3                     // elbow
+    pub s: m.V3 = m.V3 {}           // shoulder, once `reach` has fitted the arm to it
     pub curl: f32, pub thumb: f32, pub spread: f32
 }
 
@@ -46,6 +47,32 @@ pub fn blend(a: Pose, b: Pose, t: f32) -> Pose {
     Pose { p: a.p.lerp(b.p, t), f: a.f.lerp(b.f, t).norm(), n: a.n.lerp(b.n, t).norm(), e: a.e.lerp(b.e, t), curl: a.curl + (b.curl - a.curl) * t, thumb: a.thumb + (b.thumb - a.thumb) * t, spread: a.spread + (b.spread - a.spread) * t }
 }
 
+pub const UPPER: f32 = 0.295        // shoulder to elbow of somebody 1.75 m tall
+const GIVE: f32 = 0.095             // how far a shoulder blade slides towards what the hand is after
+
+/// Bones do not stretch. The shoulder gives a little, the wrist stops where the arm ends, and the elbow bends towards where the pose wanted it.
+pub fn reach(h: Model, q: Pose, sh: m.V3) -> Pose {
+    let lo = h.elbow.len()
+    let long = UPPER + lo - 0.004
+    let o = q
+    let s = sh
+    let d = q.p.sub(s)
+    if d.len() > long { s = s.mad(d.norm(), (d.len() - long).min(GIVE)) }
+    d = q.p.sub(s)
+    if d.len() > long { o.p = s.mad(d.norm(), long) }
+    d = o.p.sub(s)
+    let l = d.len().max(0.08)
+    let u = d.mul(1.0 / l)
+    let along = ((UPPER * UPPER - lo * lo + l * l) / (2.0 * l)).clamp(-UPPER, UPPER)
+    let off = (UPPER * UPPER - along * along).max(0.0).sqrt()
+    let w = q.e.sub(s)
+    let side = w.mad(u, -w.dot(u))
+    if side.len() < 0.02 { side = m.v(0.0, -1.0, 0.0).mad(u, u.y) }
+    o.s = s
+    o.e = s.mad(u, along).mad(side.norm(), off)
+    o
+}
+
 /// Skin the hand and hang a sleeve on it. `cam` maps camera space to the world; `left` picks the side.
 pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f32) {
     let side = if left { 1.0f32 } else { -1.0 }
@@ -71,18 +98,8 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
         }
     }
     // the arm behind it: shoulder, elbow, wrist
-    let ax = q.p.sub(q.e)
-    let dist = ax.len()
-    // a real forearm is about 27 cm: when the hand reaches further, bend an elbow and add an upper arm
-    let full = h.elbow.len()
-    let fl = dist.min(full)
-    let bent = dist > full
-    let up = (dist - full + 0.02).max(0.27)
-    let along = (fl * fl - up * up + dist * dist) / (2.0 * dist)
-    let sg = if left { -1.0f32 } else { 1.0 }
-    let dn = m.v(0.45 * sg, -1.0, 0.0)
-    let el = if bent { q.p.mad(ax.norm(), -along).mad(dn.mad(ax.norm(), -dn.dot(ax.norm())).norm(), (fl * fl - along * along).max(0.0).sqrt()) } else { q.p.mad(ax.norm(), -full) }
-    let arm = Arm { a: if bent { q.e } else { el }, e: el, p: q.p, up: if bent { up } else { 0.0 }, fl: full }
+    let el = q.e
+    let arm = Arm { a: q.s, e: el, p: q.p, up: el.sub(q.s).len(), fl: q.p.sub(el).len() }
     // forearm frame, at rest and now
     let fz = q.p.sub(el).norm()
     let fy = n.mad(fz, -n.dot(fz)).norm()
@@ -125,7 +142,7 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
     let sl = 0.088f32
     let b2 = me.v.len().to_u32()
     let ns: u32 = 40
-    let nr: u32 = if bent { 120 } else { 24 }
+    let nr: u32 = 96
     let sd = if left { 0.0f32 } else { 2.3 }
     let tot = arm.up + sl
     for j in 0..=nr {

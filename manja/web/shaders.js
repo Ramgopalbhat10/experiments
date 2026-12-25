@@ -102,7 +102,7 @@ void main(){
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
   float flod = 0., sss = 0., fuzz = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
-  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=15 && (L<28 || L>=54); if(who){ sss = clamp(t.a*2.-1.,0.,1.); alb *= L < 55 ? vec3(1.+.13*sss) : mix(vec3(1.), vec3(.84,.97,1.06), sss); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a;
+  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=41; if(L>=44) alb = c.rgb*mix(vec3(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==42 || L==43) alb *= mix(vec3(1.), vec3(.84,.97,1.06), sss); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a;
     ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who){ c = vec4(textureLod(uPAlb, vec3(vUv,float(L)), 0.).rgb, textureLod(uPAlb, vec3(vUv,float(L)), min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureLod(uPNrm, vec3(vUv,float(L)), 0.); rough = t.z; if(foliage) alb = mix(alb, textureLod(uPAlb, vec3(vUv,float(L)), 3.).rgb*vCol.rgb, .55); } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
   else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
@@ -139,7 +139,7 @@ void main(){
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.043), s2 = texture(uNoise, vP.zx*.23+.2); float k = smoothstep(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3(1.05), vec3(.62,.59,.55), k*(floorF?.62:.75)); rough = mix(rough, .92, k*.4); }
   }
-  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float at = prop && L>=15 && L<28 ? mix(.42,.10,smoothstep(2.,8.,dist)) : .5; float sh = clamp((a-at)/(at < .3 ? min(fw,.12) : fw)+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
+  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float at = prop && L>=44 ? mix(.42,.10,smoothstep(2.,8.,dist)) : .5; float sh = clamp((a-at)/(at < .3 ? min(fw,.12) : fw)+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   float pud = 0.;
   if(floorF && vN.y > .9 && !prop && !decal && (vP.y > -.3 || vP.y < -1.03)){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-smoothstep(.352,.382,hgt); float damp = 1.-smoothstep(.37,.52,hgt+(w1.b-.5)*.09);
@@ -151,7 +151,7 @@ void main(){
   }
   // up close a person is not a photograph on a shape: pores and fine lines on skin, warp and weft on cloth. Sized in metres from how fast the
   // texture runs over the surface, two neighbouring octaves blended so the grain neither swims nor jumps between patches of the atlas.
-  if(prop && L < 55 && dist < 5. && (sss > .1 || fuzz > .5) && !thin){
+  if(prop && L != 42 && L != 43 && dist < 5. && (sss > .1 || fuzz > .5) && !thin){
     float pm = sqrt(max(dot(ux,ux)+dot(uy,uy),1e-14)/max(dot(dx,dx)+dot(dy,dy),1e-14)), l = log2(1./(pm*(sss > .1 ? .055 : .10))), l0 = floor(l), lf = smoothstep(.25,.75,l-l0), fade = smoothstep(5.,1.6,dist);
     vec3 up = abs(N.y) < .95 ? vec3(0,1,0) : vec3(1,0,0), T1 = normalize(cross(up,N)), B1 = cross(N,T1); vec2 q0 = vUv*exp2(l0), q1 = q0*2.; float e = .006;
     vec4 h0 = mix(texture(uNoise,q0), texture(uNoise,q1), lf), h1 = mix(texture(uNoise,q0+vec2(e,0.)), texture(uNoise,q1+vec2(e,0.)), lf), h2 = mix(texture(uNoise,q0+vec2(0.,e)), texture(uNoise,q1+vec2(0.,e)), lf);
@@ -167,8 +167,8 @@ void main(){
   if(!thin) vis *= smoothstep(0., .06, ngl);
   // specular antialiasing: widen the lobe by how fast the normal turns across a pixel
   vec3 dn = fwidth(N); rough = clamp(sqrt(rough*rough + min(.25, dot(dn,dn)*.35)), .045, 1.);
-  bool lock = ${alpha === 1 ? 'prop && L>=15 && L<28' : 'false'}; if(lock){ sss = 0.; met = 0.; fuzz = 0.; rough = .55; }
-  float ndv = max(dot(N,V), lock ? .45 : 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); vec3 dif = alb*(1.-met);
+  bool lock = ${alpha === 1 ? 'prop && L>=44' : 'false'}; if(lock){ sss = 0.; met = 0.; fuzz = 0.; rough = .55; }
+  float ndv = max(dot(N,V), lock ? .45 : 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); if(prop && L>=44 && sss < .1 && rough > .5 && rough < .6) F0 *= .55; vec3 dif = alb*(1.-met);
   vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018); if(fuzz > .5) F = vec3(.012)+.05*pow(1.-vh,5.);
   // hair: a broad dull sheen; strands seen edge-on must not flash
   if(lock) F = vec3(.012);

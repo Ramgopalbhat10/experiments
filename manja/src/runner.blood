@@ -495,5 +495,5 @@ pub fn Rig.wear(r: Rig, b: play.Body, mut me: mesh.Mesh, mut s: folk.Set) {
         s.bone[j + 3] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
     }
     let f = mesh.Fr.yaw(m.v(b.p.x, r.by, b.p.z), std.f32.PI - r.head)
-    s.wear(mut me, FIG, f, 1.0, folk.Dress { skin: 0xf0f0f0, top: 0xd9a645, low: 0x8f939c, acc: 0xffffff }, 0)
+    s.wear(mut me, FIG, f, 1.0, folk.Dress { top: 0xd9a645, low: 0x8f939c, acc: 0xffffff }, 0)
 }
