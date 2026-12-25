@@ -19,8 +19,10 @@ Needs a browser with WebGL2 and a real GPU. Everything is prebuilt; nothing is f
 | Run | WASD | left stick |
 | Look | mouse | right stick |
 | Jump, climb, kick off a wall, let go of the cable | Space | A |
-| Slide; tap just before a hard landing to roll | Shift or C | B |
+| Slide; tap just before a long drop ends for a faster roll | Shift or C | B |
 | Back to the last roof | R | |
+
+The body does the rest by itself. Run at a low wall and it goes over on one hand, or on both with the knees through between them. Run at a high one and it takes two steps up the face, hangs, pulls, gets a knee on the edge and stands. A long drop is rolled off over one shoulder when there is room, or taken in the knees when there is not. *Level head* in the settings keeps the horizon still for anyone who gets motion sick.
 
 Touch: left half moves, right half looks, two buttons for jump and slide. *Watch a run* plays the route with the built-in bot.
 
@@ -34,7 +36,8 @@ Touch: left half moves, right half looks, two buttons for jump and slide. *Watch
 | `city.blood`, `town.blood`, `charminar.blood` | façades, the route and its neighbours, the monument |
 | `folk.blood`, `street.blood` | rigged people and things, their motion, and what goes on in the street |
 | `bake.blood` | BVH, path tracer, chart and vertex baking |
-| `play.blood` | movement, ledges, wall runs, cables, checkpoints, bot |
+| `play.blood` | movement: vaults, climbs, rolls, wall runs, cables, checkpoints; the bot |
+| `runner.blood`, `moves.blood` | the runner's own body: captured running, jumping and rolling blended with posed climbs and vaults, a head on a sprung neck that the camera rides, legs placed on the ground |
 | `game.blood`, `hands.blood`, `life.blood` | camera, first-person hands, kites, string, pigeons |
 | `synth.blood` | footsteps, wind, wings, city bed, voices, horns, engines, strings and drums |
 
@@ -73,7 +76,9 @@ node tools/bake.mjs 48
 | `drape.py`, `drape_sim.py` | hangs those garments with Blender's cloth solver (`BPY_PYTHON` must point at a Python with `bpy`) and bakes the folds |
 | `skirt.py` | marks the cloth that hangs from the hips, so the game can drape it over both legs as people walk |
 | `mocap.py` | fits captured motion to their skeleton and cuts loops |
-| `things.py` | vehicles, carts, animals, trees |
+| `moves.py` | captured running, leaping, ducking and rolling, reduced to `moves.blood` |
+| `runner_body.py` | the runner's trousers, shirt and shoes, rounded out for a camera inside them |
+| `things.py` | vehicles, carts, animals, trees, heaps |
 | `folk_pack.mjs`, `ptex.py` | levels of detail, packing, texture layers |
 | `bake.mjs`, `denoise.py` | the light |
 
@@ -85,6 +90,9 @@ node tools/bake.mjs 48
 | Human body, rig, shapes, skin photographs, brows, lashes, eyes | [MakeHuman / MPFB2](https://static.makehumancommunity.org/), CC0; reshaped, repainted and dressed by `tools/folk.py` |
 | Trousers, shorts, sandals | Elvaerwyn, MakeHuman community, CC BY 4.0 (changed) |
 | Jeans | punkduck, MakeHuman community, CC BY 4.0 (changed) |
+| Trousers | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
+| Oxford shoes | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
+| Sneakers, tennis shoes | punkduck, MakeHuman community, CC BY 3.0 (changed) |
 | Motion | The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. |
 | Rozha One, Rajdhani, Noto Sans Telugu | SIL Open Font License |
 
@@ -112,5 +120,7 @@ Street models, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), re
 | bat | [Cricket Bat(Sports)](https://sketchfab.com/3d-models/d2d8e37424cb433a8f16c7f51ac5765f) | Rohit Pawar |
 | palm | [Coconut Palm](https://sketchfab.com/3d-models/26e787f2ff2e4c0fb004c3b0210805a3) | evolveduk |
 | banyan | [Chinese Banyan (Ficus Microcarpa)](https://sketchfab.com/3d-models/2a0dbcdf8f5d48f5ad79987c7a8170ce) | Valery.Li |
+| rubble | [pile of rubble](https://sketchfab.com/3d-models/15a2c91d9bd843419df32d67cc99b267) | iwan14 |
+| sand | [A pile of sand](https://sketchfab.com/3d-models/107f6a1f6aa74449bcd32ef136311d86) | 3dhdscan |
 
 Shop names and signs are invented, and the townspeople are nobody in particular. The Charminar follows its published dimensions with simplified ornament; the streets around it are imagined.

@@ -48,10 +48,13 @@ pub const BARRICADE: u32 = 29
 pub const BAT: u32 = 30
 pub const PALMS: u32 = 31
 pub const BANYAN: u32 = 32
-pub const BIKE_RED: u32 = 33
-pub const BIKE_BLACK: u32 = 34
-pub const SCOOTER_GREY: u32 = 35
-pub const CAR_WHITE: u32 = 36
+pub const SAND: u32 = 33
+pub const RUBBLE: u32 = 34
+pub const BIKE_RED: u32 = 35
+pub const BIKE_BLACK: u32 = 36
+pub const SCOOTER_GREY: u32 = 37
+pub const CAR_WHITE: u32 = 38
+pub const RUNNER: u32 = 39
 // clips, in the order tools/mocap.py cuts them; a quarrel, a tussle or a chat is two clips captured together, on one shared spot
 pub const STAND: u32 = 0
 pub const WALK: u32 = 1
@@ -156,6 +159,8 @@ priv fn sample(mut s: Set, clip: u32, t: f32, mix: f32) {
     }
 }
 
+/// Joint `i` of a figure at rest.
+pub fn Set.rest(s: Set, fig: u32, i: u64) -> m.V3 { joint(s, s.figs[fig.to_u64()].j.to_u64(), i) }
 /// Leg length against the man the clips were cut for.
 pub fn leg(s: Set, fig: u32) -> f32 { s.fl[s.figs[fig.to_u64()].j.to_u64() + 4] / s.fl[s.figs[0].j.to_u64() + 4] }
 /// Bend the rig: walk down the bones from the working pose and leave rest-to-posed frames in `bone`.

@@ -56,6 +56,7 @@ T = dict(   # file, drop / keep patterns, length along an axis in metres, turn a
   bat=dict(size=('z', .86), near=300, far=60),
   palm=dict(file='palm2', size=('y', 9.6), near=9500, far=1700, leaf=.45),
   banyan=dict(size=('y', 10.5), near=15000, far=3000, leaf=.45),
+  sand=dict(size=('x', 2.6), near=2600, far=300, rough=.95, tall=.92), rubble=dict(size=('x', 2.0), near=16000, far=600, rough=.9),
 )
 def thing(name, o):
     prims, mats = glb(f"{GL}/{o.get('file', name)}.glb"); al = lambda p: p['name']+' '+(mats[p['m']]['name'] if p['m'] is not None else '')
@@ -72,6 +73,12 @@ def thing(name, o):
         for _ in range(12): k_ = np.linalg.norm(leg[:, None]-C[None], axis=2).argmin(1); C = np.array([leg[k_ == i].mean(0) if (k_ == i).any() else C[i] for i in range(4)])
         print('hooves', np.round((C-C.mean(0))/H, 2).tolist())
         for p in prims: m_ = p['v'][p['f']].mean(1); far_ = np.linalg.norm(m_[:, None][:, :, [0, 2]]-C[None], axis=2).min(1); p['f'], p['v'], p['n'], p['uv'] = compact(p['f'][~((m_[:, 1] < y0+.11*H) & (far_ > .075*H))], p['v'], p['n'], p['uv'])
+    if name in ('rubble', 'sand'):   # the scans come on a disc of somebody else's ground: keep the heap and a ragged skirt
+        A = np.concatenate([p['v'] for p in prims]); lo_, hi_ = A.min(0), A.max(0); c_ = (lo_+hi_)/2; R_ = (hi_-lo_)[[0, 2]].max()/2; H_ = hi_[1]-lo_[1]; edge = .66 if name == 'rubble' else .84
+        for p in prims:
+            m_ = p['v'][p['f']].mean(1); r_ = np.hypot(m_[:, 0]-c_[0], m_[:, 2]-c_[2])/R_; an_ = np.arctan2(m_[:, 2]-c_[2], m_[:, 0]-c_[0]); rag = edge+.07*np.sin(an_*5+1)+.05*np.sin(an_*11)+.03*np.sin(an_*23+2)
+            q_ = p['v']; rv = np.hypot(q_[:, 0]-c_[0], q_[:, 2]-c_[2])/R_; av = np.arctan2(q_[:, 2]-c_[2], q_[:, 0]-c_[0]); rg = edge+.07*np.sin(av*5+1)+.05*np.sin(av*11)+.03*np.sin(av*23+2); q_[:, 1] -= np.clip((rv-rg*.72)/(rg*.28), 0, 1)**2*H_*.14   # its rim goes under the road
+            p['f'], p['v'], p['n'], p['uv'] = compact(p['f'][r_ < rag], q_, p['n'], p['uv'])
     a = math.radians(o.get('turn', 0)); R = rot(UP, a) if a else np.eye(3)
     for p in prims: p['v'] = p['v']@R.T; p['n'] = p['n']@R.T if p['n'] is not None else vnorm(p['v'], p['f'])
     A = np.concatenate([p['v'] for p in prims]); lo, hi = A.min(0), A.max(0); ax_, sz = o['size']; axn = 'xyz'.index(ax_); ext = (hi-lo) if not a else (hi-lo); k = sz/ext[axn if not a or abs(o.get('turn', 0)) == 180 else (2-axn if axn != 1 else 1)]; c = np.array([(lo[0]+hi[0])/2, lo[1], (lo[2]+hi[2])/2]); parts = []; by = {}
@@ -86,7 +93,7 @@ def thing(name, o):
         P.whole = True if M['name'] or True else False; ar = np.linalg.norm(np.cross(V[f[:, 1]]-V[f[:, 0]], V[f[:, 2]]-V[f[:, 0]]), axis=1).sum()/2; ub = np.ptp(U, axis=0); P.whole = float(np.clip(math.sqrt(ar)*420, 24, 900)); P.uvspan = [float(x) for x in ub]; P.imp = 1.; parts.append(P)
     if len(parts) == 1: parts[0].whole = 1010
     print(name, 'size', np.round((hi-lo)*k, 2), [(mats[m]['name'][:14] if m is not None else None, len(P.f), int(P.whole), np.round(P.uvspan, 1).tolist(), P.alpha) for (m, _), P in zip(by.items(), parts)], flush=True)
-    atlas(parts, name, dict(near=o['near'], far=o['far'], joints=[[0, 0, 0]]*NB), density=1.0 if len(parts) == 1 else 1.6)
+    atlas(parts, name, dict(near=o['near'], far=o['far'], **(dict(scan=1) if name in ('rubble', 'sand') else {}), joints=[[0, 0, 0]]*NB), density=1.0 if len(parts) == 1 else 1.6)
 if __name__ == '__main__':
     only = sys.argv[5:] or list(T)
     def one(n):

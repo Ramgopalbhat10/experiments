@@ -89,7 +89,8 @@ def cloth(kind, w, h, seed):
     P = 420; r = np.random.default_rng(seed); H, W_ = int(h*P), int(w*P); a = np.ones((H, W_, 3), np.float32)*.82; y, x = np.mgrid[0:H, 0:W_]/P
     if kind == 'plain': pass
     elif kind == 'stripe': a *= np.where((x % .045) < .004, .62, 1)[..., None]
-    elif kind == 'check': a *= (1-.24*((x % .06) < .010)-.24*((y % .06) < .010)-.10*((x % .06 > .03) & (x % .06 < .036)))[..., None]
+    elif kind == 'check':    # shirting: a broad pale band, a narrow dark one beside it and a hairline between, both ways
+        g = lambda q: .13*((q % .034) < .0095)+.20*(((q-.0125) % .034) < .0022)+.10*(((q-.0245) % .034) < .0011); a *= (1-g(x)-g(y))[..., None]*np.where((((x % .034) < .0095) ^ ((y % .034) < .0095))[..., None], np.array([.97, .99, 1.03], np.float32), 1)
     elif kind == 'buti':     # small sprigs on a half-drop repeat, and a woven border at the hem
         p = .085; row = np.floor(y/p); u = (x/p+.5*(row % 2)) % 1-.5; v = (y/p) % 1-.5; an = np.arctan2(v, u); rr = np.hypot(u, v); fl = rr < .17+.07*np.cos(5*an); a = np.where(fl[..., None], np.array([1.0, .86, .55], np.float32)*.96, a)
     elif kind == 'block':    # block-printed paisley-like rosettes in two sizes
@@ -220,6 +221,19 @@ def atlas(parts, name, extra, hc=None, density=1.6):
     json.dump(dict(name=name, parts=info, **extra), open(f'{work}/{name}.json', 'w'))
     import skirt; skirt.mark(work, name, order)
     Image.fromarray((A*255).astype(np.uint8)).save(f'{work}/{name}_c.png'); Image.fromarray((np.clip(N, 0, 1)*255).astype(np.uint8)).save(f'{work}/{name}_n.png'); print(name, 'scale', round(k, 2), 'tris', sum(len(p.f) for p in parts), [(p.kind, len(p.f)) for p in parts], flush=True)
+def relax(parts, J):
+    """Nobody holds their fingers out straight: close every hand a little, more towards the little finger."""
+    for c in 'lr':
+        mid = J['middle_01_'+c]-J['hand_'+c]; across = J['index_01_'+c]-J['pinky_01_'+c]; pal = norm(np.cross(mid, across)); pal = pal if pal[1] < 0 else -pal; chain = {}
+        for fi, (n, a) in enumerate(dict(thumb=(4, 12, 16), index=(16, 26, 18), middle=(21, 32, 22), ring=(26, 36, 24), pinky=(30, 38, 26)).items()):
+            M = np.eye(4)
+            for k in (1, 2, 3):
+                b = f'{n}_0{k}_{c}'; e = f'{n}_0{k+1}_{c}'; d = norm((J[e] if e in J else J[b]*2-J[f'{n}_0{k-1}_{c}'])-J[b]); axis = np.cross(d, pal if n != 'thumb' else norm(pal*.6-norm(across)*.8)); m = np.eye(4); m[:3, :3] = rot(axis, math.radians(a[k-1])); m[:3, 3] = J[b]-m[:3, :3]@J[b]; M = M@m; chain[ix[b]] = M
+        for p in parts:
+            cols = list(chain); wf = p.w[:, cols].sum(1); i = np.where(wf > .01)[0]
+            if not len(i): continue
+            mats_ = np.stack([chain[k] for k in cols]); A = np.einsum('vb,bij->vij', p.w[i][:, cols], mats_)+(1-wf[i])[:, None, None]*np.eye(4); p.v[i] = np.einsum('vij,vj->vi', A[:, :3, :3], p.v[i])+A[:, :3, 3]
+            if getattr(p, 'n0', None) is not None: p.n0 = np.array(p.n0); p.n0[i] = norm(np.einsum('vij,vj->vi', A[:, :3, :3], p.n0[i]))
 def build(name, sex='male', age='young', weight='average', kid=0., seed=1, skin='young_asian_male', tone=(156, 102, 74), hair=None, hairc=(17, 14, 13), wear=(), brow='eyebrow001', face=(), smile=0., nohair=0., untuck=False, look=None, beard=0., stache=0., stubble=.5, kohl=0., bindi=None, lips=None, plaits=0, gajra=False, gold=(), bald=0.):
     v = shape(sex, age, weight, kid, seed, look)
     if smile: v = v+.1*smile*target('expression/units/caucasian/mouth-corner-puller') if os.path.exists(D+'/targets/expression/units/caucasian/mouth-corner-puller.target.gz') else v
@@ -372,7 +386,7 @@ def build(name, sex='male', age='young', weight='average', kid=0., seed=1, skin=
             parts.append(Part(q, f, uv, w, t, opt.get('dens', 330), 'cloth', tint, nrm=n, rough=opt.get('rough', .85), imp=opt.get('imp', 1.), bump=opt.get('bump', 1.2)))
             tp_ = q[:, 1].max(); nk_ = J['neck_01'][1]
             if nm in (BD, POLO, TS): parts[-1].drape = dict(name='shirt', pin=lambda a, nk_=nk_: ramp(a[:, 1], nk_-.055, nk_-.03), grow=.05, bend=.25, below=worn('pants', 'skirt'))
-            elif nm in (JN, TR, SH): parts[-1].drape = dict(name='pants', edge=.03, pin=lambda a, tp_=tp_: ramp(a[:, 1], tp_-.075, tp_-.045), grow=.055 if nm != JN else .04, bend=.3 if nm != JN else 1.2, mass=.35)
+            elif nm in (TR, SH): parts[-1].drape = dict(name='pants', edge=.03, pin=lambda a, tp_=tp_: ramp(a[:, 1], tp_-.075, tp_-.045), grow=.055 if nm != JN else .04, bend=.3 if nm != JN else 1.2, mass=.35)
         elif k == 'torso': torso(a[0], J['pelvis'][1]+.06+(a[1]-.82) if a[1] < .9 else J['pelvis'][1]+.10+(a[1]-.92)*v[body].max((0,1))[1]/1.7, *a[2:4], **(a[4] if len(a) > 4 else {}))
         elif k == 'skirt': skirt(a[0]*kn/.5 if a[0] else J['pelvis'][1]+.10, a[1]*kn/.5, *a[2:4], **(a[4] if len(a) > 4 else {}))
         elif k == 'legs': legs_(a[0]*kn/.5, *a[1:4], top=cr+.02)
@@ -401,6 +415,7 @@ def build(name, sex='male', age='young', weight='average', kid=0., seed=1, skin=
                 R[n] = g; O[n] = O[p_]+R[p_]@(H[n]-H[p_]) if p_ else H[n].copy(); m = np.eye(4); m[:3, :3] = g; m[:3, 3] = O[n]-g@H[n]; M[ix[n]] = m
             return M
         drape.run((sub, smooth, vnorm, norm, compact), parts, v[np.unique(body)], np.unique(body, return_inverse=True)[1].reshape(-1, 3), W[np.unique(body)], J, None, mats, DRAPE, name)
+    relax(parts, J)
     for p in parts:
         if getattr(p, 'trim', None): p.f = p.f[p.v[p.f][:, :, 1].min(1) < p.trim]
     if any(g[0] == 'fit' and g[1] == TR for g in wear) or any(g[0] == 'legs' for g in wear): hide.update(np.where((W_LEG > .3) & (v[:, 1] > .135))[0])
@@ -425,7 +440,7 @@ def build(name, sex='male', age='young', weight='average', kid=0., seed=1, skin=
     bq, bf, buv, bw, _, bd = fitted(v, brow); kb = cKDTree(bq); lq, lf, luv, lw_, _, ld = fitted(v, 'eyelashes01'); kl = cKDTree(lq); idx_ = np.where((de < .032) & front & Hq); pts_ = Pq[idx_]; db_, dl_ = kb.query(pts_)[0], kl.query(pts_)[0]; dk = np.exp(-(db_/.0046)**2)*.38*(pts_[:, 1] > eye[1]+.008); kh = np.exp(-(dl_/(.0014+.0010*kohl))**2)*(.35+.60*kohl); c[idx_] = c[idx_]*(1-np.maximum(dk, kh))[:, None]+hcl*.5*np.maximum(dk, kh)[:, None]
     if bindi: byy = bq[:, 1].mean()+.0085; d_ = np.hypot(Pq[..., 0], py-byy); k_ = sm(d_, .0050, .0042)*front*Hq; c = c*(1-k_[..., None])+lin(np.array(bindi)/255.)*k_[..., None]
     si = np.dstack([np.clip(srgb(c), 0, 1), np.ones(c.shape[:2])]).astype(np.float32); skin_i = len(parts)
-    for lab, sel, dens, imp in (('face', hw[f].mean(1) > .5, 2100, 3.4), ('hand', W_HAND is not None and (w[:, [i for i, n in enumerate(names) if n.startswith(('hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))]].sum(1)[f].mean(1) > .5), 760, 1.0), ('rest', None, 420, .7)):
+    for lab, sel, dens, imp in (('face', hw[f].mean(1) > .5, 2900, 3.4), ('hand', W_HAND is not None and (w[:, [i for i, n in enumerate(names) if n.startswith(('hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))]].sum(1)[f].mean(1) > .5), 760, 1.0), ('rest', None, 300, .7)):
         if lab == 'rest': sel = ~(hw[f].mean(1) > .5) & ~(w[:, [i for i, n in enumerate(names) if n.startswith(('hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))]].sum(1)[f].mean(1) > .5)
         if sel.sum():
             ff, a, b, e = compact(f[sel], q, uv, w); n0_ = compact(f[sel], hn)[1]
@@ -583,11 +598,12 @@ def arm(skin, tone, dst):
     print('arm', len(P_), 'verts', len(F), 'tris, forearm', round(float(np.linalg.norm(E)), 3), 'hand', round(float(P_[:, 2].max()), 3))
 TS, POLO, BD, BOHO = 'toigo_basic_tucked_t-shirt', 'namuhekam_male_polo_shirt', 'elvs_male_shirt_untucked_bd1', 'elvs_male_boho_top1'; TR, JN, SH, SANDAL = 'elvs_male_trouser', 'punkduck_male_classic_jeans', 'elvs_male_trouser_short_1', 'elvs_male_flip_flop_sandals1'
 sandal = ('fit', SANDAL, 0, dict(dens=150, mul=(.45, .33, .26), imp=.12)); jeans = ('fit', JN, 0, dict(mul=(.62, .66, .78))); pant = ('fit', TR, 2, {})
+T1, T2 = 'mindfront_male_trousers_1', 'mindfront_male_trousers_2'; denim = ('fit', T1, 2, dict(dens=300, keep=.30, imp=1.6)); slacks = ('fit', T2, 2, dict(dens=300, imp=1.6)); slip = ('fit', 'punkduck_comfortable_sneakers', 0, dict(dens=300, imp=.35, rough=.7)); oxford = ('fit', 'mindfront_shoes_oxford_male', 0, dict(dens=260, mul=(.55, .42, .34), imp=.35, rough=.42))
 LEGS = ('legs', .11, 'plain', 2, .012); CH = lambda **k: ('sew', k)
 FIG = dict(
-  m_shirt=dict(seed=3, skin='middleage_asian_male', tone=(124, 80, 56), hair='side', brow='eyebrow004', stache=1., stubble=.55, look={'stomach/stomach-pregnant-incr': .30, 'head/head-age-incr': .5, 'head/head-fat-incr': .25}, gold=('watch',), wear=(pant, CH(pat='check', hem=.80, pocket=True, sleeve='half'), sandal)),
-  m_polo=dict(seed=5, skin='young_asian_male', tone=(140, 92, 66), hair='side', brow='eyebrow006', beard=.42, stache=.6, stubble=.7, look={'head/head-oval': .2}, wear=(('fit', TR, 2, dict(mul=(.80, .84, .95))), CH(pat='plain', hem=.79, sleeve='roll', pocket=True), sandal)),
-  m_tee=dict(seed=8, skin='young_african_male', tone=(92, 57, 40), hair='crop', brow='eyebrow002', stache=.8, stubble=.4, look={'head/head-age-incr': .3, 'cheek/{}-cheek-inner-decr': .4}, wear=(pant, CH(pat='stripe', hem=.80, sleeve='short', placket=.32, bend=.35), sandal)),
+  m_shirt=dict(seed=3, skin='middleage_asian_male', tone=(124, 80, 56), hair='side', brow='eyebrow004', stache=1., stubble=.55, look={'stomach/stomach-pregnant-incr': .30, 'head/head-age-incr': .5, 'head/head-fat-incr': .25}, gold=('watch',), wear=(slacks, CH(pat='check', hem=.825, pocket=True, sleeve='half', slack=.010, grow=.022, fit=.14), oxford)),
+  m_polo=dict(seed=5, skin='young_asian_male', tone=(140, 92, 66), hair='side', brow='eyebrow006', beard=.42, stache=.6, stubble=.7, look={'head/head-oval': .2}, wear=(denim, CH(pat='plain', hem=.82, sleeve='roll', pocket=True, slack=.010, grow=.020, fit=.14), slip)),
+  m_tee=dict(seed=8, skin='young_african_male', tone=(92, 57, 40), hair='crop', brow='eyebrow002', stache=.8, stubble=.4, look={'head/head-age-incr': .3, 'cheek/{}-cheek-inner-decr': .4}, wear=(denim, CH(pat='stripe', hem=.83, sleeve='short', placket=.32, bend=.35, slack=.009, grow=.018, fit=.14), sandal)),
   m_kurta=dict(seed=11, skin='middleage_caucasian_male', tone=(146, 98, 71), hair='crop', brow='eyebrow007', beard=.95, stache=.35, stubble=.5, look={'nose/nose-hump-incr': .5, 'nose/nose-scale-vert-incr': .3, 'stomach/stomach-pregnant-incr': .25, 'head/head-age-incr': .4}, wear=(LEGS, CH(collar='band', sleeve='roll', hem=.40, placket=.36, slack=.015, grow=.02, pocket=True), ('cap', 4), sandal)),
   m_old=dict(seed=14, age='old', skin='old_asian_male', tone=(106, 68, 48), hair='back', hairc=(122, 118, 112), brow='eyebrow010', stache=1., stubble=.55, bald=.012, look={'cheek/{}-cheek-inner-decr': .5}, wear=(('wrap', dict(y0=.07, y1=.09, pat='check', tint=2, slack=.014)), CH(pat='plain', hem=.79, sleeve='half', pocket=True), ('drape', 'gamcha', 'check', 3), sandal)),
   w_sari=dict(sex='female', seed=21, weight='max', skin='middleage_asian_female', tone=(134, 87, 61), hair='centre', brow='eyebrow011', kohl=.7, bindi=(150, 18, 28), gajra=True, look={'head/head-round': .3, 'head/head-fat-incr': .25}, gold=('jhumka', 'stud', ('chain', .16), ('bangle', 7)), wear=(('wrap', dict(y0=.055, y1=.035, pat='buti', tint=1, pleats=7)), CH(sleeve='half', hem=1.045, collar='square', neck=(.082, .075, .10), slack=.003, grow=.012, placket=0, tint=3), ('drape', 'pallu', 'buti', 1), sandal)),
@@ -598,6 +614,8 @@ FIG = dict(
   b_tee=dict(kid=.62, seed=41, skin='young_african_male', tone=(106, 67, 47), hair='crop', brow='eyebrow002', wear=(('fit', SH, 2, dict(imp=.7)), CH(pat='stripe', collar='round', neck=(.066, .018, .012), hem=.81, placket=0))),
   b_shirt=dict(kid=.55, seed=44, skin='young_asian_male', tone=(132, 86, 61), hair='side', brow='eyebrow006', wear=(('fit', SH, 2, dict(imp=.7)), CH(pat='check', hem=.80, pocket=True))),
   g_frock=dict(sex='female', kid=.60, seed=47, skin='young_asian_female', tone=(126, 82, 58), hair='centre', plaits=2, brow='eyebrow011', kohl=.7, bindi=(30, 10, 12), gold=(('bangle', 3),), wear=(LEGS, CH(pat='block', collar='round', neck=(.062, .025, .018), sleeve='short', hem=.55, placket=0, slack=.012, flare=.35))),
+  # you: only the legs and trunk are used, see runner_body.py
+  runner=dict(seed=61, skin='young_asian_male', tone=(140, 92, 66), wear=(('fit', T1, 0, dict(dens=620, mul=(1.30, 1.42, 1.72), imp=2)), CH(pat='plain', hem=.84, sleeve='half', placket=.34, slack=.009, grow=.018, fit=.14), ('fit', 'punkduck_tennis_shoes', 0, dict(dens=900, imp=1, rough=.75)))),
 )
 if __name__ == '__main__':
     if not sys.argv[5:] or 'arm' in sys.argv[5:]: arm(glob.glob(X+'/*/skins/young_asian_male/*diffuse*.png')[0], (142, 92, 66), work+'/arm')
@@ -607,4 +625,4 @@ if __name__ == '__main__':
         try: build(n, **FIG[n])
         except Exception: traceback.print_exc(); print('FAILED', n)
     with get_context('fork').Pool(4) as p: p.map(one, only, 1)
-    json.dump(dict(figures=list(FIG), bones=order, parent=[order.index(rig[n]['parent']) if rig[n].get('parent') else -1 for n in order]), open(work+'/rig.json', 'w'))
+    json.dump(dict(figures=[n for n in FIG if n != 'runner'], bones=order, parent=[order.index(rig[n]['parent']) if rig[n].get('parent') else -1 for n in order]), open(work+'/rig.json', 'w'))

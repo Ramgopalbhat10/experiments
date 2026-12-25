@@ -106,6 +106,7 @@ pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: Style, kind: 
             w.me.box(f, 0.0, 0.25, 0.0, top, 0.0, 0.03, c, mesh.PZ | mesh.PX)
             w.me.box(f, wid - 0.25, wid, 0.0, top, 0.0, 0.03, c, mesh.PZ | mesh.NX)
         }
+        if lod < 2 && wid > 3.0 { blind(mut w, f, wid, top, kind, lod) }
         if lod == 0 {
             let px = w.rng.r(0.6, wid - 0.6)
             w.me.rod(f.at(px, 0.0, 0.09), f.at(px, top - 0.2, 0.09), 0.055, 0.055, 9, mesh.Mat { wear: 160, reveal: kit.RUST, ..kit.metal(0x8d8a80) })
@@ -179,6 +180,70 @@ pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: Style, kind: 
     }
 }
 
+/// A side wall nobody designed: floor bands, bathroom vents with their drains, coolers, whatever people have stuck or painted on it.
+priv fn blind(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, kind: u32, lod: u32) {
+    let q = m.Rng { s: m.hash2((f.o.x * 7.0).round().to_i32(), (f.o.z * 7.0).round().to_i32()) }
+    let nf = (top / 3.1).round().max(1.0)
+    let fh = top / nf
+    if kind == 2 {
+        let band = mesh.Mat { dens: 0.5, wear: 90, reveal: kit.BRICKY, ..kit.mat(kit.CONC, 0xaea698) }
+        for i in 1..nf.to_u32() { w.me.box(f, 0.0, wid, fh * i.to_f32() - 0.14, fh * i.to_f32() + 0.08, 0.0, 0.025, band, mesh.PZ | mesh.PY | mesh.NY) }
+    }
+    let dark = mesh.Mat { wear: 0, dens: 0.3, ..kit.mat(kit.FLAT, 0x15130f) }
+    let trim = mesh.Mat { wear: 70, reveal: kit.DIRTY, dens: 0.3, ..kit.mat(kit.CONC, 0xc6bdae) }
+    let pvc = kit.plain([0xb9b4a6u32, 0x8d8a80, 0x6d7f86][q.n(3).to_u64()], mesh.GLOSS)
+    let cols = std.num.max<u32>((wid / 4.2).round().to_u32(), 1)
+    for c in 0..cols {
+        let x = wid * (c.to_f32() + q.r(0.3, 0.7)) / cols.to_f32()
+        for i in 0..nf.to_u32() {
+            if q.chance(0.14) || i == 0 { continue }
+            let y = fh * i.to_f32() + 1.55
+            let hw = q.r(0.24, 0.34)
+            let hh = q.r(0.26, 0.42)
+            w.me.panel(f, x - hw, y - hh, x + hw, y + hh, 0.006, dark)
+            w.me.box(f, x - hw - 0.06, x - hw, y - hh - 0.06, y + hh + 0.06, 0.0, 0.05, trim, mesh.PZ | mesh.PX | mesh.NX)
+            w.me.box(f, x + hw, x + hw + 0.06, y - hh - 0.06, y + hh + 0.06, 0.0, 0.05, trim, mesh.PZ | mesh.PX | mesh.NX)
+            w.me.box(f, x - hw - 0.12, x + hw + 0.12, y - hh - 0.09, y - hh, 0.0, 0.10, trim, mesh.PZ | mesh.PY | mesh.NY | mesh.PX | mesh.NX)
+            // a slab against the rain, louvres
+            w.me.box(f, x - hw - 0.18, x + hw + 0.18, y + hh + 0.06, y + hh + 0.13, 0.0, 0.38, trim, mesh.PZ | mesh.PY | mesh.NY | mesh.PX | mesh.NX)
+            for k in 0..(hh * 2.0 / 0.11).to_u32() { w.me.box(f, x - hw, x + hw, y - hh + 0.11 * k.to_f32() + 0.03, y - hh + 0.11 * k.to_f32() + 0.055, 0.008, 0.045, mesh.Mat { dens: 0.3, ..kit.plain(0x9fb0ac, 0) }, mesh.PZ | mesh.PY | mesh.NY) }
+        }
+        // the drain that goes with them
+        let px = (x + (if q.chance(0.5) { 0.62 } else { -0.62 })).clamp(0.3, wid - 0.3)
+        w.me.rod(f.at(px, 0.0, 0.10), f.at(px, top + 0.35, 0.10), 0.055, 0.055, 9, pvc)
+        for i in 0..nf.to_u32() {
+            let y = fh * i.to_f32() + 1.0
+            w.me.rod(f.at(px, y - 0.05, 0.10), f.at(px, y + 0.05, 0.10), 0.068, 0.068, 9, pvc)
+            if i > 0 { w.me.rod(f.at(px, y - 0.25, 0.10), f.at(x, y + 0.10, 0.06), 0.032, 0.032, 7, pvc) }
+        }
+    }
+    for _c in 0..1 + q.n(2) { if q.chance(0.35) || nf < 1.5 { continue }
+         w.cooler(f.moved(q.r(1.0, wid - 1.0), fh * (1.0 + q.n(nf.to_u32() - 1).to_f32()) + 0.7, 0.0), q.r(0.7, 1.6)) }
+    // cables tacked along it, sagging between the nails
+    for i in 0..3u32 {
+        let y = fh - 0.35 + 0.05 * i.to_f32() + q.r(-0.02, 0.02)
+        let n = std.num.max<u32>((wid / 1.6).to_u32(), 1)
+        for k in 0..n { w.me.wire(f.at(wid * k.to_f32() / n.to_f32(), y, 0.03), f.at(wid * (k.to_f32() + 1.0) / n.to_f32(), y, 0.03), q.r(0.02, 0.10), 0.007, 4, kit.plain(0x1c1b1a, 0)) }
+    }
+    if lod > 0 { return }
+    // painted long ago, papered over since
+    if q.chance(0.6) && wid > 6.0 && top > 6.0 {
+        let aw = (wid * 0.55).min(6.0)
+        let x = q.r(0.6, wid - aw - 0.6)
+        let o = f.at(x, fh + 0.45, 0.0)
+        if q.chance(0.55) { paint(mut w, o, f.r.mul(aw), f.u.mul(aw * 0.235), 0.5, 0.880, 1.0, 0.996) } else { paint(mut w, o, f.r.mul(aw * 0.8), f.u.mul(aw * 0.2), 0.0, 0.880, 0.5, 0.996) }
+    }
+    let at = q.r(0.4, wid * 0.5)
+    let id = q.n(4)
+    for i in 0..5 + q.n(9) {
+        let x = at + 0.46 * (i % 7).to_f32() + q.r(-0.03, 0.03)
+        if x > wid - 0.6 { continue }
+        let y = 1.25 + 0.92 * (i / 7).to_f32() + q.r(-0.05, 0.05)
+        let tilt = q.r(-0.05, 0.05)
+        let u = (if q.chance(0.7) { id } else { q.n(4) }).to_f32() * 0.125 + 0.5
+        w.me.quad_uv(f.at(x, y, 0.006 + 0.0012 * i.to_f32()), f.r.mad(f.u, tilt).mul(0.45), f.u.mad(f.r, -tilt).mul(0.88 * (if q.chance(0.25) { 0.6 } else { 1.0 })), u, 0.6240, u + 0.125, 0.3760, mesh.Mat { flags: mesh.DECAL, wear: 0, layer: kit.FLAT })
+    }
+}
 priv fn balcony(mut w: kit.World, f: mesh.Fr, wid: f32, s: Style) {
     w.me.cbox(f, 0.0, wid, -0.12, 0.0, 0.0, 0.85, 0.01, mesh.Mat { g1: 0.6, g0: 0.6, ..s.trim })
     let bar = kit.metal(s.grille)

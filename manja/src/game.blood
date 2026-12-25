@@ -8,7 +8,7 @@ pub struct Game {
     prev: m.V3
     fl: Vec<life.Flyer>, bs: Vec<life.Bird>, dyn: mesh.Mesh, hand: hands.Model
     lp: hands.Pose, rp: hands.Pose      // hands as shown, easing towards what the body is doing
-    eye: m.V3, tilt: f32, fov: f32, bob: f32, lean: f32, cut: bool, seen_deaths: u32
+    rig: runner.Rig, amp: f32, fov: f32, cut: bool, seen_deaths: u32
     kp: m.V3, kv: m.V3, kz: f32, caught: f32, burst: u32, wind: f32
     folk: folk.Set, cast: Vec<street.Actor>, brush: u32, horn: u32
 }
@@ -18,7 +18,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
     let g = Game { cols: [], zips: [], spots: [], b: play.Body.new(), bot: play.Bot {}, acc: 0.0, clock: 0.0, pilot: false, prev: play.spawn(0)
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false)
-        eye: play.spawn(0).add(m.v(0.0, 1.62, 0.0)), tilt: 0.0, fov: 1.08, bob: 0.0, lean: 0.0, cut: true, seen_deaths: 0
+        rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
         kp: m.v(2.0, 20.0, -14.0), kv: m.v(0.0, 0.0, 0.0), kz: -9.0, caught: 0.0, burst: 0, wind: 0.0
         folk: folk.Set.new(), cast: [], brush: 0, horn: 0 }
     g.dyn.free = 0xffffffff
@@ -43,7 +43,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
 
 const DT: f32 = 0.008333333
 
-/// Advance by a frame. `inp`: strafe, forward, yaw, pitch, jump, duck, autoplay, running clock.
+/// Advance by a frame. `inp`: strafe, forward, yaw, pitch, jump, duck, autoplay, running clock, level head.
 @export("manja_game_tick")
 pub fn tick(h: u64, inp: [f32], dt: f32) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
@@ -51,6 +51,7 @@ pub fn tick(h: u64, inp: [f32], dt: f32) {
     g.acc = (g.acc + dt).min(0.1)
     g.pilot = inp[6] > 0.5
     g.b.on = inp[7] > 0.5
+    g.amp = if inp[8] > 0.5 { 0.0 } else { 1.0 }
     while g.acc >= DT {
         g.acc -= DT
         g.clock += DT
@@ -116,7 +117,7 @@ priv fn after(mut g: Game) {
         g.cut = true
         g.kz = b.p.z - 14.0
         g.kp = life.guide(g.kz).add(m.v(4.0, 9.0, -5.0))
-        g.eye = b.p.add(m.v(0.0, 1.62, 0.0))
+        g.rig = runner.Rig { head: b.yaw, ly: b.yaw, steps: b.n.steps, jumps: b.n.jumps, lands: b.n.lands, hard: b.n.hard, ..runner.Rig.new(b.p) }
     }
     g.burst += life.fly(mut g.bs, b.p, g.clock, dt)
     // the string end keeps a teasing distance: far when you are slow to follow, never out of sight
@@ -129,7 +130,7 @@ priv fn after(mut g: Game) {
     let goal = end.add(m.v(3.2 + 1.6 * std.f32.sin(t * 0.7), 8.6 + 1.3 * std.f32.sin(t * 0.53 + 1.0), -7.5 + 1.5 * std.f32.sin(t * 0.41)).mul(1.0 - 0.72 * near))
     if g.caught > 0.0 {
         g.caught += dt
-        goal = g.eye.add(m.v(0.16 + 0.03 * std.f32.sin(t * 2.0), 0.10 + 0.02 * std.f32.sin(t * 2.7), -0.95))
+        goal = g.rig.eye.add(m.v(0.16 + 0.03 * std.f32.sin(t * 2.0), 0.10 + 0.02 * std.f32.sin(t * 2.7), -0.95))
         g.kp = g.kp.lerp(goal, m.ease(5.0, dt))
     } else {
         // paper on the wind: a loose spring with flutter
@@ -142,61 +143,144 @@ priv fn after(mut g: Game) {
             g.b.t = 0.0
         }
     }
+    g.rig.update(mut g.b, g.clock, g.amp, dt)
     // hands
     let l = pose(g, true)
     let r = pose(g, false)
-    let k = m.ease(match b.st { .Climb => 20.0f32, .Zip => 14.0, .Wall => 12.0, _ => 9.5 }, dt)
+    let k = m.ease(match b.st { .Climb => 26.0f32, .Zip => 14.0, .Wall => 14.0, .Run => if b.roll > 0.0 { 30.0 } else { 20.0 }, _ => 12.0 }, dt)
     g.lp = hands.blend(g.lp, l, k)
     g.rp = hands.blend(g.rp, r, k)
-    // eyes
+    if b.st == play.Move.Slide || b.st == play.Move.Run && (b.roll > 0.0 || b.dip < -0.15) {
+        let c = frame(g)
+        g.lp = above(c, b.p.y, g.lp)
+        g.rp = above(c, b.p.y, g.rp)
+    }
     let sp = (b.speed / play.TOP_SPEED).min(1.2)
-    let up = if b.st == play.Move.Down { 0.0 } else { b.h - 0.13 }
-    let e = m.v(b.p.x, b.p.y + up + b.dip.clamp(-0.5, 0.1), b.p.z)
-    g.eye = m.v(e.x, g.eye.y + (e.y - g.eye.y) * m.ease(if b.st == play.Move.Run { 26.0 } else { 60.0 }, dt), e.z)
-    let run = if b.st == play.Move.Run { sp } else if b.st == play.Move.Wall { 0.8 } else { 0.0 }
-    g.bob += (run - g.bob) * m.ease(8.0, dt)
-    let tilt = match b.st { .Wall => -0.17 * b.side, .Slide => 0.055f32, .Climb => 0.03, _ => 0.0 }
-    g.tilt += (tilt - g.tilt) * m.ease(7.5, dt)
     g.fov += (1.08 + 0.13 * (sp * b.drive).min(1.0) + (if b.st == play.Move.Zip { 0.05 } else { 0.0 }) - g.fov) * m.ease(3.0, dt)
+}
+
+/// A point of the world in camera space.
+priv fn seen(c: mesh.Fr, p: m.V3) -> m.V3 {
+    let w = p.sub(c.o)
+    m.v(w.dot(c.r), w.dot(c.u), w.dot(c.n))
+}
+/// Hands do not go through the ground: a wrist that would is lifted out, and near the floor the palm lies down on it.
+priv fn above(c: mesh.Fr, y: f32, q: hands.Pose) -> hands.Pose {
+    let up = m.v(c.r.y, c.u.y, c.n.y)
+    let w = c.o.y + q.p.dot(up) - y
+    let a = q
+    let lift = (0.055 - w).max(0.0)
+    a.p = a.p.mad(up, lift)
+    // the elbow stays over the wrist
+    a.e = a.e.mad(up, (0.16 - (c.o.y + a.e.dot(up) - y)).max(0.0))
+    let near = 1.0 - std.f32.smoothstep(0.06, 0.24, w)
+    if near <= 0.0 { return a }
+    let dip = (0.02 - a.f.dot(up)).max(0.0)
+    a.f = a.f.mad(up, dip * near).norm()
+    a.n = a.n.mad(up, -1.2 * near).norm()
+    a
+}
+/// The hand at the end of the body's own arm. `lift` cheats it up into view.
+priv fn arm(g: Game, c: mesh.Fr, left: bool, lift: m.V3, curl: f32) -> hands.Pose {
+    let s = if left { -1.0f32 } else { 1.0 }
+    let i: u64 = if left { 0 } else { 1 }
+    let p = seen(c, g.rig.wrist(g.b, i))
+    let e = seen(c, g.rig.elbow(g.b, i))
+    let q = p.add(m.v(lift.x * s, lift.y, lift.z))
+    let el = e.add(m.v(lift.x * s, lift.y * 0.7, lift.z * 0.7))
+    let f = q.sub(el).norm()
+    hands.Pose { p: q, f: f.add(m.v(-0.12 * s, 0.10, 0.0)).norm(), n: m.v(-0.90 * s, -0.40, 0.10), e: el, curl, thumb: 0.55 + 0.3 * curl, spread: 0.12 }
+}
+/// A palm flat on an edge, at `w` in the world; the elbow is wherever the shoulder leaves it.
+priv fn press(c: mesh.Fr, w: m.V3, dir: m.V3, s: f32, curl: f32) -> hands.Pose {
+    let p = seen(c, w)
+    let f = m.v(dir.dot(c.r), dir.dot(c.u), dir.dot(c.n)).add(m.v(-0.22 * s, 0.0, 0.0)).norm()
+    let dn = m.v(-c.r.y, -c.u.y, -c.n.y)
+    let sh = m.v(0.21 * s, -0.24, 0.06)
+    hands.Pose { p: p.mad(f, -0.07), f, n: dn, e: sh, curl, thumb: 0.15, spread: 0.55 }
 }
 
 /// What each hand should be doing right now, in camera space.
 priv fn pose(g: Game, left: bool) -> hands.Pose {
     let b = g.b
     let s = if left { -1.0f32 } else { 1.0 }
-    let ph = b.phase * std.f32.TAU + (if left { 0.0 } else { std.f32.PI })
-    let sw = std.f32.sin(ph)
     let q = rest(left)
+    let c = frame(g)
     match b.st {
         .Run => {
-            let k = (b.speed / 6.0).min(1.0) * (0.55 + 0.45 * b.drive)
-            if b.roll > 0.15 { return hands.Pose { p: m.v(0.17 * s, -0.24, -0.42), f: m.v(-0.35 * s, 0.1, -0.9).norm(), n: m.v(0.0, -0.9, -0.4).norm(), e: m.v(0.32 * s, -0.42, -0.12), curl: 0.25, thumb: 0.2, spread: 0.8 } }
-            let a = hands.Pose { p: m.v((0.255 - 0.045 * sw) * s, -0.335 + 0.075 * sw, -0.37 - 0.13 * sw), f: m.v(-0.34 * s, 0.50 + 0.22 * sw, -0.80).norm(), n: m.v(-0.92 * s, -0.25, 0.1).norm(), e: m.v(0.33 * s, -0.46 - 0.05 * sw, -0.09 - 0.10 * sw), curl: 0.62, thumb: 0.65, spread: 0.1 }
-            hands.blend(q, a, k)
+            if b.roll > 0.0 {
+                // palms to the floor, across the chest while going over, then down by the knee and up
+                let t = b.rt
+                let a = hands.Pose { p: m.v(if left { -0.20 } else { 0.17 }, if left { -0.05 } else { 0.07 }, -0.50), f: m.v(-0.35 * s, 0.70, -0.62).norm(), n: m.v(0.05 * s, -0.55, -0.83).norm(), e: m.v(0.36 * s, -0.28, -0.14), curl: 0.14, thumb: 0.1, spread: 0.9 }
+                let tuck = hands.Pose { p: m.v(0.15 * s, -0.36, -0.40), f: m.v(-0.75 * s, 0.30, -0.55).norm(), n: m.v(-0.35 * s, -0.4, 0.85).norm(), e: m.v(0.40 * s, -0.48, -0.10), curl: 0.62, thumb: 0.5, spread: 0.15 }
+                let up = hands.Pose { p: m.v(if left { -0.27 } else { 0.30 }, if left { -0.30 } else { -0.38 }, -0.44), f: m.v(-0.08 * s, -0.10, -1.0).norm(), n: m.v(-0.30 * s, -0.92, 0.1).norm(), e: m.v(0.36 * s, -0.44, -0.10), curl: 0.40, thumb: 0.3, spread: 0.5 }
+                // the floor takes both palms first, one a little ahead of the other
+                if t < 0.22 {
+                    let ahead = m.v(std.f32.sin(g.rig.head), 0.0, -std.f32.cos(g.rig.head))
+                    let across = m.v(-ahead.z, 0.0, ahead.x)
+                    let down = press(c, m.v(b.p.x, b.p.y + 0.035, b.p.z).mad(ahead, 0.62 - 1.6 * t + (if left { 0.0 } else { 0.10 })).mad(across, 0.23 * s), ahead.mad(across, -0.45 * s).norm(), s, 0.10)
+                    return hands.blend(down, tuck, std.f32.smoothstep(0.13, 0.22, t))
+                }
+                if t < 0.34 { return hands.blend(a, tuck, std.f32.smoothstep(0.14, 0.34, t)) }
+                return hands.blend(hands.blend(tuck, up, std.f32.smoothstep(0.46, 0.66, t)), arm(g, c, left, m.v(0.035, 0.115, -0.13), 0.80), std.f32.smoothstep(0.74, 1.0, t))
+            }
+            let k = std.f32.smoothstep(0.8, 3.6, b.speed)
+            let a = hands.blend(q, arm(g, c, left, m.v(0.035, 0.115, -0.13), 0.80), k)
+            // deep knees put a hand to the floor
+            let d = std.f32.smoothstep(0.24, 0.42, -b.dip)
+            if d <= 0.0 { return a }
+            hands.blend(a, hands.Pose { p: m.v(0.25 * s, -0.42 + (if left { 0.06 } else { 0.0 }), -0.44), f: m.v(-0.15 * s, -0.55, -0.80).norm(), n: m.v(0.0, -0.8, 0.6).norm(), e: m.v(0.30 * s, -0.34, -0.14), curl: 0.22, thumb: 0.15, spread: 0.9 }, d)
         }
-        .Air => hands.Pose { p: m.v((0.33 + 0.03 * sw) * s, -0.20 + b.v.y * 0.012 + (if left { 0.05 } else { 0.0 }), -0.47), f: m.v(0.18 * s, 0.38, -0.9).norm(), n: m.v(-0.35 * s, -0.85, -0.25).norm(), e: m.v(0.38 * s, -0.40, -0.16), curl: 0.22, thumb: 0.1, spread: 0.9 },
-        .Slide => if left { hands.Pose { p: m.v(-0.27, -0.13, -0.50), f: m.v(0.25, 0.75, -0.6).norm(), n: m.v(0.4, -0.2, -0.9).norm(), e: m.v(-0.36, -0.38, -0.22), curl: 0.25, thumb: 0.15, spread: 0.8 } } else { hands.Pose { p: m.v(0.40, -0.33, -0.30), f: m.v(0.35, -0.25, -0.9).norm(), n: m.v(0.0, -1.0, 0.0), e: m.v(0.36, -0.30, -0.02), curl: 0.15, thumb: 0.1, spread: 1.0 } },
+        .Air => {
+            // arms drive up at take-off, open wide for balance, come forward to meet the ground
+            let t = ((4.9 - b.v.y) / 9.9).clamp(0.0, 1.0)
+            let w = std.f32.sin(g.clock * 8.0 + (if left { 0.0 } else { 2.0 })) * std.f32.smoothstep(3.0, 8.0, -b.v.y)
+            let up = hands.Pose { p: m.v(0.27 * s, if left { 0.02 } else { -0.16 }, -0.50), f: m.v(-0.05 * s, 0.75, -0.65).norm(), n: m.v(-0.75 * s, -0.4, -0.3).norm(), e: m.v(0.35 * s, -0.30, -0.24), curl: 0.42, thumb: 0.3, spread: 0.4 }
+            let wide = hands.Pose { p: m.v((0.46 + 0.03 * w) * s, -0.17 + 0.07 * w, -0.42 + 0.05 * w), f: m.v(0.50 * s, 0.25 + 0.2 * w, -0.8).norm(), n: m.v(-0.25 * s, -0.95, -0.1).norm(), e: m.v(0.44 * s, -0.36, -0.12), curl: 0.18, thumb: 0.08, spread: 0.95 }
+            let reach = hands.Pose { p: m.v((0.27 + 0.02 * w) * s, -0.27 + 0.05 * w, -0.50), f: m.v(0.02 * s, -0.10, -1.0).norm(), n: m.v(-0.15 * s, -0.95, -0.25).norm(), e: m.v(0.33 * s, -0.38, -0.17), curl: 0.20, thumb: 0.1, spread: 0.85 }
+            if t < 0.5 { hands.blend(up, wide, t * 2.0) } else { hands.blend(wide, reach, t * 2.0 - 1.0) }
+        }
+        .Slide => if left { hands.Pose { p: m.v(-0.40, -0.40, -0.16), f: m.v(-0.35, -0.65, 0.35).norm(), n: m.v(0.0, -0.8, -0.6).norm(), e: m.v(-0.34, -0.22, 0.02), curl: 0.12, thumb: 0.1, spread: 1.0 } } else { hands.Pose { p: m.v(0.33 + 0.012 * std.f32.sin(g.clock * 9.0), -0.17 + 0.015 * std.f32.sin(g.clock * 7.0), -0.47), f: m.v(0.32, 0.42, -0.85).norm(), n: m.v(-0.10, -0.90, -0.42).norm(), e: m.v(0.40, -0.36, -0.18), curl: 0.10, thumb: 0.02, spread: 1.0 } },
         .Climb => {
-            // palms stay on the ledge while the body passes over it
-            let c = frame(g)
-            let dir = m.v(b.b.x - b.a.x, 0.0, b.b.z - b.a.z).norm()
-            let at = b.a.mad(dir, 0.44)
-            let w = m.v(at.x, (if b.vault { b.b.y - 0.12 } else { b.b.y }) + 0.055, at.z).sub(c.o)
-            let p = m.v(w.dot(c.r) + 0.20 * s, w.dot(c.u), w.dot(c.n))
-            if b.vault && left || p.z > -0.12 { return hands.Pose { p: m.v(0.32 * s, -0.36, -0.30), ..q } }
-            let f = m.v(-0.10 * s, 0.16, -1.0).norm()
-            hands.Pose { p: p.mad(f, -0.06), f, n: m.v(0.0, -1.0, -0.1).norm(), e: p.add(m.v(0.10 * s, -0.16, 0.24)), curl: if b.t / b.dur < 0.5 { 0.42 } else { 0.15 }, thumb: 0.2, spread: 0.6 }
+            let t = runner.grip(b)
+            let across = m.v(-b.dir.z, 0.0, b.dir.x)
+            let on = b.lip.mad(b.dir, 0.075).add(m.v(0.0, 0.035, 0.0))
+            // the edge is as long as the wall: hands land either side of the eyes
+            on = on.mad(across, g.rig.eye.sub(on).dot(across))
+            if b.kind == play.STEP_UP { return arm(g, c, left, m.v(0.05, 0.12, -0.12), 0.4) }
+            if b.kind == play.VAULT {
+                let side = if (b.n.climbs / 2) % 2 == 0 { -1.0f32 } else { 1.0 }
+                if side * s > 0.0 && t > 0.10 && t < 0.72 { return press(c, on.mad(b.dir, 0.07).mad(across, 0.25 * s), b.dir.mad(across, 0.35 * s).norm(), s, 0.10) }
+                return hands.Pose { p: m.v(0.40 * s, -0.12, -0.46), f: m.v(0.35 * s, 0.35, -0.85).norm(), n: m.v(-0.3 * s, -0.9, -0.1).norm(), e: m.v(0.42 * s, -0.34, -0.16), curl: 0.25, thumb: 0.15, spread: 0.7 }
+            }
+            if b.kind == play.KONG {
+                if t > 0.14 && t < 0.62 { return press(c, on.mad(b.dir, 0.05).mad(across, 0.21 * s), b.dir, s, 0.12) }
+                return hands.Pose { p: m.v(0.30 * s, -0.22, -0.48), f: m.v(0.1 * s, 0.1, -1.0).norm(), n: m.v(-0.2 * s, -0.95, 0.0), e: m.v(0.35 * s, -0.36, -0.15), curl: 0.25, thumb: 0.15, spread: 0.7 }
+            }
+            // up the wall one hand slaps the face, then both have the edge until a foot is on top
+            if t < 0.0 {
+                let k = (t + b.pre) / b.pre
+                if k < 0.55 && !left { return hands.Pose { p: m.v(0.22, 0.02, -0.44), f: m.v(-0.05, 0.95, -0.25).norm(), n: m.v(0.0, -0.2, -1.0).norm(), e: m.v(0.32, -0.32, -0.20), curl: 0.12, thumb: 0.1, spread: 0.9 } }
+                if k < 0.55 { return hands.Pose { p: m.v(-0.26, 0.14, -0.42), f: m.v(0.05, 0.97, -0.2).norm(), n: m.v(0.1, -0.2, -1.0).norm(), e: m.v(-0.33, -0.22, -0.22), curl: 0.2, thumb: 0.1, spread: 0.8 } }
+            }
+            if t < (if left { 0.86 } else { 0.98 }) {
+                // fingers hooked over it while hanging, flat palms once the weight is above
+                let h = std.f32.smoothstep(0.40, 0.58, t)
+                return press(c, on.mad(b.dir, 0.05 * h).mad(across, (0.23 + 0.03 * h) * s), b.dir, s, 0.46 - 0.34 * h)
+            }
+            arm(g, c, left, m.v(0.03, 0.10, -0.12), 0.45)
         }
         .Wall => {
+            let ph = b.phase * std.f32.TAU + (if left { 0.0 } else { std.f32.PI })
+            let sw = std.f32.sin(ph)
             if b.side * s > 0.0 { return hands.Pose { p: m.v(0.40 * s, 0.02 - 0.05 * sw, -0.50 - 0.05 * sw), f: m.v(0.42 * s, 0.70, -0.55).norm(), n: m.v(0.95 * s, -0.1, -0.30).norm(), e: m.v(0.42 * s, -0.26, -0.27), curl: 0.12, thumb: 0.05, spread: 1.0 } }
-            hands.Pose { p: m.v(0.34 * s, -0.25 + 0.05 * sw, -0.45), f: m.v(0.25 * s, 0.35, -0.9).norm(), n: m.v(-0.3 * s, -0.9, 0.0).norm(), e: m.v(0.38 * s, -0.42, -0.15), curl: 0.35, thumb: 0.3, spread: 0.5 }
+            hands.Pose { p: m.v(0.34 * s, -0.25 + 0.08 * sw, -0.45 - 0.06 * sw), f: m.v(0.25 * s, 0.35, -0.9).norm(), n: m.v(-0.3 * s, -0.9, 0.0).norm(), e: m.v(0.38 * s, -0.42, -0.15), curl: 0.35, thumb: 0.3, spread: 0.5 }
         }
         .Zip => {
-            let c = frame(g)
             let z = g.zips[b.zip.to_u64()]
             let len = z.b.sub(z.a).len()
-            let at = play.zip_at(z, (b.s + 0.40 / len).min(1.0)).sub(c.o)
-            let p = m.v(at.dot(c.r) + 0.175 * s, at.dot(c.u) - 0.36, at.dot(c.n))
+            let at = seen(c, play.zip_at(z, (b.s + 0.40 / len).min(1.0)))
+            let p = m.v(at.x + 0.175 * s, at.y - 0.36, at.z)
             hands.Pose { p, f: m.v(-0.30 * s, 0.90, -0.20).norm(), n: m.v(-0.75 * s, -0.1, -0.60).norm(), e: m.v(0.36 * s, -0.46, 0.02), curl: 0.95, thumb: 0.9, spread: 0.0 }
         }
         .Down => hands.Pose { p: m.v(0.30 * s, -0.05, -0.45), f: m.v(0.3 * s, 0.6, -0.7).norm(), n: m.v(0.0, -0.4, -0.9).norm(), e: m.v(0.38 * s, -0.33, -0.18), curl: 0.2, thumb: 0.1, spread: 1.0 },
@@ -204,24 +288,18 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
     }
 }
 
-/// Camera frame: right, up, back.
+/// Camera frame: right, up, back. The eyes are the body's; the player turns the head on it.
 priv fn frame(g: Game) -> mesh.Fr {
-    let b = g.b
-    let ph = b.phase * std.f32.TAU
-    let yaw = b.yaw
-    let roll = std.f32.sin((b.roll / 0.62).clamp(0.0, 1.0) * std.f32.PI)
-    let pitch = b.pitch + b.dip * 0.16 - 0.62 * roll + 0.0062 * g.bob * std.f32.cos(ph * 2.0) + (0.0011 + 0.0011 * g.bob) * (std.f32.sin(g.clock * 1.31) + 0.6 * std.f32.sin(g.clock * 2.87 + 1.0))
-    let tilt = g.tilt + 0.0078 * g.bob * std.f32.sin(ph) + 0.0016 * std.f32.sin(g.clock * 0.93) + 0.30 * roll
+    let r = g.rig
+    let yaw = g.b.yaw + r.yaw
+    let pitch = g.b.pitch * (1.0 - r.own) + r.pitch
     let cp = std.f32.cos(pitch)
     let f = m.v(std.f32.sin(yaw) * cp, std.f32.sin(pitch), -std.f32.cos(yaw) * cp)
     let r0 = m.v(std.f32.cos(yaw), 0.0, std.f32.sin(yaw))
     let u0 = r0.cross(f)
-    let c = std.f32.cos(tilt)
-    let s = std.f32.sin(tilt)
-    let r = r0.mul(c).mad(u0, -s)
-    let u = u0.mul(c).mad(r0, s)
-    let o = g.eye.mad(r, 0.021 * g.bob * std.f32.sin(ph)).mad(m.v(0.0, 1.0, 0.0), -0.042 * g.bob * std.f32.sin(ph).abs() + 0.021 * g.bob)
-    mesh.Fr { o, r, u, n: f.mul(-1.0) }
+    let c = std.f32.cos(r.roll)
+    let s = std.f32.sin(r.roll)
+    mesh.Fr { o: r.eye, r: r0.mul(c).mad(u0, -s), u: u0.mul(c).mad(r0, s), n: f.mul(-1.0) }
 }
 
 /// The cut thread: from the kite down to its loose end, which runs just ahead over the line to take.
@@ -260,6 +338,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     defer { std.hot.box_put<Game>(h, move g) }
     let c = frame(g)
     g.dyn.reset()
+    if g.b.on || g.b.st == play.Move.Won { g.rig.wear(g.b, mut g.dyn, mut g.folk) }
     if g.hand.v.len() > 0 {
         hands.emit(mut g.dyn, g.hand, g.lp, true, c, g.clock)
         hands.emit(mut g.dyn, g.hand, g.rp, false, c, g.clock)
@@ -307,7 +386,7 @@ pub fn reset(h: u64) {
     g.kz = -9.0
     g.kp = m.v(2.0, 20.0, -14.0)
     g.cut = true
-    g.eye = play.spawn(0).add(m.v(0.0, 1.62, 0.0))
+    g.rig = runner.Rig.new(play.spawn(0))
     g.bs.clear()
     life.flocks(g.spots, mut g.bs)
 }

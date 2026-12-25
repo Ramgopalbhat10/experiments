@@ -14,6 +14,7 @@ pub struct Actor {
     pub shy: f32 = 0.0          // how startled, 0..1
     pub fear: f32 = 0.0
     pub hit: f32 = 0.0
+    pub wait: f32 = 0.0         // how long it has been made to stand
     pub now: m.V3 = m.V3 {}, pub face: f32 = 0.0
 }
 
@@ -169,8 +170,8 @@ priv fn solid(mut w: kit.World, id: u32, p: m.V3, yaw: f32, hx: f32, hz: f32, h:
     w.cols.push(kit.Col { lo: m.v(p.x - ex, 0.0, p.z - ez), hi: m.v(p.x + ex, p.y + h, p.z + ez), kind: kit.SHEET })
 }
 
-const TRENCH_A: f32 = -279.0
-const TRENCH_B: f32 = -281.5
+pub const TRENCH_A: f32 = -279.0
+pub const TRENCH_B: f32 = -281.5
 /// The water board has been here. Nobody has come back.
 priv fn trench(mut w: kit.World, mut r: m.Rng) {
     let soil = kit.mat(kit.DIRTY, 0x7a5a3c)
@@ -178,28 +179,74 @@ priv fn trench(mut w: kit.World, mut r: m.Rng) {
     w.me.box(f, -9.0, 9.0, -1.05, 0.0, TRENCH_B - 0.02, TRENCH_B, soil, mesh.PZ)
     w.me.box(f, -9.0, 9.0, -1.05, 0.0, TRENCH_A, TRENCH_A + 0.02, soil, mesh.NZ)
     w.me.box(f, -9.0, 9.0, -1.07, -1.05, TRENCH_B, TRENCH_A, kit.mat(kit.DIRTY, 0x5a4230), mesh.PY)
-    // the broken edge of the road
-    for q in 0..2u32 { for i in 0..46u32 {
+    // the broken edge of the road: slabs still hanging together at the lip, then smaller and smaller pieces thrown back from it
+    let tar = mesh.Mat { wear: 0, ..kit.mat(kit.ROAD, 0xe6dccb) }
+    let snap = mesh.Mat { wear: 0, ..kit.mat(kit.DIRTY, 0x9c9184) }
+    let base = mesh.Mat { wear: 0, ..kit.mat(kit.CONC, 0xb4a48c) }
+    let q0 = m.Rng { s: 9917 }
+    for q in 0..2u32 {
         let z = if q == 0 { TRENCH_A } else { TRENCH_B }
-        // chunks of the old surface, tipped every way: tar on top, pale stone where it snapped
-        for _j in 0..2u32 {
-            let s = r.r(0.05, 0.17)
-            let a = r.r(0.0, 6.28)
-            let u = m.v(r.r(-0.30, 0.30), 1.0, r.r(-0.30, 0.30)).norm()
-            let e = u.cross(m.v(std.f32.cos(a), 0.0, std.f32.sin(a))).norm()
-            w.me.cbox(mesh.Fr { o: m.v(-8.9 + 0.39 * i.to_f32() + r.r(-0.2, 0.2), -0.05, z + r.r(-0.22, 0.22)), r: e, u, n: e.cross(u) }, -s, s * r.r(0.6, 1.0), 0.0, r.r(0.07, 0.12), -s * 0.6, s * r.r(0.4, 0.9), 0.018, mesh.Mat { tint: kit.shade(m.hex(0x8a8279), r.r(0.45, 0.85)), ..kit.mat(kit.ROAD, 0xffffff) })
+        let out = if q == 0 { 1.0f32 } else { -1.0 }
+        let x = -8.8f32
+        while x < 8.8 {
+            // the lip itself, lifted and cracked
+            let d = q0.r(0.16, 0.38)
+            let u = m.v(q0.r(-0.10, 0.10), 1.0, -out * q0.r(0.02, 0.22)).norm()
+            let e = m.v(1.0, 0.0, 0.0).mad(u, -u.x).norm()
+            w.me.shard(mesh.Fr { o: m.v(x + d * 0.8, -0.085 + q0.r(0.0, 0.035), z + out * q0.r(-0.12, 0.10)), r: e, u, n: e.cross(u) }, d, q0.r(0.08, 0.11), mut q0, tar, snap)
+            x += d * q0.r(1.0, 1.7)
         }
-    } }
-    // spoil heaps at both ends, a plank for the patient, and the pipe it was all for
-    for i in 0..230u32 {
-        let e = if (i & 1) == 0 { -6.2f32 } else { 6.0 }
-        let a = r.r(0.0, 6.28)
-        let d = 1.5 * r.f().sqrt()
-        let h = 0.62 * (1.0 - d / 1.5)
-        let s = r.r(0.06, 0.20)
-        w.me.cbox(mesh.Fr { o: m.v(e + std.f32.cos(a) * d, h * 0.7 - 0.05, TRENCH_B - 1.3 + std.f32.sin(a) * d * 0.62), r: m.v(std.f32.cos(a), 0.2, std.f32.sin(a)).norm(), u: m.v(-0.2, 1.0, 0.1).norm(), n: m.v(-std.f32.sin(a), 0.1, std.f32.cos(a)).norm() }, -s, s, 0.0, s * 1.2, -s, s, s * 0.35, mesh.Mat { tint: kit.shade(m.hex(0x8a6a48), r.r(0.6, 1.15)), ..kit.mat(kit.DIRTY, 0xffffff) })
+        for i in 0..330u32 {
+            let s = 0.014 + 0.15 * q0.f() * q0.f() * q0.f()
+            // thrown further the smaller it is, thicker on the ground in a few places
+            let far = q0.f() * q0.f() * (1.5 - 5.0 * s).max(0.35)
+            let xx = q0.r(-8.8, 8.8)
+            if m.noise(xx * 0.7 + 3.0, q.to_f32() * 9.0) + q0.r(-0.35, 0.35) < 0.42 { continue }
+            let a = q0.r(0.0, 6.28)
+            let u = m.v(q0.r(-0.5, 0.5), 1.0, q0.r(-0.5, 0.5)).norm()
+            let e = u.cross(m.v(std.f32.cos(a), 0.0, std.f32.sin(a))).norm()
+            w.me.shard(mesh.Fr { o: m.v(xx, 0.0, z + out * (far - 0.06)), r: e, u, n: e.cross(u) }, s, s * q0.r(0.45, 0.9), mut q0, if i % 3 == 0 { tar } else if i % 3 == 1 { base } else { snap }, if i % 3 == 0 { snap } else { base })
+        }
     }
-    for q in 0..2u32 { w.me.lathe(mesh.Fr { o: m.v(if q == 0 { -6.2 } else { 6.0 }, -0.02, TRENCH_B - 1.3), r: m.v(1.0, 0.0, 0.0), u: m.v(0.0, 1.0, 0.0), n: m.v(0.0, 0.0, 0.66) }, [1.75, 0.0, 1.2, 0.18, 0.7, 0.42, 0.25, 0.60, 0.001, 0.66], 18, kit.mat(kit.DIRTY, 0x8a6a48)) }
+    // down in it: the new water main, clods and stones fallen back in, spill banked against both sides
+    let main = mesh.Mat { wear: 0, ..kit.mat(kit.DIRTY, 0x6f7f8c) }
+    w.me.rod(m.v(-9.0, -0.90, TRENCH_B + 0.85), m.v(9.0, -0.92, TRENCH_B + 0.80), 0.11, 0.11, 14, main)
+    for i in 0..4u32 { let x = -7.0 + 4.6 * i.to_f32()
+        w.me.rod(m.v(x, -0.90, TRENCH_B + 0.84), m.v(x + 0.22, -0.90, TRENCH_B + 0.84), 0.145, 0.145, 14, main) }
+    for i in 0..520u32 {
+        let s = 0.02 + 0.16 * q0.f() * q0.f() * q0.f()
+        // most of it lies at the foot of the walls
+        let c = q0.f() * q0.f()
+        let z = if q0.chance(0.5) { TRENCH_A - 0.04 - 1.1 * c } else { TRENCH_B + 0.04 + 1.1 * c }
+        let a = q0.r(0.0, 6.28)
+        let u = m.v(q0.r(-0.6, 0.6), 1.0, q0.r(-0.6, 0.6)).norm()
+        let e = u.cross(m.v(std.f32.cos(a), 0.0, std.f32.sin(a))).norm()
+        let k = mesh.Mat { wear: 0, tint: kit.shade(m.hex(0x9a7656), q0.r(0.6, 1.1)), ..kit.mat(kit.DIRTY, 0xffffff) }
+        w.me.shard(mesh.Fr { o: m.v(q0.r(-8.8, 8.8), -1.06 + 0.10 * (1.0 - c), z), r: e, u, n: e.cross(u) }, s, s * q0.r(0.5, 1.0), mut q0, k, if i % 6 == 0 { base } else { k })
+    }
+    for i in 0..5u32 { folk.put(mut w, folk.SAND, mesh.Fr.yaw(m.v(-7.6 + 3.7 * i.to_f32(), -1.16, if (i & 1) == 0 { TRENCH_A - 0.55 } else { TRENCH_B + 0.4 }), 1.3 * i.to_f32()), 0.55, 0x8a6446) }
+    // what came out of it: soil at both ends, the mason's sand, old masonry nobody has carted off
+    let heaps = [-6.2f32, 0.86, 0.4, 5.9, 0.90, 2.6, 4.1, 0.52, 4.1]
+    for h in 0..3u64 {
+        let o = m.v(heaps[h * 3], -0.03, TRENCH_B - 1.25)
+        let k = heaps[h * 3 + 1]
+        folk.put(mut w, folk.SAND, mesh.Fr.yaw(o, heaps[h * 3 + 2]), k, 0xb48a68)
+        // clods, stones and bits of road tipped out with the soil, rolled down to its foot
+        for i in 0..120u32 {
+            let a = q0.r(0.0, 6.28)
+            let d = (0.25 + 0.95 * q0.f().sqrt()) * k * 1.15
+            let s = 0.016 + 0.075 * q0.f() * q0.f() * (d / k)
+            let y = (0.60 * k * (1.0 - d / (1.22 * k))).max(0.0)
+            let u = m.v(std.f32.cos(a) * 0.5 + q0.r(-0.5, 0.5), 1.0, std.f32.sin(a) * 0.5 + q0.r(-0.5, 0.5)).norm()
+            let e = u.cross(m.v(std.f32.sin(a), 0.0, std.f32.cos(a))).norm()
+            let c = mesh.Mat { wear: 0, tint: kit.shade(m.hex(0xa88468), q0.r(0.7, 1.1)), ..kit.mat(kit.DIRTY, 0xffffff) }
+            w.me.shard(mesh.Fr { o: o.add(m.v(std.f32.cos(a) * d, y, std.f32.sin(a) * d)), r: e, u, n: e.cross(u) }, s, s * q0.r(0.6, 1.0), mut q0, if i % 5 == 0 { tar } else { c }, c)
+        }
+    }
+    folk.put(mut w, folk.RUBBLE, mesh.Fr.yaw(m.v(-4.4, -0.04, TRENCH_B - 1.15), 1.2), 0.8, 0xf4e2cc)
+    folk.put(mut w, folk.RUBBLE, mesh.Fr.yaw(m.v(7.0, -0.03, TRENCH_A + 0.95), 3.3), 0.85, 0xffffff)
+    folk.put(mut w, folk.SAND, mesh.Fr.yaw(m.v(-7.7, 0.12, -272.6), 0.9), 0.85, 0xffffff)
+    folk.put(mut w, folk.RUBBLE, mesh.Fr.yaw(m.v(-7.9, 0.13, -300.8), 0.2), 0.9, 0xffffff)
     w.cols.push(kit.Col { lo: m.v(-7.4, 0.0, TRENCH_B - 1.9), hi: m.v(-5.0, 0.40, TRENCH_B - 0.7), kind: kit.SOFT })
     w.cols.push(kit.Col { lo: m.v(4.9, 0.0, TRENCH_B - 1.9), hi: m.v(7.2, 0.40, TRENCH_B - 0.7), kind: kit.SOFT })
     for i in 0..3u32 { w.me.cbox(mesh.Fr.yaw(m.v(-4.2 + 0.29 * i.to_f32(), 0.0, (TRENCH_A + TRENCH_B) * 0.5), r.r(-0.03, 0.03)), -0.13, 0.13, 0.0, 0.05, -1.7, 1.7, 0.008, kit.mat(kit.PLANK, 0xc8a884)) }
@@ -424,6 +471,9 @@ pub fn live(mut v: Vec<Actor>, mut b: play.Body, dt: f32) -> u32 {
                 let len = l.len()
                 // there, a pause, back, a pause; the walk never restarts from the same foot
                 let blocked = d2 < (a.r + 1.1) * (a.r + 1.1) && b.p.y < 2.0
+                // nobody waits for ever: after a second they push on
+                a.wait = if blocked { a.wait + dt } else { (a.wait - dt * 0.5).max(0.0) }
+                if a.wait > 0.9 { blocked = false }
                 if !blocked { a.fear += dt }
                 let cyc = len / a.speed + 0.9
                 let q = a.fear + a.dress.top.to_f32() % 17.0
@@ -486,6 +536,7 @@ pub fn live(mut v: Vec<Actor>, mut b: play.Body, dt: f32) -> u32 {
                     if vn < -2.0 && a.hit <= 0.0 {
                         a.hit = 0.8
                         b.dipv -= 1.2
+                        b.bump = n.x * std.f32.cos(b.yaw) + n.z * std.f32.sin(b.yaw) + 0.01
                         b.drive *= 0.5
                         what = std.num.max<u32>(what, if a.fig >= folk.BIKE { 2 } else { 1 })
                     }

@@ -184,16 +184,20 @@ pub fn World.aerial(mut w: World, f: mesh.Fr, h: f32) {
     }
     for q in 0..3u32 { w.me.rod(f.at(0.0, h * 0.7, 0.0), f.at(std.f32.cos(q.to_f32() * 2.09) * 1.3, 0.02, std.f32.sin(q.to_f32() * 2.09) * 1.3), 0.004, 0.004, 3, plain(0x55524c, 0)) }
 }
-/// Broken brick, mortar crumbs and off-cuts swept against an edge.
+/// Broken brick, mortar crumbs and off-cuts swept against an edge: mostly dust and small stuff, now and then half a brick.
 pub fn World.rubble(mut w: World, f: mesh.Fr, wx: f32, wz: f32, n: u32) {
+    let heap = 0.0f32
     for i in 0..n {
         let s = 0.012 + 0.065 * w.rng.f() * w.rng.f()
         let big = i % 9 == 0
-        let g = f.moved(w.rng.r(-wx, wx), 0.0, w.rng.r(-wz, wz)).rot(w.rng.r(0.0, 6.28))
+        // it gathers: most of it lies near the last bigger piece
+        if big { heap = w.rng.r(-wz, wz) }
+        let z = if w.rng.chance(0.65) { (heap + w.rng.r(-0.5, 0.5) * w.rng.f()).clamp(-wz, wz) } else { w.rng.r(-wz, wz) }
+        let g = f.moved(w.rng.r(-wx, wx), 0.0, z).rot(w.rng.r(0.0, 6.28))
         let t = m.v(w.rng.r(-0.35, 0.35), 1.0, w.rng.r(-0.35, 0.35)).norm()
         let e = mesh.Fr { o: g.o, r: g.r, u: t, n: g.r.cross(t).norm() }
-        let k = if i % 3 == 0 { mat(BRICK, 0xe8c8b8) } else { mesh.Mat { wear: 0, ..mat(DIRTY, 0xc8c0b2) } }
-        if big { w.me.box(e, -0.11, w.rng.r(0.02, 0.11), 0.0, 0.07, -0.05, 0.05, k, mesh.SIDES | mesh.PY) } else { w.me.box(e, -s, s, -0.01, s * 1.1, -s * 0.8, s * 0.7, k, mesh.SIDES | mesh.PY) }
+        let k = if i % 3 == 0 { mat(BRICK, 0xe0b8a8) } else { mesh.Mat { wear: 0, ..mat(DIRTY, 0xc8c0b2) } }
+        w.me.shard(e, if big { 0.085 } else { s }, if big { 0.062 } else { s * 0.95 }, mut w.rng, k, k)
     }
 }
 

@@ -250,6 +250,48 @@ pub fn Mesh.cbox(mut me: Mesh, f: Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f3
 
 /// Surface of revolution about the frame's up axis. `prof` holds (radius, height) pairs, bottom to top.
 /// Neighbouring points closer than 1 mm in both start a hard edge.
+/// A piece broken off something: an uneven outline, a flat face on top, snapped sides. `r` across, `h` thick.
+pub fn Mesh.shard(mut me: Mesh, f: Fr, r: f32, h: f32, mut q: m.Rng, top: Mat, side: Mat) {
+    let n = 5 + q.n(4)
+    let a: [m.V3; 9] = [m.v(0.0, 0.0, 0.0); 9]
+    let b: [m.V3; 9] = [m.v(0.0, 0.0, 0.0); 9]
+    let sx = q.r(0.62, 1.0)
+    for i in 0..n {
+        let t = (i.to_f32() + q.r(-0.32, 0.32)) / n.to_f32() * std.f32.TAU
+        let d = r * q.r(0.68, 1.12)
+        a[i.to_u64()] = f.at(std.f32.cos(t) * d, h * q.r(0.80, 1.06), std.f32.sin(t) * d * sx)
+        let e = d * q.r(0.86, 1.22)
+        b[i.to_u64()] = f.at(std.f32.cos(t + 0.06) * e, -h * q.r(0.0, 0.3), std.f32.sin(t + 0.06) * e * sx)
+    }
+    let c = f.at(q.r(-0.15, 0.15) * r, h * q.r(0.98, 1.16), q.r(-0.15, 0.15) * r)
+    for i in 0..n {
+        let i0 = i.to_u64()
+        let i1 = ((i + 1) % n).to_u64()
+        let u = a[i1].sub(c).cross(a[i0].sub(c)).norm()
+        let flip = u.dot(f.u) < 0.0
+        if flip { u = u.mul(-1.0) }
+        let v0 = me.vl(c, u, c.x, c.z, top, 0.1)
+        let v1 = me.vl(a[i0], u, a[i0].x, a[i0].z, top, 0.1)
+        let v2 = me.vl(a[i1], u, a[i1].x, a[i1].z, top, 0.1)
+        if flip { me.tri(v0, v1, v2, top) } else { me.tri(v0, v2, v1, top) }
+        // the snapped side, in two planes that catch the light differently
+        let mid = a[i0].lerp(b[i1], 0.5)
+        let o = mid.sub(f.at(0.0, h * 0.5, 0.0))
+        for z in 0..2u32 {
+            let p0 = a[i0]
+            let p1 = if z == 0 { a[i1] } else { b[i1] }
+            let p2 = if z == 0 { b[i1] } else { b[i0] }
+            let w = p1.sub(p0).cross(p2.sub(p0)).norm()
+            let back = w.dot(o) < 0.0
+            if back { w = w.mul(-1.0) }
+            let x = me.vl(p0, w, p0.x + p0.z, p0.y, side, 0.0)
+            let y = me.vl(p1, w, p1.x + p1.z, p1.y, side, 0.0)
+            let e = me.vl(p2, w, p2.x + p2.z, p2.y, side, 0.0)
+            if back { me.tri(x, e, y, side) } else { me.tri(x, y, e, side) }
+        }
+    }
+}
+
 pub fn Mesh.lathe(mut me: Mesh, f: Fr, prof: [f32], seg: u32, k: Mat) {
     let np = prof.len() / 2
     let vv = 0.0f32

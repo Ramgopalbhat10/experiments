@@ -29,7 +29,7 @@ function setMode(m) {
 }
 const lock = () => { if (!matchMedia('(pointer:coarse)').matches) { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } };
 
-const HINTS = [[-3, -13, 'Follow the string. <b>Space</b> to jump the gap'], [-20, -29, '<b>Shift</b> to slide under the tanks'], [-34, -36.4, 'Run at a ledge to climb it'], [-52, -58, 'Tap <b>Shift</b> just before you land to roll'], [-63, -72, 'Jump along the tall wall and hold forward to run on it'], [-73, -80, '<b>Space</b> to kick off the wall'], [-88, -91, 'Slide'], [-93, -98, 'Jump off the rope cot. It throws you a storey up'], [-108, -114.5, 'Jump for the cable'], [-240, -250, 'Down the scaffold, a lift at a time'], [-256, -266, 'Into the street. They will not all get out of your way']]; let lastHint = -1;
+const HINTS = [[-3, -13, 'Follow the string. <b>Space</b> to jump the gap'], [-20, -29, '<b>Shift</b> to slide under the tanks'], [-34, -36.4, 'Run at a ledge to climb it'], [-50, -59, 'A long drop rolls you by itself. Tap <b>Shift</b> just before you land to keep your speed'], [-61, -66, 'Run at a low wall to vault it'], [-68, -72, 'Jump along the tall wall and hold forward to run on it'], [-73, -80, '<b>Space</b> to kick off the wall'], [-88, -91, 'Slide'], [-93, -98, 'Jump off the rope cot. It throws you a storey up'], [-103, -109.6, 'Too high to jump. Keep running and go up it'], [-110.5, -114.5, 'Jump for the cable'], [-240, -250, 'Down the scaffold, a lift at a time'], [-256, -266, 'Into the street. They will not all get out of your way']]; let lastHint = -1;
 function hud(p) {
   $('time').textContent = fmt(p[8]); const k = Math.min(1, Math.max(0, (7 - p[2]) / 341)); $('line').firstElementChild.style.width = $('line').lastElementChild.style.left = k * 100 + '%';
   const i = mode === 'run' ? HINTS.findIndex(([a, b]) => p[2] < a && p[2] > b) : -1; if (i !== lastHint) { if (i >= 0) $('hint').innerHTML = matchMedia('(pointer:coarse)').matches ? HINTS[i][2].replace('Space', 'Jump').replace('Shift', 'Slide') : HINTS[i][2]; $('hint').style.opacity = i >= 0 ? 1 : 0; lastHint = i; }
@@ -42,7 +42,7 @@ let watched = false; // the end card came from a watched run, so the bot keeps t
 function frame(dt, W, H) {
   const k = (c) => (keys.has(c) ? 1 : 0), gp = pad(dt); let cam;
   if (mode === 'run' || mode === 'watch' || mode === 'end') {
-    const i = { mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touch.mx + (gp ? gp[0] : 0), mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') + touch.mz + (gp ? gp[1] : 0), yaw, pitch, jump: keys.has('Space') || touch.jump || padJump, duck: keys.has('ShiftLeft') || keys.has('KeyC') || keys.has('ControlLeft') || touch.duck || padDuck, auto: mode === 'watch' || (mode === 'end' && watched), clock: mode !== 'end' };
+    const i = { mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touch.mx + (gp ? gp[0] : 0), mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') + touch.mz + (gp ? gp[1] : 0), yaw, pitch, jump: keys.has('Space') || touch.jump || padJump, duck: keys.has('ShiftLeft') || keys.has('KeyC') || keys.has('ControlLeft') || touch.duck || padDuck, auto: mode === 'watch' || (mode === 'end' && watched), clock: mode !== 'end', level: !set.bob };
     if (mode === 'end') i.mx = i.mz = i.jump = i.duck = 0; pitch = Math.max(-1.45, Math.min(1.45, pitch));
     game.tick(i, dt); const p = game.peek(); if (mode !== 'end') hud(p); audio?.update(p, dt);
     if (p[6] === 7 && p[26] > 1.6 && mode !== 'end') finish(p);

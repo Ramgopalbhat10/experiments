@@ -72,7 +72,7 @@ export function makeGame(b, lev) {
   const h = b.guard(() => x.manja_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 360000, MI = 1500000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4);
   return {
     b, h,
-    tick(i, dt) { b.f32(ip, 8).set([i.mx || 0, i.mz || 0, i.yaw || 0, i.pitch || 0, i.jump ? 1 : 0, i.duck ? 1 : 0, i.auto ? 1 : 0, i.clock ? 1 : 0]); b.guard(() => x.manja_game_tick(h, ip, 8, dt)); },
+    tick(i, dt) { b.f32(ip, 9).set([i.mx || 0, i.mz || 0, i.yaw || 0, i.pitch || 0, i.jump ? 1 : 0, i.duck ? 1 : 0, i.auto ? 1 : 0, i.clock ? 1 : 0, i.level ? 1 : 0]); b.guard(() => x.manja_game_tick(h, ip, 9, dt)); },
     peek() { b.guard(() => x.manja_game_peek(h, op, 31)); return b.f32(op, 31).slice(); },
     setFolk(meta, bin) { giveFolk(b, h, 'manja_game_folk', meta, bin); }, reset() { x.manja_game_reset(h); }, respawn() { x.manja_game_respawn(h); },
     setHand(ab) { const p = b.alloc(ab.byteLength); b.u8(p, ab.byteLength).set(new Uint8Array(ab)); const n = ab.byteLength >> 2; b.guard(() => x.manja_game_hand(h, p, n, p, n)); },

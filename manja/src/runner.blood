@@ -1,0 +1,491 @@
+/// The runner's own body: postures from captured motion and from keys, blended as points, carrying the camera on its head.
+/// Local axes stand at the feet: x right, y up, z back.
+namespace runner
+
+/// 45 numbers, laid out as in moves.blood.
+@derive(Copy)
+pub struct Post { pub v: [f32; 45] }
+const YAW: u64 = 3
+const PITCH: u64 = 4
+const ROLL: u64 = 5
+const HIP: u64 = 6
+const KNEE: u64 = 12
+const ANK: u64 = 18
+const TOE: u64 = 24
+const WR: u64 = 30
+const EL: u64 = 36
+const NECK: u64 = 42
+
+pub const EYE: f32 = 1.62
+
+@derive(Copy)
+pub struct Rig {
+    pub to: m.V3 = m.v(0.0, 0.0, 0.0), pub tov: m.V3 = m.v(0.0, 0.0, 0.0), pub off: m.V3 = m.v(0.0, 0.0, 0.0), pub offv: m.V3 = m.v(0.0, 0.0, 0.0)
+    pub cur: Post, pub old: Post, pub mix: f32 = 1.0, pub span: f32 = 0.14
+    pub id: u32 = 99, pub head: f32 = 0.0           // which move, and the way the body faces
+    pub eye: m.V3, pub yaw: f32 = 0.0, pub pitch: f32 = 0.0, pub roll: f32 = 0.0, pub own: f32 = 0.0    // own: how far the move, not the player, decides where the eyes look
+    kp: f32 = 0.0, kpv: f32 = 0.0, kr: f32 = 0.0, krv: f32 = 0.0, ky: f32 = 0.0, kyv: f32 = 0.0         // neck: shocks in pitch, roll and height
+    lean: f32 = 0.0, push: f32 = 0.0, sp: f32 = 0.0, ly: f32 = 0.0, by: f32 = 0.0, heat: f32 = 0.0
+    sw: f32 = 0.0, swv: f32 = 0.0, sx: f32 = 0.0, sxv: f32 = 0.0        // hanging: fore and aft, side to side
+    steps: u32 = 0, jumps: u32 = 0, lands: u32 = 0, hard: u32 = 0, mark: u32 = 0
+}
+
+@inline priv fn Post.at(p: Post, i: u64) -> m.V3 { m.v(p.v[i], p.v[i + 1], p.v[i + 2]) }
+@inline priv fn Post.set(mut p: Post, i: u64, q: m.V3) {
+    p.v[i] = q.x
+    p.v[i + 1] = q.y
+    p.v[i + 2] = q.z
+}
+priv fn Post.shift(mut p: Post, d: m.V3) { for i in 0..15u64 { if i != 1 { p.set(i * 3, p.at(i * 3).add(d)) } } }
+priv fn blend(a: Post, b: Post, t: f32) -> Post {
+    let r = a
+    for i in 0..45u64 { r.v[i] = a.v[i] + (b.v[i] - a.v[i]) * t }
+    r
+}
+/// Frame `x` of a captured move.
+priv fn sample(t: [f32], n: u32, x: f32, lp: bool) -> Post {
+    let q = if lp { x - (x / n.to_f32()).floor() * n.to_f32() } else { x.clamp(0.0, n.to_f32() - 1.001) }
+    let i = std.num.min<u32>(q.to_u32(), n - 1)
+    let j = if i + 1 < n { i + 1 } else if lp { 0 } else { i }
+    let k = q - i.to_f32()
+    let a = (i * 45).to_u64()
+    let b = (j * 45).to_u64()
+    let r = Post { v: [0.0; 45] }
+    for c in 0..45u64 { r.v[c] = t[a + c] + (t[b + c] - t[a + c]) * k }
+    r
+}
+
+/// A keyed posture: eyes, hips and where the feet are; knees and neck follow.
+priv fn keyed(eye: m.V3, yaw: f32, pitch: f32, roll: f32, hip: m.V3, al: m.V3, ar: m.V3, tl: m.V3, tr: m.V3) -> Post {
+    let p = Post { v: [0.0; 45] }
+    p.set(0, eye)
+    p.v[YAW] = yaw
+    p.v[PITCH] = pitch
+    p.v[ROLL] = roll
+    p.set(HIP, hip.add(m.v(-0.10, 0.0, 0.0)))
+    p.set(HIP + 3, hip.add(m.v(0.10, 0.0, 0.0)))
+    p.set(ANK, al)
+    p.set(ANK + 3, ar)
+    p.set(TOE, al.mad(tl, 0.14))
+    p.set(TOE + 3, ar.mad(tr, 0.14))
+    // knees lead: out in front of the line from hip to ankle
+    p.set(KNEE, hip.add(m.v(-0.10, 0.0, 0.0)).lerp(al, 0.5).add(m.v(-0.03, 0.10, -0.30)))
+    p.set(KNEE + 3, hip.add(m.v(0.10, 0.0, 0.0)).lerp(ar, 0.5).add(m.v(0.03, 0.10, -0.30)))
+    let up = eye.sub(hip).norm()
+    p.set(NECK, eye.mad(up, -0.17).add(m.v(0.0, 0.0, 0.10)))
+    for s in 0..2u64 {
+        let g = if s == 0 { -1.0f32 } else { 1.0 }
+        p.set(WR + s * 3, eye.add(m.v(0.24 * g, -0.42, -0.30)))
+        p.set(EL + s * 3, eye.add(m.v(0.30 * g, -0.48, -0.04)))
+    }
+    p
+}
+
+const FWD: m.V3 = m.V3 { x: 0.0, y: -0.25, z: -0.97 }
+
+priv fn stand(r: Rig, clock: f32) -> Post {
+    // breath: slow at rest, heaving after a sprint
+    let br = std.f32.sin(clock * (1.5 + 1.6 * r.heat))
+    let h = 0.004 + 0.012 * r.heat
+    let sway = std.f32.sin(clock * 0.61) * 0.012
+    keyed(m.v(sway, EYE + br * h, -0.02 - br * h * 0.6), 0.0, br * (0.004 + 0.012 * r.heat), sway * 0.4, m.v(sway * 0.5, 0.93, 0.03), m.v(-0.11, 0.085, 0.05), m.v(0.12, 0.085, 0.0), FWD, FWD)
+}
+
+/// The captured stride, opened out for the speed, minus the looking about its owner did.
+priv fn stride(phase: f32, speed: f32) -> Post {
+    let n = moves.RUN_N.to_f32()
+    let p = sample(moves.RUN, moves.RUN_N, (phase - 0.045) * n, true)
+    // means over the cycle, so that only the motion is left
+    p.v[YAW] = (p.v[YAW] - 0.055) * 0.55
+    p.v[PITCH] = (p.v[PITCH] - 0.135) * 1.5
+    p.v[ROLL] = (p.v[ROLL] - 0.035) * 2.0
+    // the bob the captured head has, a little more of it flat out
+    p.v[1] = EYE + (p.v[1] - 1.605) * (0.85 + 0.35 * (speed / 7.6).min(1.1)) - 0.02
+    p.v[0] = p.v[0] * 1.3
+    p.v[2] = -0.10 + (p.v[2] + 0.27) * 1.0
+    let open = 0.80 + 0.45 * (speed / 7.6).min(1.1)
+    for i in 0..2u64 {
+        p.v[ANK + i * 3 + 2] *= open
+        p.v[TOE + i * 3 + 2] *= open
+        p.v[KNEE + i * 3 + 2] *= open
+    }
+    p
+}
+
+priv fn local_lip(b: play.Body) -> m.V3 { m.v(0.0, b.lip.y - b.p.y, -(b.lip.sub(b.p).dot(b.dir))) }
+
+/// Seconds since the hands took the edge, on the hanging climb's own scale.
+pub fn grip(b: play.Body) -> f32 {
+    match b.kind {
+        play.MANTLE => b.t + 0.18 + 0.24 * std.f32.smoothstep(0.05, 0.9, b.t),
+        play.HANG => b.t - b.pre,
+        _ => b.t / b.dur,
+    }
+}
+
+/// Over an edge: eyes ride with the body, hips and feet are laid out against the wall.
+priv fn climb(b: play.Body, clock: f32) -> Post {
+    let l = local_lip(b)
+    let s = b.t / b.dur
+    let side = if (b.n.climbs / 2) % 2 == 0 { -1.0f32 } else { 1.0 }
+    match b.kind {
+        play.STEP_UP => {
+            let p = sample(moves.LEAP, moves.LEAP_N, 4.0 + 9.0 * s, false)
+            let d = EYE - 0.06 * std.f32.sin(s * std.f32.PI) - p.v[1]
+            p.shift(m.v(0.0, d, 0.0))
+            p.v[YAW] = 0.0
+            p.v[PITCH] = -0.20 * std.f32.sin(s * std.f32.PI)
+            p.v[ROLL] = 0.05 * side * std.f32.sin(s * std.f32.TAU)
+            p
+        }
+        play.VAULT => {
+            // weight on one arm; the legs go by on the other side
+            let k = play.track([0.0, 0.0, 0.22, 0.25, 0.50, 1.0, 0.74, 0.55, 1.0, 0.0], s)
+            let top = l.y + 0.16
+            let hip = m.v(-0.30 * side * k, 0.93 + (l.y + 0.50 - 0.93) * k, 0.06 + 0.06 * k)
+            let ak = m.v(-0.66 * side * k + 0.12, 0.085 + (top + 0.10 - 0.085) * k, 0.25 - 0.80 * std.f32.smoothstep(0.1, 0.7, s))
+            let bk = m.v(-0.52 * side * k - 0.12, 0.085 + (top - 0.085) * k, 0.45 - 0.75 * std.f32.smoothstep(0.2, 0.85, s))
+            keyed(m.v(0.10 * side * k, EYE - 0.03 * k, -0.06 - 0.10 * k), 0.10 * side * k, play.track([0.0, -0.06, 0.18, -0.50, 0.38, -0.86, 0.56, -0.78, 0.80, -0.36, 1.0, -0.10], s), -0.27 * side * play.track([0.0, 0.0, 0.25, 0.35, 0.50, 1.0, 0.72, 0.62, 1.0, 0.0], s), hip, if side < 0.0 { bk } else { m.v(-ak.x + 0.0, ak.y, ak.z).add(m.v(-1.32 * side * k + 0.24, 0.0, 0.0)) }, if side < 0.0 { ak } else { m.v(-bk.x, bk.y, bk.z).add(m.v(-1.04 * side * k - 0.24, 0.0, 0.0)) }, FWD, FWD)
+        }
+        play.KONG => {
+            // chest over the wall, hips up behind, then the knees come through between the arms
+            let up = play.track([0.0, 0.0, 0.20, 0.12, 0.42, 1.0, 0.66, 0.62, 1.0, 0.0], s)
+            let hip = m.v(0.0, 0.93 + (l.y + 0.66 - 0.93) * up, play.track([0.0, 0.05, 0.25, 0.34, 0.44, 0.52, 0.66, 0.16, 0.85, -0.04, 1.0, 0.03], s))
+            let az = play.track([0.0, 0.30, 0.25, 0.70, 0.44, 0.78, 0.58, -0.02, 0.72, -0.66, 0.86, -0.62, 1.0, -0.20], s)
+            let ay = play.track([0.0, 0.10, 0.25, 0.42, 0.44, (l.y + 0.42).max(0.6), 0.60, (l.y + 0.30).max(0.5), 0.74, (l.y + 0.16).max(0.4), 0.88, 0.30, 1.0, 0.09], s)
+            keyed(m.v(0.0, EYE, -0.06 - 0.14 * up), 0.0, play.track([0.0, -0.06, 0.20, -0.52, 0.42, -0.86, 0.64, -0.66, 0.84, -0.28, 1.0, -0.12], s), 0.03 * std.f32.sin(s * 9.0), hip, m.v(-0.10, ay, az), m.v(0.10, ay + 0.03, az - 0.05), FWD, FWD)
+        }
+        _ => {
+            let q = grip(b)
+            let y0 = l.y
+            if q < 0.0 {
+                // two kicks up the face of the wall, eyes on the edge
+                let k = (q + b.pre) / b.pre
+                let f1 = std.f32.smoothstep(0.02, 0.22, k)
+                let f2 = std.f32.smoothstep(0.38, 0.62, k)
+                let wall = l.z + 0.09
+                let rf = m.v(0.12, 0.10 + 0.62 * f1 - 0.45 * f2, 0.15 + (wall - 0.15) * f1)
+                let lf = m.v(-0.12, 0.10 + 0.70 * f2, 0.35 + (wall - 0.35) * f2)
+                let jolt = std.f32.exp(-((k - 0.24) * 14.0) * ((k - 0.24) * 14.0)) - std.f32.exp(-((k - 0.64) * 14.0) * ((k - 0.64) * 14.0))
+                return keyed(m.v(0.03 * jolt, EYE, 0.0), 0.0, 0.48 * std.f32.smoothstep(0.0, 0.3, k), 0.075 * jolt, m.v(0.0, 0.92, 0.12), lf, rf, m.v(0.0, 0.92, -0.38), m.v(0.0, 0.92, -0.38))
+            }
+            let hu = play.track([0.0, 0.40, 0.11, 0.42, 0.26, 0.25, 0.40, 0.33, 0.60, 0.36, 0.76, 0.24, 0.90, 0.0, 1.02, -0.16, 1.36, -0.66], q)
+            let hy = play.track([0.0, -0.95, 0.11, -0.98, 0.26, -1.08, 0.40, -0.98, 0.56, -0.36, 0.70, -0.02, 0.80, 0.24, 0.92, 0.42, 1.06, 0.62, 1.36, 0.92], q)
+            let hip = m.v(play.track([0.0, 0.0, 0.40, 0.03, 0.60, -0.03, 0.80, -0.08, 1.05, 0.0], q), y0 + hy, l.z + hu)
+            let al = m.v(-0.13, y0 + play.track([0.0, -1.55, 0.14, -1.62, 0.40, -1.40, 0.56, -1.10, 0.70, -0.66, 0.84, 0.10, 0.98, 0.20, 1.14, 0.09, 1.36, 0.09], q), l.z + play.track([0.0, 0.30, 0.14, 0.10, 0.40, 0.10, 0.56, 0.14, 0.70, 0.26, 0.84, 0.10, 1.0, -0.18, 1.16, -0.78, 1.36, -0.72], q))
+            let ar = m.v(0.13, y0 + play.track([0.0, -1.40, 0.17, -1.42, 0.30, -1.18, 0.44, -1.22, 0.56, -0.78, 0.67, -0.08, 0.77, 0.10, 0.90, 0.09, 1.36, 0.09], q), l.z + play.track([0.0, 0.35, 0.17, 0.10, 0.44, 0.10, 0.56, 0.16, 0.67, 0.10, 0.78, -0.24, 1.10, -0.26, 1.36, -0.50], q))
+            let toe = m.v(0.0, play.track([0.0, 0.8, 0.5, 0.85, 0.72, -0.2, 0.9, -0.2], q), -0.6).norm()
+            keyed(m.v(play.track([0.0, 0.0, 0.18, 0.03, 0.34, -0.03, 0.50, 0.05, 0.70, 0.07, 0.95, 0.0], q), EYE, 0.0), play.track([0.0, 0.0, 0.2, 0.03, 0.42, -0.04, 0.6, 0.06, 0.8, 0.02, 1.1, 0.0], q),
+                play.track([0.0, 0.16, 0.11, 0.34, 0.26, 0.24, 0.40, 0.12, 0.54, -0.46, 0.68, -0.78, 0.84, -0.60, 1.02, -0.28, 1.36, -0.06], q),
+                -play.track([0.0, 0.0, 0.11, 0.05, 0.22, -0.06, 0.34, 0.05, 0.50, -0.10, 0.66, -0.15, 0.84, 0.08, 1.0, 0.03, 1.30, 0.0], q), hip, al, ar, toe, toe)
+        }
+    }
+}
+
+/// What the body is doing now, as points.
+priv fn target(r: Rig, b: play.Body, clock: f32) -> Post {
+    match b.st {
+        .Run => {
+            if b.roll > 0.0 {
+                // the recorded dive roll, from hands down to back on one foot
+                let x = 3.0 + (moves.ROLL_N.to_f32() - 4.0) * b.rt
+                let p = sample(moves.ROLL, moves.ROLL_N, x, false)
+                p.v[1] = p.v[1].max(0.17)
+                p.v[0] = p.v[0] * 0.6
+                // the head tucks to a shoulder: keep the turn over, soften the twist
+                p.v[ROLL] = p.v[ROLL] * 0.42
+                p.v[YAW] = p.v[YAW] * 0.5
+                return p
+            }
+            let p = blend(stand(r, clock), stride(b.phase, b.speed), std.f32.smoothstep(0.3, 3.0, b.speed))
+            if b.dip < -0.01 {
+                // knees and hips fold under the load, the chest comes forward over them
+                let c = (-b.dip / 0.55).min(1.1)
+                p.v[1] += b.dip
+                p.v[2] -= 0.17 * c
+                p.v[PITCH] -= 0.42 * c
+                for i in 0..2u64 {
+                    let h = HIP + i * 3
+                    p.v[h + 1] += b.dip * 0.92
+                    p.v[h + 2] += 0.16 * c
+                    let g = if i == 0 { -1.0f32 } else { 1.0 }
+                    let k = (c * 2.2).min(1.0)
+                    p.set(ANK + i * 3, p.at(ANK + i * 3).lerp(m.v(0.13 * g, 0.09, 0.04 - 0.10 * g), k))
+                    p.set(TOE + i * 3, p.at(TOE + i * 3).lerp(m.v(0.15 * g, 0.03, -0.10 - 0.10 * g), k))
+                    p.set(KNEE + i * 3, p.at(KNEE + i * 3).lerp(m.v(0.19 * g, 0.50 + b.dip * 0.5, -0.42), k))
+                }
+                p.v[NECK + 1] += b.dip
+                p.v[NECK + 2] -= 0.12 * c
+            }
+            p
+        }
+        .Air => {
+            // the recorded leap, by how fast the body is rising or falling
+            let q = ((4.9 - b.v.y) / 9.9).clamp(0.0, 1.0)
+            let p = sample(moves.LEAP, moves.LEAP_N, 3.0 + 14.5 * q, false)
+            p.shift(m.v(0.0, EYE - 0.02 - p.v[1], 0.0))
+            p.v[2] = -0.10
+            p.v[YAW] = 0.0
+            p.v[PITCH] = 0.05 - 0.17 * q - 0.14 * std.f32.smoothstep(5.0, 11.0, -b.v.y)
+            p.v[ROLL] = -0.035 * std.f32.sin(b.air * 3.1)
+            // a long fall: feet reach for the ground, legs together, never quite still
+            let f = std.f32.smoothstep(4.0, 9.0, -b.v.y)
+            let w = std.f32.sin(clock * 9.0) * 0.05
+            let g = keyed(p.at(0), 0.0, p.v[PITCH] - 0.05, 0.03 * std.f32.sin(clock * 7.0), m.v(0.0, 0.92, 0.10), m.v(-0.13, 0.20 + w, -0.34 - w), m.v(0.13, 0.16 - w, -0.46 + w), m.v(0.0, 0.35, -0.94), m.v(0.0, 0.35, -0.94))
+            blend(p, g, f)
+        }
+        .Slide => {
+            // back leg folded, front leg out, one hand behind on the floor
+            let n = 0.004 * b.speed
+            let j = std.f32.sin(clock * 61.0) * 0.5 + std.f32.sin(clock * 43.0) * 0.5
+            keyed(m.v(-0.05, 0.80 + j * 0.0035 * b.speed / 8.0, 0.16), 0.0, 0.015 + j * 0.0012 * b.speed, 0.115 + j * n * 0.18, m.v(-0.02, 0.17, 0.04), m.v(-0.22, 0.10, -0.42), m.v(0.13, 0.15 + j * 0.006, -0.84), m.v(0.0, 0.25, -0.96), m.v(0.06, 0.92, -0.38))
+        }
+        .Climb => climb(b, clock),
+        .Wall => {
+            let p = stride(b.phase, 6.4)
+            p.v[ROLL] *= 0.8
+            p.v[PITCH] += 0.04
+            // the body leans out from the wall while the feet are on it
+            for i in 1..15u64 { p.v[i * 3] += b.side * 0.24 * (1.0 - (p.v[i * 3 + 1] / EYE).clamp(0.0, 1.0)) }
+            p.v[0] -= b.side * 0.10
+            p
+        }
+        .Zip => {
+            let out = r.sw
+            let legs = std.f32.smoothstep(0.74, 0.92, b.s)
+            {
+                // knees drawn up in front, shins trailing back and forth with the swing
+                let tuck = std.f32.smoothstep(0.02, 0.10, b.s) * (1.0 - 0.5 * legs)
+                let y = 0.10 + 0.62 * tuck + 0.16 * out
+                let z = 0.18 - 0.98 * tuck - 0.42 * out
+                keyed(m.v(0.05 * r.sx, EYE - 0.02 * out.abs(), 0.05 - 0.07 * out), 0.03 * r.sx, -0.06 + 0.17 * out, 0.16 * r.sx, m.v(0.05 * r.sx, 0.84 + 0.05 * out.abs(), 0.04 - 0.30 * out), m.v(-0.10 + 0.14 * r.sx, y - 0.05, z + 0.10), m.v(0.11 + 0.16 * r.sx, y + 0.03, z - 0.03), m.v(-0.05, 0.45, -0.88), m.v(0.05, 0.50, -0.86))
+            }
+        }
+        .Down => {
+            let w = std.f32.sin(clock * 10.0) * 0.12
+            keyed(m.v(0.0, EYE, -0.05), 0.05 * w, -0.55, 0.5 * w, m.v(0.0, 0.95, 0.1), m.v(-0.2, 0.25 + w, -0.2), m.v(0.2, 0.25 - w, 0.1), FWD, FWD)
+        }
+        .Won => stand(r, clock),
+    }
+}
+
+priv fn turn(d: m.V3, a: f32) -> m.V3 { m.v(d.x * std.f32.cos(a) - d.z * std.f32.sin(a), d.y, d.x * std.f32.sin(a) + d.z * std.f32.cos(a)) }
+/// Local to the world.
+pub fn Rig.world(r: Rig, b: play.Body, i: u64) -> m.V3 { m.v(b.p.x, r.by, b.p.z).add(turn(r.cur.at(i), r.head)) }
+
+/// Once per physics step. `amp` 0 keeps the head level for people whom all this makes unwell.
+pub fn Rig.update(mut r: Rig, mut b: play.Body, clock: f32, amp: f32, dt: f32) {
+    let rolling = b.st == play.Move.Run && b.roll > 0.0
+    let id = match b.st { .Run => if rolling { 10u32 } else { 0 }, .Air => 1, .Slide => 2, .Climb => 20 + b.n.climbs * 16 + b.kind + (if b.kind == play.HANG && b.t >= b.pre { 8 } else { 0 }), .Wall => 4, .Zip => 5, .Down => 6, .Won => 7 }
+    if id != r.id {
+        let was = r.id
+        r.old = r.cur
+        // a full turn over ends where it began
+        if was == 10 { r.old.v[PITCH] += std.f32.TAU }
+        r.span = if id == 10 { 0.17f32 } else if was == 10 { 0.20 } else if id == 2 { 0.20 } else if was == 2 { 0.34 } else if id >= 20 && was >= 20 { 0.20 } else if id >= 20 { 0.14 } else if was >= 20 { 0.22 } else if id == 1 { 0.16 } else { 0.18 }
+        r.mix = 0.0
+        r.id = id
+        if id == 5 { r.swv = (1.6 + b.zv * 0.35).min(5.0) }
+        if id == 5 { r.sxv = 1.4 }
+    }
+    r.mix = (r.mix + dt / r.span).min(1.0)
+    // which way the body faces
+    let flat = (b.v.x * b.v.x + b.v.z * b.v.z).sqrt()
+    let go = if b.st == play.Move.Climb { std.f32.atan2(b.dir.x, -b.dir.z) } else if (rolling || b.st == play.Move.Wall || b.st == play.Move.Zip) && flat > 1.0 { std.f32.atan2(b.v.x, -b.v.z) } else { b.yaw }
+    r.head += m.wrap(go - r.head) * m.ease(if b.st == play.Move.Climb { 18.0 } else { 12.0 }, dt)
+    r.heat += ((if b.speed > 5.0 { 1.0f32 } else { 0.0 }) - r.heat) * m.ease(0.22, dt)
+    let k = r.mix * r.mix * (3.0 - 2.0 * r.mix)
+    let t = target(r, b, clock)
+    r.cur = if k >= 1.0 { t } else { blend(r.old, t, k) }
+
+    // hanging from the cable: two pendulums
+    r.swv += (-r.sw * 11.0 - r.swv * 1.1 - (b.zv * 0.04)) * dt
+    r.sw += r.swv * dt
+    r.sxv += (-r.sx * 13.0 - r.sxv * 0.7) * dt
+    r.sx += r.sxv * dt
+
+    // shocks come up the spine
+    let hit = (b.speed / play.TOP_SPEED).min(1.15)
+    if b.n.steps != r.steps {
+        let g = if b.n.steps % 2 == 0 { 1.0f32 } else { -1.0 }
+        r.kpv -= 0.20 * hit + 0.05
+        r.krv += g * (0.16 * hit + (if b.st == play.Move.Wall { 0.35 } else { 0.0 }))
+        r.kyv -= 0.10 * hit
+        r.steps = b.n.steps
+    }
+    if b.n.jumps != r.jumps {
+        r.kpv += 0.9
+        r.krv += if b.n.jumps % 2 == 0 { 0.4 } else { -0.4 }
+        r.jumps = b.n.jumps
+    }
+    if b.n.lands != r.lands {
+        let v = b.fallv.min(12.0)
+        r.kpv -= 0.20 * v
+        r.krv += (if b.n.lands % 2 == 0 { 1.0f32 } else { -1.0 }) * (0.10 * v)
+        r.kyv -= 0.05 * v
+        r.lands = b.n.lands
+    }
+    if b.n.hard != r.hard {
+        r.kpv -= 2.2
+        r.krv += 2.0
+        r.hard = b.n.hard
+    }
+    if b.bump != 0.0 {
+        // a shoulder into somebody turns you half round
+        r.krv += b.bump * 1.9
+        r.kpv -= 0.8
+        r.kyv -= 0.4
+        b.bump = 0.0
+    }
+    if b.st == play.Move.Climb {
+        // body into the wall, each hand taking weight, each foot finding the top
+        let q = grip(b)
+        let ph = if b.kind < play.MANTLE { if q > 0.30 { 1u32 } else { 0 } } else if q < 0.12 { 0 } else if q < 0.42 { 1 } else if q < 0.70 { 2 } else if q < 0.90 { 3 } else { 4 }
+        if ph != r.mark {
+            if ph == 1 { r.kpv -= if b.kind >= play.MANTLE { 1.5 } else { 0.9 } }
+            if ph == 2 { r.krv += 1.0 }
+            if ph == 3 { r.krv -= 1.1 }
+            if ph == 4 { r.kpv -= 0.8 }
+            r.mark = ph
+        }
+    } else { r.mark = 0 }
+    r.kpv += (-r.kp * 260.0 - r.kpv * 17.0) * dt
+    r.kp += r.kpv * dt
+    r.krv += (-r.kr * 210.0 - r.krv * 14.0) * dt
+    r.kr += r.krv * dt
+    r.kyv += (-r.ky * 260.0 - r.kyv * 18.0) * dt
+    r.ky += r.kyv * dt
+
+    // bank into turns, lean into a start, rock back out of a stop
+    let w = m.wrap(b.yaw - r.ly) / dt
+    r.ly = b.yaw
+    let ground = b.st == play.Move.Run && !rolling
+    let bank = if ground || b.st == play.Move.Air { (w * b.speed * 0.0085).clamp(-0.11, 0.11) } else if b.st == play.Move.Wall { -0.20 * b.side } else { 0.0 }
+    r.lean += (bank - r.lean) * m.ease(if b.st == play.Move.Wall { 9.0 } else { 6.0 }, dt)
+    let acc = ((b.speed - r.sp) / dt).clamp(-20.0, 12.0)
+    r.sp = b.speed
+    r.push += ((if ground { -acc * 0.0075 - 0.022 * hit } else { 0.0 }) - r.push) * m.ease(5.0, dt)
+
+    // steps and kerbs are taken up by the legs
+    r.by += (b.p.y - r.by) * (if b.st == play.Move.Run && (b.p.y - r.by).abs() < 0.6 { m.ease(24.0, dt) } else { 1.0 })
+    let own = if rolling { 1.0f32 } else if b.st == play.Move.Climb { if b.kind >= play.MANTLE { 0.85 } else { 0.35 } } else { 0.0 }
+    r.own += (own - r.own) * m.ease(if own > r.own { 16.0 } else { 7.0 }, dt)
+    let to = r.world(b, 0)
+    r.yaw = r.cur.v[YAW]
+    r.pitch = r.cur.v[PITCH] + r.kp + r.push + b.gaze
+    r.roll = -r.cur.v[ROLL] + r.kr + r.lean
+    if amp < 0.5 {
+        // level head: height only
+        let y = if b.st == play.Move.Down { EYE } else { r.cur.v[1].min(EYE) }
+        to = m.v(b.p.x, r.by + (if rolling { y.max(0.7) } else { EYE + (y - EYE) * 0.8 }), b.p.z)
+        r.yaw = 0.0
+        r.pitch = 0.0
+        r.roll = r.lean * 0.5
+        r.own = 0.0
+    }
+    // Nothing with a neck and a spine changes speed at once. A step in the head's velocity, or a jump of its place, that no body could make
+    // in a hundredth of a second is carried over and let go of in a sixth of one; ordinary running passes through untouched.
+    let d = to.sub(r.to)
+    r.to = to
+    if d.len() > 1.2 || r.id == 6 {
+        r.off = m.v(0.0, 0.0, 0.0)
+        r.offv = m.v(0.0, 0.0, 0.0)
+        r.tov = m.v(0.0, 0.0, 0.0)
+    } else {
+        let tv = d.mul(1.0 / dt)
+        let dv = r.tov.sub(tv)
+        r.tov = tv
+        let l = dv.len()
+        if l > 1.1 { r.offv = r.offv.mad(dv, 1.0 - 1.1 / l) }
+        r.offv = r.offv.add(r.off.mul(-SETTLE * SETTLE).mad(r.offv, -2.0 * SETTLE).mul(dt))
+        r.off = r.off.mad(r.offv, dt)
+        if r.off.len() > 0.24 { r.off = r.off.mul(0.24 / r.off.len()) }
+    }
+    r.eye = to.add(r.off).add(m.v(0.0, r.ky * amp, 0.0))
+    if b.st == play.Move.Run || b.st == play.Move.Slide {
+        // and a head does not go into the ground
+        let h = r.eye.y - r.by
+        if h < 0.36 { r.eye.y = r.by + 0.16 + 0.20 * std.f32.exp((h - 0.36) / 0.20) }
+    }
+}
+const SETTLE: f32 = 23.0
+pub fn Rig.new(p: m.V3) -> Rig { Rig { cur: Post { v: [0.0; 45] }, old: Post { v: [0.0; 45] }, eye: p.add(m.v(0.0, EYE, 0.0)), by: p.y } }
+
+/// Wrist and elbow in the world. `s` 0 left, 1 right.
+pub fn Rig.wrist(r: Rig, b: play.Body, s: u64) -> m.V3 { r.world(b, WR + s * 3) }
+pub fn Rig.elbow(r: Rig, b: play.Body, s: u64) -> m.V3 { r.world(b, EL + s * 3) }
+
+@derive(Copy)
+struct Basis { x: m.V3, y: m.V3, z: m.V3 }
+priv fn basis(dir: m.V3, hinge: m.V3) -> Basis {
+    let y = dir.norm()
+    let x = hinge.mad(y, -hinge.dot(y)).norm()
+    Basis { x, y, z: x.cross(y) }
+}
+/// The frame that carries rest joint `a` with axes `p` onto `b` with axes `q`.
+priv fn carry(a: m.V3, p: Basis, b: m.V3, q: Basis) -> mesh.Fr {
+    let f = mesh.Fr { o: b, r: q.x.mul(p.x.x).mad(q.y, p.y.x).mad(q.z, p.z.x), u: q.x.mul(p.x.y).mad(q.y, p.y.y).mad(q.z, p.z.y), n: q.x.mul(p.x.z).mad(q.y, p.y.z).mad(q.z, p.z.z) }
+    mesh.Fr { o: f.at(-a.x, -a.y, -a.z), ..f }
+}
+
+pub const FIG: u32 = folk.RUNNER
+
+/// A point as figures have it: facing +z, their left at +x.
+priv fn Post.fig(p: Post, i: u64) -> m.V3 { m.v(-p.v[i], p.v[i + 1], -p.v[i + 2]) }
+/// Dress the points in a figure's lower body and trunk. Its head and arms fold away inside the chest: the hands have a model of their own.
+pub fn Rig.wear(r: Rig, b: play.Body, mut me: mesh.Mesh, mut s: folk.Set) {
+    if s.figs.len() == 0 { return }
+    // figures face +z with their left at +x
+    let c = r.cur
+    let hl = c.fig(HIP)
+    let hr = c.fig(HIP + 3)
+    let mid = hl.lerp(hr, 0.5)
+    let nk = c.fig(NECK)
+    let right = hr.sub(hl).norm()
+    let x0 = m.v(-1.0, 0.0, 0.0)
+    let trunk0 = basis(s.rest(FIG, 21).sub(s.rest(FIG, 1)), x0)
+    let trunk = basis(nk.sub(mid), right)
+    let pel0 = basis(m.v(0.0, 1.0, 0.0), x0)
+    let pel = basis(nk.sub(mid).norm().mad(m.v(0.0, 1.0, 0.0), 0.25), right)
+    let hip0 = s.rest(FIG, 2).lerp(s.rest(FIG, 6), 0.5)
+    let chest = carry(hip0, trunk0, mid, trunk)
+    for i in 0..s.parent.len() { s.bone[i] = chest }
+    s.bone[1] = carry(hip0, pel0, mid, pel)
+    // folded away
+    let in_ = s.rest(FIG, 12)
+    let sunk = chest.at(in_.x, in_.y, in_.z)
+    let z = m.v(0.0, 0.0, 0.0)
+    for i in 13..s.parent.len() { s.bone[i] = mesh.Fr { o: sunk, r: z, u: z, n: z } }
+    for q in 0..2u64 {
+        let j = 2 + q * 4
+        let h0 = s.rest(FIG, j)
+        let k0 = s.rest(FIG, j + 1)
+        let a0 = s.rest(FIG, j + 2)
+        let t0 = s.rest(FIG, j + 3)
+        let l1 = k0.sub(h0).len()
+        let l2 = a0.sub(k0).len()
+        let h = s.bone[1].at(h0.x, h0.y, h0.z)
+        let a = c.fig(ANK + q * 3)
+        let d = a.sub(h)
+        let l = d.len().clamp(0.18, (l1 + l2) * 0.998)
+        let dn = d.norm()
+        a = h.mad(dn, l)
+        // the knee: as far out as the bones say, on the side the pose says
+        let out = c.fig(KNEE + q * 3).sub(h)
+        let po = out.mad(dn, -out.dot(dn))
+        let fw = trunk.x.cross(dn)
+        if po.dot(fw) < 0.0 && po.len() < 0.10 { po = fw.mul(0.1) }
+        po = po.mad(fw, 0.02).norm()
+        let along = (l1 * l1 - l2 * l2 + l * l) / (2.0 * l)
+        let k = h.mad(dn, along).mad(po, (l1 * l1 - along * along).max(0.0).sqrt())
+        let hinge = dn.cross(po).norm()
+        if hinge.dot(right) < 0.0 { hinge = hinge.mul(-1.0) }
+        let toe = c.fig(TOE + q * 3).sub(c.fig(ANK + q * 3))
+        s.bone[j] = carry(h0, basis(k0.sub(h0), x0), h, basis(k.sub(h), hinge))
+        s.bone[j + 1] = carry(k0, basis(a0.sub(k0), x0), k, basis(a.sub(k), hinge))
+        s.bone[j + 2] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
+        s.bone[j + 3] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
+    }
+    let f = mesh.Fr.yaw(m.v(b.p.x, r.by, b.p.z), std.f32.PI - r.head)
+    s.wear(mut me, FIG, f, 1.0, folk.Dress { skin: 0xf0f0f0, top: 0xd9a645, low: 0x8f939c, acc: 0xffffff }, 0)
+}
