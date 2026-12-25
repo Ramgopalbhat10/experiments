@@ -12,7 +12,7 @@ export function createAudio(sounds) {
   const to = (param, v, t = .12) => param.setTargetAtTime(v, cx.currentTime, t);
   function build() {
     cx = new (globalThis.AudioContext || globalThis.webkitAudioContext)({ latencyHint: 'interactive' });
-    const lim = cx.createDynamicsCompressor(); lim.threshold.value = -9; lim.ratio.value = 6; lim.attack.value = .003; lim.release.value = .18; lim.connect(cx.destination); master = g(vol, lim);
+    const lim = cx.createDynamicsCompressor(); lim.threshold.value = -9; lim.ratio.value = 6; lim.attack.value = .003; lim.release.value = .18; lim.connect(g(.7, cx.destination)); master = g(vol, lim); // browsers add make-up gain after the compressor: take it back, or loud moments clip
     for (const [k, list] of Object.entries(sounds)) buf[k] = list.map((d) => { let pk = 0; for (const x of d) pk = Math.max(pk, Math.abs(x)); const q = cx.createBuffer(1, d.length, SR), c = q.getChannelData(0), s = pk > 0 ? .9 / pk : 1; for (let i = 0; i < d.length; i++) c[i] = d[i] * s; return q; });
     const t0 = cx.currentTime + .08;
     for (const [k, v] of [['city', .30], ['wind', 0], ['slide', 0], ['cable', 0], ['crowd', 0], ['engine', 0], ['strings', 0], ['drums', 0]]) {
