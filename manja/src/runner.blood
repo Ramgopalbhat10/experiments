@@ -276,6 +276,7 @@ pub fn Rig.world(r: Rig, b: play.Body, i: u64) -> m.V3 { m.v(b.p.x, r.by, b.p.z)
 /// Once per physics step. `amp` 0 keeps the head level for people whom all this makes unwell.
 pub fn Rig.update(mut r: Rig, mut b: play.Body, clock: f32, amp: f32, dt: f32) {
     let rolling = b.st == play.Move.Run && b.roll > 0.0
+    let first = r.id == 99
     let id = match b.st { .Run => if rolling { 10u32 } else { 0 }, .Air => 1, .Slide => 2, .Climb => 20 + b.n.climbs * 16 + b.kind + (if b.kind == play.HANG && b.t >= b.pre { 8 } else { 0 }), .Wall => 4, .Zip => 5, .Down => 6, .Won => 7 }
     if id != r.id {
         let was = r.id
@@ -296,7 +297,14 @@ pub fn Rig.update(mut r: Rig, mut b: play.Body, clock: f32, amp: f32, dt: f32) {
     r.heat += ((if b.speed > 5.0 { 1.0f32 } else { 0.0 }) - r.heat) * m.ease(0.22, dt)
     let k = r.mix * r.mix * (3.0 - 2.0 * r.mix)
     let t = target(r, b, clock)
-    r.cur = if k >= 1.0 { t } else { blend(r.old, t, k) }
+    // a new runner is already standing there, not unfolding out of the ground
+    if first {
+        r.mix = 1.0
+        r.head = go
+        r.by = b.p.y
+        r.ly = b.yaw
+    }
+    r.cur = if first || k >= 1.0 { t } else { blend(r.old, t, k) }
 
     // hanging from the cable: two pendulums
     r.swv += (-r.sw * 11.0 - r.swv * 1.1 - (b.zv * 0.04)) * dt
@@ -387,7 +395,7 @@ pub fn Rig.update(mut r: Rig, mut b: play.Body, clock: f32, amp: f32, dt: f32) {
     // in a hundredth of a second is carried over and let go of in a sixth of one; ordinary running passes through untouched.
     let d = to.sub(r.to)
     r.to = to
-    if d.len() > 1.2 || r.id == 6 {
+    if first || d.len() > 1.2 || r.id == 6 {
         r.off = m.v(0.0, 0.0, 0.0)
         r.offv = m.v(0.0, 0.0, 0.0)
         r.tov = m.v(0.0, 0.0, 0.0)
