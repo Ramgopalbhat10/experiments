@@ -266,7 +266,9 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
             if t < (if left { 0.86 } else { 0.98 }) {
                 // fingers hooked over it while hanging, flat palms once the weight is above
                 let h = std.f32.smoothstep(0.40, 0.58, t)
-                return press(c, on.mad(b.dir, 0.05 * h).mad(across, (0.23 + 0.03 * h) * s), b.dir, s, 0.46 - 0.34 * h)
+                // the wrist hangs outside the edge, so that the arm comes up in front of the wall and only the hand goes over
+                let g = 1.0 - std.f32.smoothstep(0.30, 0.50, t)
+                return press(c, on.mad(b.dir, 0.05 * h - 0.105 * g).add(m.v(0.0, -0.016 * g, 0.0)).mad(across, (0.23 + 0.03 * h) * s), b.dir.add(m.v(0.0, 0.10 * g, 0.0)).norm(), s, 0.46 - 0.34 * h)
             }
             arm(g, c, left, m.v(0.03, 0.10, -0.12), 0.45)
         }
