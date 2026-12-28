@@ -4,6 +4,7 @@ namespace traffic
 pub const PARKED: u32 = 0
 pub const LANE: u32 = 1         // down one side of the lane, round, and back up the other
 pub const RING: u32 = 2         // clockwise round the monument, as one does here
+pub const ROAD: u32 = 3         // up one side of Pathergatti Road and down the other, round Gulzar Houz
 pub const DOWN: u32 = 4         // on its side in the road
 pub const COW: u32 = 6
 
@@ -14,6 +15,8 @@ pub struct Car {
     pub v: f32 = 0.0, pub top: f32 = 0.0, pub acc: f32 = 0.0, pub steer: f32 = 0.0, pub spin: f32 = 0.0, pub at: u32 = 0, pub ring: f32 = 22.0
     pub t: f32 = 0.0, pub hit: f32 = 0.0, pub wait: f32 = 0.0
     pub roll: f32 = 0.0, pub rv: f32 = 0.0, pub pitch: f32 = 0.0, pub pv: f32 = 0.0, pub heave: f32 = 0.0, pub hv: f32 = 0.0
+    pub free: f32 = 30.0        // road clear ahead, as last looked at
+    pub bend: f32 = 99.0        // and how fast the next bend of it can be taken
 }
 /// Where people go on it, seen from the ground under its middle: hips, grips and pegs (mirrored left and right), and the steering head.
 @derive(Copy)
@@ -42,6 +45,48 @@ pub fn put(mut v: Vec<Car>, fig: u32, how: u32, x: f32, z: f32, face: f32, top: 
 /// Down the left, round by the square, up the other left.
 const LANES: [f32; 24] = [-7.2, -258.5, -8.3, -268.0, -8.3, -300.0, -8.0, -322.0, -4.5, -331.5, 3.0, -332.5, 8.0, -326.0, 8.5, -310.0, 8.4, -290.0, 8.3, -270.0, 6.4, -258.6, 0.0, -256.0]
 
+/// The big road, driven on the left: south on the far side, round the cistern, about before the second gateway, and back north. Bigger things keep outside, two-wheelers by the divider.
+const WIDE: [f32; 38] = [-9.0, 70.0, -9.0, -112.0, -12.4, -120.6, -17.1, -127.6, -19.9, -134.0, -17.4, -140.2, -12.8, -147.2, -9.0, -156.0, -9.0, -213.0, -8.2, -220.0, -5.5, -223.5, -2.8, -220.0, -2.0, -213.0, -2.0, -40.0, -2.0, 70.0, -2.8, 75.0, -5.5, 78.0, -8.2, 75.0, -9.0, 70.0]
+const SLIM: [f32; 44] = [-7.1, 56.5, -7.1, -117.0, -11.2, -124.8, -15.9, -128.6, -18.0, -134.0, -15.9, -139.4, -11.6, -143.6, -7.1, -151.0, -7.1, -207.5, -7.5, -211.2, -7.3, -214.2, -5.6, -215.9, -3.8, -214.2, -3.5, -211.2, -4.1, -207.5, -4.1, 56.5, -3.5, 60.2, -3.8, 63.2, -5.6, 64.9, -7.0, 63.0, -7.2, 59.8, -7.1, 56.5]
+priv fn knots(c: Car) -> u32 { if two(c.fig) { 22 } else { 19 } }
+priv fn knot(c: Car, i: u32) -> m.V3 { let j = (i * 2).to_u64()
+    if two(c.fig) { m.v(SLIM[j], 0.0, SLIM[j + 1]) } else { m.v(WIDE[j], 0.0, WIDE[j + 1]) } }
+/// Where to look: `d` metres on from the point of the road beside it.
+priv fn lookout(mut c: Car, d: f32) -> m.V3 {
+    let n = knots(c) - 1
+    for _k in 0..3u32 {
+        let a = knot(c, c.at)
+        let e = knot(c, c.at + 1).sub(a)
+        let l = e.len()
+        let s = c.now.sub(a).dot(e) / l + d
+        if s < l { return a.mad(e, s / l) }
+        // the next stretch, unless there is still a good way to go on this one
+        if s - d > l - 1.5 { c.at = (c.at + 1) % n } else {
+            let f = knot(c, (c.at + 1) % n)
+            let g = knot(c, (c.at + 1) % n + 1).sub(f)
+            return f.mad(g, ((s - l) / g.len()).min(1.0)) }
+    }
+    knot(c, c.at + 1)
+}
+/// Somewhere along the road to begin with, `s` metres from its first corner.
+pub fn onto(mut v: Vec<Car>, fig: u32, s: f32, top: f32) -> u32 {
+    let n = put(mut v, fig, ROAD, 0.0, 0.0, 0.0, top)
+    let c = v[(n - 1).to_u64()]
+    let q = s
+    for i in 0..knots(c) - 1 {
+        let a = knot(c, i)
+        let e = knot(c, i + 1).sub(a)
+        let l = e.len()
+        if q < l || i + 2 == knots(c) { c.at = i
+            c.now = a.mad(e, (q / l).min(1.0))
+            c.face = std.f32.atan2(e.x, e.z)
+            break }
+        q -= l
+    }
+    v[(n - 1).to_u64()] = c
+    n
+}
+
 /// The body of it on its wheels, as it leans, dips and bounces.
 pub fn frame(c: Car) -> mesh.Fr {
     let f = mesh.Fr.yaw(c.now, c.face)
@@ -65,13 +110,32 @@ priv fn gap(c: Car, base: f32, p: m.V3, extra: f32) -> f32 {
     if x > 0.0 && x < 14.0 && y.abs() < c.r + 0.42 + extra { x - c.half - c.r - 0.7 } else { 30.0 }
 }
 
+/// Road left on the way this one is going, round the bends of it, before somebody else is in it.
+priv fn ahead(c: Car, o: Car) -> f32 {
+    let f = m.v(std.f32.sin(o.face), 0.0, std.f32.cos(o.face))
+    let me = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+    let room = (c.r + o.r) * 0.86 + 0.22
+    let q = c
+    for i in 0..15u32 {
+        let d = 0.6 + i.to_f32()
+        let p = lookout(mut q, d)
+        for k in 0..3u32 {
+            let e = o.now.mad(f, o.half * (k.to_f32() - 1.0))
+            // whoever is level or behind has to look out for themselves
+            if e.sub(c.now).dot(me) > 0.35 * c.half && p.sub(e).len() < room { return d - c.half - c.r - 0.9 }
+        }
+    }
+    30.0
+}
+
 /// One physics step. Returns 1 when the runner has gone into something, 2 when somebody leans on a horn.
 pub fn drive(mut v: Vec<Car>, who: Vec<crowd.Actor>, mut b: play.Body, dt: f32) -> u32 {
     let what: u32 = 0
     let near = b.p.z < town.END_Z + 14.0
-    if b.p.z > -150.0 { return 0 }
+    let there = b.p.z <= -150.0
     for i in 0..v.len() {
         let c = v[i]
+        if c.how != ROAD && !there { continue }
         let k = saddle(c.fig)
         c.t += dt
         c.hit = (c.hit - dt).max(0.0)
@@ -113,6 +177,43 @@ pub fn drive(mut v: Vec<Car>, who: Vec<crowd.Actor>, mut b: play.Body, dt: f32) 
             c.now = c.now.mad(m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face)), c.v * dt)
             c.spin += c.v / k.wheel * dt
         }
+        if c.how == ROAD {
+            let to = lookout(mut c, if two(c.fig) { 1.4 + c.v * 0.42 } else { 2.4 + c.v * 0.50 })
+            let a = m.wrap(std.f32.atan2(to.x - c.now.x, to.z - c.now.z) - c.face)
+            let want = std.f32.atan(2.0 * k.base * std.f32.sin(a) / to.sub(c.now).len().max(1.5)).clamp(-0.62, 0.62)
+            c.steer += (want - c.steer).clamp(-1.6 * dt, 1.6 * dt)
+            // everybody looks up a few times a second
+            c.wait -= dt
+            if c.wait <= 0.0 { c.wait = 0.06
+                c.free = 30.0
+                c.bend = 99.0
+                let q = c
+                let p0 = lookout(mut q, 0.0)
+                let p1 = lookout(mut q, 2.0)
+                for i in 0..5u32 {
+                    let d = 2.0 * i.to_f32()
+                    let p2 = lookout(mut q, d + 4.0)
+                    let turn = m.wrap(std.f32.atan2(p2.x - p1.x, p2.z - p1.z) - std.f32.atan2(p1.x - p0.x, p1.z - p0.z)).abs() * 0.5
+                    // slow enough at the bend itself, and by then braked for it
+                    c.bend = c.bend.min((1.9 / turn.max(0.02) + 2.0 * 1.6 * d).sqrt())
+                    p0 = p1
+                    p1 = p2
+                }
+                for j in 0..v.len() { if j != i && v[j].how == ROAD { let o = v[j]
+                    let e = o.now.sub(c.now)
+                    if e.len() < 17.0 {
+                        // two who wait for each other across a turn: one of them goes
+                        let same = std.f32.cos(o.face - c.face)
+                        if !(c.ring > 2.5 && i < j && same < 0.6) { c.free = c.free.min(ahead(c, o)) }
+                    } } } }
+            c.ring = if c.v < 0.15 { c.ring + dt } else { 0.0 }
+            let v1 = (2.0 * 2.4 * c.free.max(0.0)).sqrt().min(c.top * (1.0 - 1.1 * c.steer.abs()).max(0.35)).min(c.bend)
+            c.v = (c.v + ((v1 - c.v) * 4.0).clamp(-6.0, 1.7) * dt).max(0.0)
+            w = c.v * std.f32.tan(c.steer) / k.base
+            c.face += w * dt
+            c.now = c.now.mad(m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face)), c.v * dt)
+            c.spin += c.v / k.wheel * dt
+        }
         // on its springs: nose down under the brake, over on the outside wheels, up and down with the road
         let acc = (c.v - v0) / dt
         c.acc += (acc - c.acc) * m.ease(12.0, dt)
@@ -128,7 +229,7 @@ pub fn drive(mut v: Vec<Car>, who: Vec<crowd.Actor>, mut b: play.Body, dt: f32) 
             c.pitch += c.pv * dt
             c.heave += c.hv * dt
         }
-        if near && b.p.y < 1.15 && b.st != play.Move.Climb && b.st != play.Move.Down {
+        if near && c.how != ROAD && b.p.y < 1.15 && b.st != play.Move.Climb && b.st != play.Move.Down {
             // long things are two circles, fore and aft
             let ex = b.p.x - c.now.x
             let ez = b.p.z - c.now.z

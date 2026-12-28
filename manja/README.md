@@ -59,6 +59,8 @@ What is not a copy:
 
 **Hair.** Each head carries up to 11,000 triangles of strand cards: strips of a picture of real strands, laid along the lie of the hair. Women and girls with loose hair or a ponytail wear card sets made by hair artists, refitted to their skulls. Short hair, plaits and buns are laid by `tools/locks.py`. Every card rides on two of up to twelve guide strands. The guides are simulated in `hair.blood` a hundred times a second for whoever is within about eleven metres, with gravity, wind, the swing of the head, a fixed length, and contact with neck, shoulders and back. The method is the one [TressFX](https://github.com/GPUOpen-Effects/TressFX) made common; the code is our own. The shader lights hair as threads, with a pale streak off the surface, a warmer one from light that has been through, and a glow against the sun.
 
+**Traffic.** Forty-five autos, cars, carriers, scooters, motorcycles and bicycles go up and down Pathergatti Road on the left, round the fountain and back, each with somebody driving and many with somebody behind. They steer for a point on their way ahead, slow for bends, follow whoever is in front, and give way when two would block each other. A test drives them for two minutes and fails if any two touch or one stops for good.
+
 ## Build
 
 Node 22, clang and `wasm-ld` with the wasm32 target, and the [Blood](https://blood-lang.org/) compiler (built and tested with 0.0.22; prebuilt archives are on [GitHub Releases](https://github.com/anomalyco/blood/releases)). Python 3 only for the asset tools.

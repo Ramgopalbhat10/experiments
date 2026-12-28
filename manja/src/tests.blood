@@ -319,3 +319,41 @@ test "hair trails behind a head that moves, never stretches, and settles" {
     assert (later[0] - 0.35).abs() < 0.001
     assert later[1] < 0.01
 }
+
+/// Nearest two vehicles on the big road come to one another, less their widths. Each is a line this long and this wide.
+priv fn clear(a: traffic.Car, b: traffic.Car) -> f32 {
+    let best = 1000.0f32
+    for i in 0..5u32 { for j in 0..5u32 {
+        let p = a.now.mad(m.v(std.f32.sin(a.face), 0.0, std.f32.cos(a.face)), a.half * (i.to_f32() * 0.5 - 1.0))
+        let q = b.now.mad(m.v(std.f32.sin(b.face), 0.0, std.f32.cos(b.face)), b.half * (j.to_f32() * 0.5 - 1.0))
+        best = best.min(p.sub(q).len() - (a.r + b.r) * 0.86)
+    } }
+    best
+}
+
+test "nobody on the big road drives through anybody, and nobody stands still for ever" {
+    let who: Vec<crowd.Actor> = []
+    let all: Vec<traffic.Car> = []
+    street.cast(mut who, mut all)
+    let cars: Vec<traffic.Car> = []
+    for c in all { if c.how == traffic.ROAD { cars.push(c) } }
+    assert cars.len() > 40
+    who = []
+    let b = at(0.0)
+    let went: Vec<f32> = []
+    for _ in cars { went.push(0.0) }
+    let worst = 1000.0f32
+    let wet = 1000.0f32
+    for i in 0..7200u32 {
+        traffic.drive(mut cars, who, mut b, 1.0 / 60.0)
+        for j in 0..cars.len() { went[j] = went[j] + cars[j].v / 60.0 }
+        if i % 20 == 0 && i > 300 { for j in 0..cars.len() {
+            wet = wet.min(cars[j].now.sub(m.v(-10.5, 0.0, -134.0)).len() - cars[j].r)
+            for k in 0..j { if cars[j].now.sub(cars[k].now).len() < 6.0 { worst = worst.min(clear(cars[j], cars[k])) } }
+        } }
+    }
+    assert worst > 0.0
+    // the fountain's step ends 5.45 m from its middle
+    assert wet > 5.6
+    for w in went { assert w > 120.0 }
+}

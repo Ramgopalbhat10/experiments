@@ -276,6 +276,7 @@ pub fn clutter(mut w: kit.World, l: Lot, s: Style, lod: u32, mut r: m.Rng) {
 
 /// One building. `sides`: 2 bits per side (+z, +x, -z, -x): 0 windows, 1 bare brick, 2 bare plaster, 3 skip. `street`, the same way: 0 nobody passes, 1 shops, 2 the stone arcade.
 pub fn building(mut w: kit.World, l: Lot, lod: u32, sides: u32, street: u32, s: Style, furnish: bool, mut r: m.Rng) {
+    w.lots.push(l)
     let keep = w.me.dens
     w.me.dens = keep * [1.0f32, 0.55, 0.26, 0.12][lod.to_u64()]
     let wx = l.x1 - l.x0

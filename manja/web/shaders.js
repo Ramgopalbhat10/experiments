@@ -151,7 +151,7 @@ void main(){
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
   float flod = 0., sss = 0., fuzz = 0.; bool strand = false; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
-  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; strand = L == uHair && !(fract(vUv.x) > .667 && vUv.y > .8125); bool who = L>=uWho, wheels = wear > .5, room = wear > .75 && wear < .82; if(L>=uWho+3 || wheels) alb = c.rgb*mix(vec3(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); if(L == uHair) alb = strand ? c.rgb*2.2*vCol.rgb : c.rgb; if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==uWho+1 || L==uWho+2) alb *= mix(vec3(1.), vec3(.84,.97,1.06), sss); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a; if(room){ emit = alb*uMisc.z*.55; alb *= .35; }
+  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; strand = L == uHair && !(fract(vUv.x) > .667 && vUv.y > .8125); bool who = L>=uWho, wheels = wear > .5, room = wear > .75 && wear < .82; if(L>=uWho+3 || wheels) alb = c.rgb*mix(vec3(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); if(L == uHair) alb = strand ? mix(c.rgb*2.2, vec3(.5)+c.rgb*1.1, smoothstep(.10,.35,lum(vCol.rgb)))*vCol.rgb : c.rgb; /* on grey hair the same shades between strands would look like blades */ if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==uWho+1 || L==uWho+2) alb *= mix(vec3(1.), vec3(.84,.97,1.06), sss); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a; if(room){ emit = alb*uMisc.z*.55; alb *= .35; }
     // vehicle glass: marked by a quarter alpha. See-through on what moves, dark from outside on what is built into the street
     if(wheels && c.a < .38){ ${alpha === 1 ? 'discard;' : ''} alb = ${alpha === 3 ? 'vec3(.30,.27,.22)*smoothstep(.35,.8,nz.g*.6+nz.b*.4)' : 'vec3(.012,.015,.015)'}; rough = .04; met = 0.; nm = vec3(0,0,1); } ${alpha === 3 ? 'else discard;' : ''}
     ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who && L != uHair){ c = vec4(textureLod(uPAlb, vec3(vUv,float(L)), 0.).rgb, textureLod(uPAlb, vec3(vUv,float(L)), min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureLod(uPNrm, vec3(vUv,float(L)), 0.); rough = t.z; if(foliage) alb = mix(alb, textureLod(uPAlb, vec3(vUv,float(L)), 3.).rgb*vCol.rgb, .55); } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
@@ -168,7 +168,8 @@ void main(){
     // a house front is not equally worn all over: stretches somebody has painted since, stretches nobody has, and long pale and dark runs where the rain goes
     if(plaster(L) && !cloth && abs(vN.y) < .6){ float h = vP.x+vP.z*.97; vec4 c0 = texture(uNoise, vec2(h*.019,vP.y*.031)+.37), c1 = texture(uNoise, vec2(h*.13,vP.y*.09)+.11); float m = smoothstep(.40,.62,c0.r*.62+c1.r*.38);
       vec3 av = textureLod(uAlb, vec3(.5,.5,slot(L)), 9.).rgb; t = mix(av*(.94+.14*c1.g), t, mix(.20,1.,m)); n.xy = mix(vec2(.5), n.xy, mix(.35,1.,m));
-      float run = texture(uNoise, vec2(h*.42,vP.y*.016+.2)).g, fine = texture(uNoise, vec2(h*1.7,vP.y*.045)).g; t *= 1.-.34*smoothstep(.50,.78,run*.7+fine*.3)*(.35+.65*c0.g)+.10*smoothstep(.46,.25,run); }
+      float hw = h+(c1.b-.5)*.30, gate = smoothstep(.44,.66,texture(uNoise, vec2(h*.045+.6,vP.y*.055+.1)).g), run = texture(uNoise, vec2(hw*.42,vP.y*.026+.2)).g, fine = texture(uNoise, vec2(hw*1.7,vP.y*.07)).g;
+      float blot = smoothstep(.48,.74,texture(uNoise, vec2(h*.21+.4,vP.y*.17)).r*.7+c1.g*.3); t *= (1.-.30*smoothstep(.54,.80,run*.7+fine*.3)*gate)*(1.-.20*blot)+.05*smoothstep(.46,.25,run)*gate; }
     alb *= t*uGain[L].rgb/.86*.9; if(L==9){ float lu = dot(alb, vec3(.3,.6,.1)); alb = mix(vec3(lu)*vec3(1.08,1.,.9), alb, .70)*(.74+.42*nz.g); } nm.xy = n.xy*2.-1.; rough = clamp(n.z*(gloss?.62:1.), .12, 1.);
     // a second, larger sample breaks the visible repeat on big walls and roofs
     if(!cloth && dist>3. && !loose(L)){ vec3 t2 = texture(uAlb, vec3(vec2(vUv.y,vUv.x)*.31, slot(L))).rgb*uGain[L].rgb; float k = smoothstep(8.,40.,dist)*.22; alb *= mix(vec3(1.), clamp(t2,.5,1.5), k); }
@@ -184,8 +185,8 @@ void main(){
   if(!prop && !foliage && !glass && !(cloth) && L!=22){
     float g = vCol.a; 
     if(abs(vN.y) < .6){ float h = vP.x+vP.z*.97;
-      vec4 s = texture(uNoise, vec2(h*.36, vP.y*.012)), s2 = texture(uNoise, vec2(h*.055+.3, .4)), s3 = texture(uNoise, vec2(h,vP.y)*.42);
-      float thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; float k = smoothstep(.0,.42, g*1.22-thr)*(.45+.35*s.b); k = max(k, smoothstep(.80,1.02,g+(s3.g-.5)*.30)*.42);
+      vec4 s = texture(uNoise, vec2((h+(nz.b-.5)*.25)*.36, vP.y*.020)), s2 = texture(uNoise, vec2(h*.055+.3, .4)), s3 = texture(uNoise, vec2(h,vP.y)*.42);
+      float thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; float k = smoothstep(.0,.42, g*1.22-thr)*(.45+.35*s.b)*(.35+.65*smoothstep(.38,.62,texture(uNoise, vec2(h*.06+.8,vP.y*.05+.3)).g)); k = max(k, smoothstep(.80,1.02,g+(s3.g-.5)*.30)*.42);
       float foot = smoothstep(.95,0.,vP.y+(s3.r-.5)*.9)*.6; k = max(k, foot);
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.043), s2 = texture(uNoise, vP.zx*.23+.2); float k = smoothstep(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3(1.05), vec3(.62,.59,.55), k*(floorF?.62:.75)); rough = mix(rough, .92, k*.4); }
@@ -193,7 +194,7 @@ void main(){
   ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float at = prop && L>=uWho+3 ? mix(.42,.10,smoothstep(2.,8.,dist)) : .5; float sh = clamp((a-at)/(at < .3 ? min(fw,.12) : fw)+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   float pud = 0.; bool pool = floorF && metal; if(pool){ pud = 1.; met = 0.; rough = .05; alb = vCol.rgb*(.7+.5*nz.g); nm = vec3(0,0,1); }
-  if(floorF && !pool && vN.y > .9 && !prop && !decal && (vP.y > -.3 || vP.y < -1.03)){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-smoothstep(.352,.382,hgt); float damp = 1.-smoothstep(.37,.52,hgt+(w1.b-.5)*.09);
+  if(floorF && !pool && vN.y > .9 && !prop && !decal && (vP.y > -.3 || vP.y < -1.03)){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-smoothstep(.325,.375,hgt); float damp = 1.-smoothstep(.35,.58,hgt+(w1.b-.5)*.11);
     alb *= mix(vec3(1.), vec3(.50,.48,.46), damp*.9); rough = mix(mix(rough,.40,damp*.75), .035, pud); alb = mix(alb, alb*.62, pud); nm.xy *= (1.-pud)*(1.-pud); }
   // normal mapping from screen-space derivatives
   if(!foliage && dist < 60. && dot(nm.xy,nm.xy) > 1e-5){

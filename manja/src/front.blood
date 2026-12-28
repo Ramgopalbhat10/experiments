@@ -56,9 +56,22 @@ pub fn piece(mut w: kit.World, f: mesh.Fr, i: u32, wid: f32, h: f32, tint: u32) 
     let g = f.moved(wid * 0.5, 0.0, 0.0)
     w.folk.thing(mut w.me, q.shape, mesh.Fr { r: g.r.mul(wid / q.w), u: g.u.mul(h / q.h), ..g }, 1.0, tint, 0, 0.0, 0.0)
 }
+/// How far the nearest board with this name on it is.
+priv fn twin(w: kit.World, p: m.V3, id: u32) -> f32 {
+    let d = 999.0f32
+    for b in w.boards { if b.y == id.to_f32() { d = d.min((b.x - p.x).abs() + (b.z - p.z).abs()) } }
+    d
+}
 
 /// A painted board, one of ten.
-pub fn board(mut w: kit.World, f: mesh.Fr, wid: f32, id: u32) {
+pub fn board(mut w: kit.World, f: mesh.Fr, wid: f32, pick: u32) {
+    // two shops of one name do not stand next to each other: if this one is up nearby, whichever is furthest off
+    let id = pick
+    let best = twin(w, f.o, pick)
+    if best < 24.0 { for i in 0..10u32 { let d = twin(w, f.o, i)
+        if d > best + 2.0 { best = d
+            id = i } } }
+    w.boards.push(m.v(f.o.x, id.to_f32(), f.o.z))
     let h = wid * 0.1953
     w.me.box(f, -0.03, wid + 0.03, -0.03, h + 0.03, -0.06, 0.0, kit.metal(0x54504a), mesh.SIDES | mesh.PY | mesh.NY)
     let l = w.folk.page(joinery.SIGNS + id / 5)

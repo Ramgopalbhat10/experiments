@@ -120,13 +120,13 @@ def short(sk, flow, long, sides, rg, body=.006, gap=.0062, wide=.012, wave=0., s
     def lay(ix, k_, lift_, strips, wd, tips, seg=4, wan=.12):
         for i in ix:
             n, p = sk.n[i], sk.p[i]; t = sm(n[1], .10, .70)
-            if p[1] < sk.eye[1]-.098: continue   # what is lower belongs to the barber
+            if p[1] < sk.eye[1]-.090: continue   # what is lower belongs to the barber
             e = rim.query(p)[0]; L = (sides+(long-sides)*t)*k_*rg.uniform(.75, 1.2); L = min(L, max(.010, p[1]-low+.012)); L *= .55+.45*sm(e, 0, .014); b = body*(.30+.70*t)*lift_*(.35+.65*sm(e, 0, .016)); wv = rg.uniform(0, 6.3); up = stand*t*sm(p[2]-sk.c[2], -.03, .06)
             pts, ns = strand(sk, i, flow, L, lambda q: .0004+b*math.sin(min(1, .12+q*.95)*2.35)+up*q*L, rg, seg, wan)
             if wave: s_ = norm(np.cross(norm(np.gradient(pts, axis=0)), ns)); q = np.linspace(0, 1, len(pts))[:, None]; pts = pts+s_*np.sin(wv+q*4.5)*wave*q+ns*np.cos(wv+q*5)*wave*.5*q
-            s = strips[rg.integers(len(strips))]; a, b_ = tips; f = min(1., L/.05); out.append(card(pts, ns, wd*rg.uniform(.75, 1.25)*(.6+.4*f), s, a*(.35+.65*f), b_, rg, twist=.16))
-    lay(roots(sk, gap, rg), .75, .45, (FINE, DENSE), wide, (.66, .02)); lay(roots(sk, gap*.92, rg), 1., 1., (FINE, FINE2, FINE2, FULL), wide*.95, (.74, .012), 5); lay(roots(sk, gap*2.0, rg), 1.12, 1.35, (WISP, LOOSE, B3), wide*.9, (.70, .012), 5, .22)
-    edge = lambda p, n: rim.query(p)[0] < .010; lay(roots(sk, gap*.5, rg, .12, edge), .45, .30, (LOOSE, WISP, FINE2), wide*.6, (.50, .012), 3, .2)   # the hairline: thin, short, few
+            s = strips[rg.integers(len(strips))]; a, b_ = tips; f = min(1., L/.05); out.append(card(pts, ns, wd*rg.uniform(.75, 1.25)*(.6+.4*f), s, a, b_, rg, twist=.16))
+    lay(roots(sk, gap*.82, rg), .75, .45, (FINE, FINE2), wide, (.99, .02)); lay(roots(sk, gap*.92, rg), 1., 1., (FINE, FINE2, FINE2, FULL), wide*.95, (.99, .012), 5); lay(roots(sk, gap*2.0, rg), 1.12, 1.35, (WISP, LOOSE, B3), wide*.9, (.99, .012), 5, .22)
+    edge = lambda p, n: rim.query(p)[0] < .010; lay(roots(sk, gap*.5, rg, .12, edge), .45, .30, (LOOSE, WISP, FINE2), wide*.6, (.99, .012), 3, .2)   # the hairline: thin, short, few
     return out
 
 def drawn(sk, K, rg, gap=.0070, wide=.013, body=.0022, part=0., loose=.10):
@@ -203,7 +203,7 @@ def page(A_png, B_png, solid):
     S_ = [cut(A_png, a, b, w) for (a, b), w in zip(A, WIDE)]+[cut(B_png, a, b, w) for (a, b), w in zip(B, WIDE[6:])]; two = lambda p, r, q, t: (lambda u, v: tuple(np.concatenate([x, y[:, ::-1]], 1) for x, y in zip(u, v)))(cut(p, *r, 48), cut(q, *t, 48)); S_ += [two(A_png, A[0], B_png, B[0]), two(A_png, A[1], A_png, A[4])]
     rg = np.random.default_rng(11); from scipy.ndimage import gaussian_filter1d as g1
     def clumps(l, a, k):   # hair goes in clumps: some lighter, some darker, each ending where it likes
-        w = l.shape[1]; n = lambda q: (lambda z: (z-z.mean())/z.std())(g1(rg.normal(size=w+40), q)[20:-20]); m = np.clip(1+.26*n(1.1)+.24*n(3.5), .35, 1.9); u = np.linspace(0, 1, 1024)[:, None]; drift = 1+.18*np.sin(u*rg.uniform(3, 7)+n(5)*2.); end = np.clip(.05+k*(.13*n(1.6)+.09*n(4.)), 0, .5); gap = np.clip(.9-.55*k*sm(.42-u, 0, .42)*(n(1.8) > .35), 0, 1)/.9; return np.clip(l*m*drift, .05, 1), a*sm(u, end, end+.10)*gap
+        w = l.shape[1]; n = lambda q: (lambda z: (z-z.mean())/z.std())(g1(rg.normal(size=w+40), q)[20:-20]); m = np.clip(1+.26*n(1.1)+.24*n(3.5), .35, 1.9); u = np.linspace(0, 1, 1024)[:, None]; drift = 1+.18*np.sin(u*rg.uniform(3, 7)+n(5)*2.); end = np.clip(.05+k*(.13*n(1.6)+.09*n(4.)), 0, .5); gap = np.clip(.9-.55*k*sm(.42-u, 0, .42)*(n(1.8) > .35), 0, 1)/.9; start = np.clip(.985-np.abs(.075*n(.8)+.05*n(2.5)), .72, .985); return np.clip(l*m*drift, .05, 1), a*sm(u, end, end+.10)*gap*(1-sm(u, start-.035, start))   # nor do they all come out of the skin on one line
     S_ = [clumps(l, a, 1. if i in (FINE, FINE2) else .35) if i not in (HAIRS, B4, WISP) else (l, a) for i, (l, a) in enumerate(S_)]
     top = int(1024*FOOT); L, Al = np.zeros((top, 1024), np.float32), np.zeros((top, 1024), np.float32)
     for (l, a), (v0, v1) in zip(S_, STRIP): y = int(round(v0*1024)); L[y:y+l.shape[1]] = l.T; Al[y:y+l.shape[1]] = a.T

@@ -404,8 +404,9 @@ pub fn Mesh.sheet(mut me: Mesh, p: m.V3, a: m.V3, b: m.V3, amp: f32, pitch: f32,
     }
 }
 
-/// Height of a pointed Deccan arch above its spring line, 0..1, at t = |x| / half width.
-pub fn arch(t: f32) -> f32 { (1.0 - std.f32.pow(t.min(1.0), 2.3)).max(0.0).sqrt() * 0.84 + (1.0 - t.min(1.0)) * 0.16 }
+/// Height of a Deccan arch above its spring line, 0..1, at t = |x| / half width: round haunches, nearly straight shoulders, and a tip that turns upwards.
+pub fn arch(t: f32) -> f32 { let q = 1.0 - t.min(1.0)
+    (1.0 - std.f32.pow(t.min(1.0), 2.5)).max(0.0).sqrt() * 0.72 + q * 0.17 + std.f32.pow(q, 7.0) * 0.11 }
 
 /// Wall panel w x h with a pointed arch opening, and the opening's soffit going `depth` into the wall.
 pub fn Mesh.arch_wall(mut me: Mesh, f: Fr, w: f32, h: f32, aw: f32, spring: f32, apex: f32, depth: f32, seg: u32, k: Mat, ks: Mat) {

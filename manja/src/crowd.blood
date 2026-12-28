@@ -60,6 +60,7 @@ pub struct Actor {
 
 // ---------------------------------------------------------------- who is here
 
+const CHANCE: u32 = 5
 pub fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, role: u32, p: m.V3, yaw: f32) {
     // no two people standing together bought the same shirt
     let d = folk.dress(fig, mut r)
@@ -69,7 +70,8 @@ pub fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, role: u32, p: m.V3, yaw: f
         if !same { break }
         d = folk.dress(fig, mut r)
     }
-    let q = m.Rng { s: m.hash(r.s + v.len().to_u32()) }
+    // everybody's own dice go by where they stand: more people somewhere else change nothing about these
+    let q = m.Rng { s: m.hash(r.s ^ ((p.x * 16.0 + 9000.0).to_u32() * 8191 + (p.z * 16.0 + 16000.0).to_u32() + CHANCE)) }
     let clip = opening(role)
     v.push(Actor { fig, dress: d, size: r.r(0.96, 1.04), role, now: p, face: yaw, home: p, yaw, rng: q, clip: folk.his(fig, clip), t: q.r(0.0, 9.0), focus: p.add(m.v(std.f32.sin(yaw) * 3.0, 1.45, std.f32.cos(yaw) * 3.0)), blink: q.r(0.0, 4.0), glance: q.r(-6.0, 0.0), rate: q.r(0.94, 1.06) })
 }
@@ -357,6 +359,8 @@ pub fn live(mut v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, s: f
         a.hit = (a.hit - dt).max(0.0)
         a.cross = (a.cross - dt).max(0.0)
         a.shove += dt
+        if a.seat > 0 { a.now = cars[(a.seat - 1).to_u64()].now
+            v[i].now = a.now }
         let d = m.v(b.p.x - a.now.x, 0.0, b.p.z - a.now.z)
         let far = d.len()
         // out of sight and hearing: time passes, no more
@@ -688,6 +692,14 @@ priv fn aboard(mut s: folk.Set, a: Actor, c: traffic.Car) -> mesh.Fr {
     if k.peg.y > 0.0 && a.yaw == 0.0 { for i in 0..2u32 { let x = if i == 0 { 1.0f32 } else { -1.0 }
         let q = if back { k.peg2 } else { k.peg }
         s.step(if i == 0 { folk.LEG_L } else { folk.LEG_R }, own(g, f, a.size, m.v(q.x * x, q.y, q.z)), 1.0) } }
+    if back { for i in 0..2u32 {
+        let arm: u64 = if i == 0 { folk.ARM_L } else { folk.ARM_R }
+        let leg: u64 = if i == 0 { folk.LEG_L } else { folk.LEG_R }
+        // whoever sits sideways holds on to the one in front; otherwise hands lie on the thighs
+        if a.yaw != 0.0 && i == 1 { s.reach(arm, own(g, f, a.size, k.hip.add(m.v(0.17, 0.30, -0.10))), 1.0)
+            s.lay(a.fig, arm + 2, m.v(-0.5, 0.0, 1.0), m.v(0.0, -0.6, 1.0), 0.8) } else {
+            s.reach(arm, s.turn[leg].o.lerp(s.turn[leg + 1].o, 0.72).add(m.v(0.0, 0.115, -0.03)), 1.0)
+            s.lay(a.fig, arm + 2, m.v(if i == 0 { -0.35 } else { 0.35 }, -0.12, 1.0), m.v(0.0, -1.0, -0.1), 1.0) } } }
     if !back { for i in 0..2u32 { let x = if i == 0 { 1.0f32 } else { -1.0 }
         // the bars turn with the wheel
         let cs = std.f32.cos(c.steer)

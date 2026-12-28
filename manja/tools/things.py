@@ -50,7 +50,7 @@ T = dict(   # file, drop / keep patterns, length along an axis in metres, turn a
   barricade=dict(size=('x', 2.0), near=1500, far=400),
   bat=dict(size=('z', .86), near=300, far=60),
   palm=dict(file='palm2', size=('y', 9.6), near=9500, far=1700, leaf=.45),
-  banyan=dict(size=('y', 10.5), near=15000, far=3000, leaf=.45),
+  banyan=dict(size=('y', 10.5), near=40000, far=6500, leaf=.45),
   sand=dict(size=('x', 2.6), near=2600, far=300, rough=.95, tall=.92), rubble=dict(size=('x', 2.0), near=16000, far=600, rough=.9),
 )
 def thing(name, o):

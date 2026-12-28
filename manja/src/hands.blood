@@ -6,7 +6,7 @@ pub struct HV { pub p: m.V3, pub n: m.V3, pub b0: u32, pub b1: u32, pub b2: u32,
 /// Vertices, triangles, twenty knuckles with the axis each one bends about, and where the elbow is.
 pub struct Model { pub v: Vec<HV>, pub i: Vec<u32>, pub bone: Vec<m.V3>, pub axis: Vec<m.V3>, pub elbow: m.V3 }
 
-const LAYER: u32 = 42      // hand, then forearm
+const LAYER: u32 = 62      // hand, then forearm: 15 scanned props + `arms` in folk.json (tools/folk_pack.mjs checks it)
 
 /// Where a hand is and what it is doing, in camera space (x right, y up, z towards the viewer).
 @derive(Copy)
@@ -141,17 +141,21 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
     let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xc9973f) }
     let sl = 0.088f32
     let b2 = me.v.len().to_u32()
-    let ns: u32 = 40
+    let ns: u32 = 56
     let nr: u32 = 96
     let sd = if left { 0.0f32 } else { 2.3 }
     let tot = arm.up + sl
+    // rings are carried along the arm without twisting
+    let u = arm.at(0.01).sub(arm.at(-0.01)).cross(m.v(0.0, 1.0, 0.01)).norm()
     for j in 0..=nr {
         let t = j.to_f32() / nr.to_f32() * tot
         let s = (t - arm.up) / sl
         let ce = arm.at(t)
         let d = arm.at(t + 0.01).sub(arm.at(t - 0.01)).norm()
-        let u = d.cross(m.v(0.0, 1.0, 0.01)).norm()
+        u = u.mad(d, -u.dot(d)).norm()
         let v = u.cross(d)
+        // how sharply it bends here, and which way: on the inside of an elbow the cloth has less room than it is wide
+        let tight = arm.at(t + 0.03).sub(arm.at(t)).norm().sub(arm.at(t).sub(arm.at(t - 0.03)).norm()).mul(1.0 / 0.03)
         for i in 0..=ns {
             let a = i.to_f32() / ns.to_f32() * std.f32.TAU
             let r = sleeve(s, a, sd, sl)
@@ -160,6 +164,8 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
             let da = (sleeve(s, a + 0.1, sd, sl) - sleeve(s, a - 0.1, sd, sl)) / (0.2 * r)
             let o = u.mul(std.f32.cos(a)).mad(v, std.f32.sin(a) * 0.88)
             let w = v.mul(std.f32.cos(a)).mad(u, -std.f32.sin(a))
+            let room = o.dot(tight)
+            if room > 1.0 { r = r.min(0.94 / room) }
             let g = ce.mad(o, r)
             let shade = (0.95 + (r - sleeve0(s)) * 22.0).clamp(0.62, 1.0)
             me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, -dr).mad(w, -da * 0.9).norm()), i.to_f32() / ns.to_f32() * 0.34, t, mesh.Mat { tint: kit.shade(cloth.tint, shade), ..cloth }, 0.0)
@@ -199,10 +205,12 @@ priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let f2 = m.wave(y * 17.0 - a * 2.0 + sd * 2.0 + 1.2 * m.wave(y * 7.0 + 1.0))
     let g1 = 0.5 + 0.5 * m.wave(y * 13.0 + a * 2.0 + sd * 3.0)
     // sharp small creases, gathered in patches where the arm pulls the cloth
-    let f3 = 1.0 - m.wave(y * 52.0 + a * 1.6 + sd + 1.5 * m.wave(y * 15.0 + a)).abs()
-    let f4 = 1.0 - m.wave(y * 41.0 - a * 2.3 + sd + 1.8 * m.wave(y * 12.0 - a * 0.7)).abs()
-    let g2 = 0.5 + 0.5 * m.wave(y * 8.0 - a * 1.4 + sd * 2.0)
-    let crease = f3 * f3 * f3 * 0.0048 * g2 + f4 * f4 * f4 * 0.0042 * (1.0 - g2)
+    let q3 = m.wave(y * 52.0 + a * 2.0 + sd + 1.5 * m.wave(y * 15.0 + a))
+    let f3 = 1.0 - q3 * q3 * 0.9 - 0.1 * q3.abs()
+    let q4 = m.wave(y * 41.0 - a * 3.0 + sd + 1.8 * m.wave(y * 12.0 - a))
+    let f4 = 1.0 - q4 * q4 * 0.9 - 0.1 * q4.abs()
+    let g2 = 0.5 + 0.5 * m.wave(y * 8.0 - a + sd * 2.0)
+    let crease = f3 * f3 * f3 * 0.0036 * g2 + f4 * f4 * f4 * 0.0032 * (1.0 - g2)
     let long = (0.5 + 0.5 * f1) * (0.5 + 0.5 * f1) * 0.0135 * g1 + (0.5 + 0.5 * f2) * (0.5 + 0.5 * f2) * (0.5 + 0.5 * f2) * 0.0150 * (1.0 - 0.6 * g1) - 0.0035 + crease
     let up = std.f32.smoothstep(0.15, -0.7, s)
     let r = sleeve0(s) + near * (1.0 - up) + long * up
@@ -215,7 +223,8 @@ priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
         let b = std.f32.smoothstep(0.52, 0.56, s)
         r = r * (1.0 - b) + turn * b
     }
-    if s > 0.985 { r -= 0.013 * (s - 0.985) / 0.015 }
+    // turned in at the end until it lies on the arm
+    if s > 0.95 { r += (0.030 - r) * ((s - 0.95) / 0.05).min(1.0) }
     r
 }
 

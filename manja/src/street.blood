@@ -2,8 +2,13 @@
 namespace street
 
 /// Pavements, shops, parked and stuck things: the part that never moves and is baked.
+const LOT: u32 = 1
+
 pub fn build(mut w: kit.World) {
     let r = m.Rng { s: 4711 }
+    // its own lots: what is built before it must not move the things people run round here
+    let before = w.rng
+    w.rng = m.Rng { s: LOT }
     let far = w.far
     w.far = false
     let z0 = town.END_Z
@@ -62,11 +67,20 @@ pub fn build(mut w: kit.World) {
     // poles with their tangle, one leaning on each side of the lane
     let poles = [-7.1f32, -258.0, 7.0, -274.0, -7.0, -285.0, 7.1, -299.0, -7.0, -304.0]
     for i in 0..5u64 { folk.put(mut w, folk.POLE, mesh.Fr.yaw(m.v(poles[i * 2], 0.0, poles[i * 2 + 1]), 1.57 + r.r(-0.1, 0.1)), 1.0, 0xffffff) }
+    for i in 0..5u64 { w.poles.push(m.v(poles[i * 2], 0.0, poles[i * 2 + 1])) }
     for i in 0..4u64 { for q in 0..7u32 { w.me.wire(m.v(poles[i * 2] + r.r(-0.9, 0.9), 7.1 + 0.12 * q.to_f32(), poles[i * 2 + 1]), m.v(poles[i * 2 + 2] + r.r(-0.9, 0.9), 7.0 + 0.12 * q.to_f32(), poles[i * 2 + 3]), r.r(0.5, 1.5), 0.010 + 0.004 * (q % 3).to_f32(), 16, kit.plain(0x17171a, 0)) } }
     for i in 0..18u32 { let z = -250.0 - 2.9 * i.to_f32()
-        w.me.wire(m.v(-9.0, r.r(4.8, 7.6), z), m.v(9.0, r.r(4.8, 7.6), z + r.r(-3.0, 3.0)), r.r(0.3, 1.2), r.r(0.008, 0.014), 14, kit.plain(0x17171a, 0)) }
-    for i in 0..5u32 { w.bunting(m.v(-9.0, 6.6, -266.0 - 8.0 * i.to_f32()), m.v(9.0, 6.4, -270.0 - 8.0 * i.to_f32()), 0.9) }
-    for i in 0..4u32 { w.bulbs(m.v(-8.9, 5.2, -256.0 - 11.0 * i.to_f32()), m.v(8.9, 5.0, -261.0 - 11.0 * i.to_f32()), 0.9, 24) }
+        let a = w.tie(m.v(-4.0, r.r(4.8, 7.6), z), -1.0)
+        let b = w.tie(m.v(4.0, r.r(4.8, 7.6), z + r.r(-3.0, 3.0)), 1.0)
+        let sag = r.r(0.3, 1.2)
+        let thick = r.r(0.008, 0.014)
+        if a.y > 0.0 && b.y > 0.0 { w.me.wire(a, b, sag, thick, 14, kit.plain(0x17171a, 0)) } }
+    for i in 0..5u32 { let a = w.tie(m.v(-4.0, 6.6, -266.0 - 8.0 * i.to_f32()), -1.0)
+        let b = w.tie(m.v(4.0, 6.4, -270.0 - 8.0 * i.to_f32()), 1.0)
+        if a.y > 0.0 && b.y > 0.0 { w.bunting(a, b, 0.9) } }
+    for i in 0..4u32 { let a = w.tie(m.v(-4.0, 5.2, -256.0 - 11.0 * i.to_f32()), -1.0)
+        let b = w.tie(m.v(4.0, 5.0, -261.0 - 11.0 * i.to_f32()), 1.0)
+        if a.y > 0.0 && b.y > 0.0 { w.bulbs(a, b, 0.9, 24) } }
 
     // a cycle cart of long bamboos stuck across the road: under them or round by the other side
     let zc = -273.2f32
@@ -140,12 +154,14 @@ pub fn build(mut w: kit.World) {
     w.far = false
     for i in 0..12u32 {
         let a = i.to_f32() / 12.0 * std.f32.TAU
-        let b = a + std.f32.TAU / 12.0
+        if i == 0 { continue }   // no post in the middle of the road: the last string reaches over it to the first
+        let b = if i == 11 { std.f32.TAU / 12.0 } else { a + std.f32.TAU / 12.0 }
         let p = m.v(std.f32.sin(a) * 27.0, 5.6, town.MINAR_Z + std.f32.cos(a) * 27.0)
         w.bulbs(p, m.v(std.f32.sin(b) * 27.0, 5.6, town.MINAR_Z + std.f32.cos(b) * 27.0), 0.8, 22)
-        if i != 0 { w.me.rod(m.v(p.x, 0.0, p.z), p.add(m.v(0.0, 0.1, 0.0)), 0.05, 0.04, 8, kit.plain(0x55524c, 0)) }
+        w.me.rod(m.v(p.x, 0.0, p.z), p.add(m.v(0.0, 0.1, 0.0)), 0.05, 0.04, 8, kit.plain(0x55524c, 0))
     }
     w.far = far
+    w.rng = before
 }
 
 /// Vehicles nobody is on: which, where, how turned, and how much room they take.
@@ -394,6 +410,19 @@ pub fn awn(mut w: kit.World, g: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
         w.me.rod(g.at(x, 0.0, 1.85), g.at(x, 2.25, 1.85), 0.022, 0.018, 7, kit.plain(0x9a7a4c, 0)) }
 }
 
+/// A bicycle wheel lying in the plane of `f`: tyre, rim, hub and spokes.
+pub fn hoop(mut w: kit.World, f: mesh.Fr, r: f32, spokes: u32) {
+    let seg: u32 = if spokes == 0 { 14 } else { 26 }
+    w.me.lathe(f, [r - 0.026, -0.012, r - 0.010, -0.019, r - 0.001, -0.009, r, 0.0, r - 0.001, 0.009, r - 0.010, 0.019, r - 0.026, 0.012, r - 0.026, -0.012], seg, kit.plain(0x1c1b1a, 0))
+    let steel = mesh.Mat { wear: 60, reveal: kit.RUST, ..kit.metal(0xa8a49c) }
+    w.me.lathe(f, [r - 0.040, -0.010, r - 0.026, -0.013, r - 0.026, 0.013, r - 0.040, 0.010, r - 0.040, -0.010], seg, steel)
+    w.me.lathe(f, [0.001, -0.048, 0.020, -0.046, 0.022, -0.036, 0.013, -0.030, 0.013, 0.030, 0.022, 0.036, 0.020, 0.046, 0.001, 0.048], 10, steel)
+    for i in 0..spokes { let a = i.to_f32() / spokes.to_f32() * std.f32.TAU
+        let s = if (i & 1) == 0 { 1.0f32 } else { -1.0 }
+        let b = a + (if (i & 2) == 0 { 0.9f32 } else { -0.9 })
+        w.me.wire(f.at(std.f32.cos(b) * 0.020, 0.034 * s, std.f32.sin(b) * 0.020), f.at(std.f32.cos(a) * (r - 0.036), 0.0, std.f32.sin(a) * (r - 0.036)), 0.0, 0.0014, 1, steel) }
+}
+
 // ---------------------------------------------------------------- the part that moves
 
 priv fn pair(mut v: Vec<crowd.Actor>, mut r: m.Rng, one: u32, two: u32, role: u32, x: f32, z: f32, x2: f32, z2: f32) {
@@ -467,8 +496,8 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     traffic.put(mut cars, folk.COW, traffic.COW, -3.6, -270.2, 1.9, 0.0)
 
     // people with somewhere to be
-    let walk = [-4.6f32, -255.0, -4.2, -276.0,  6.0, -290.0, 5.6, -268.8,  -5.2, -284.4, 4.4, -285.0,  6.0, -298.0, 6.3, -330.0,  -8.0, -312.0, 2.6, -324.0,  2.8, -322.0, 9.0, -306.0,  -1.4, -266.0, 2.4, -254.0,  -10.0, -326.0, 10.0, -325.0,  12.0, -312.0, 1.6, -326.6,
-        -7.4, -262.0, -6.8, -283.0,  3.6, -262.0, 5.0, -279.0,  -6.6, -297.6, -2.0, -311.0,  7.6, -286.0, 3.0, -296.4,  -1.6, -306.0, -8.4, -297.0,  8.0, -270.0, -5.4, -273.4,  1.9, -318.0, 8.6, -296.0,  -9.0, -290.0, -2.8, -297.2,  3.4, -309.0, -7.8, -321.0,  5.2, -320.0, 5.8, -309.6,  -3.0, -328.0, -9.4, -304.0]
+    let walk = [-4.6f32, -255.0, -4.2, -276.0,  6.0, -290.0, -2.6, -283.4,  -5.2, -284.4, 4.4, -285.0,  6.0, -298.0, 6.3, -330.0,  -8.0, -312.0, 2.6, -324.0,  2.8, -322.0, 9.0, -306.0,  -1.4, -266.0, 2.4, -254.0,  -10.0, -326.0, 10.0, -325.0,  12.0, -312.0, 1.6, -326.6,
+        -7.4, -262.0, -6.8, -277.6,  7.2, -258.0, 7.6, -276.4,  -6.6, -297.6, -2.0, -311.0,  7.6, -286.0, 3.0, -296.4,  -1.6, -306.0, -8.4, -297.0,  8.0, -270.0, -5.4, -273.4,  1.9, -318.0, 8.6, -296.0,  -9.0, -290.0, -2.8, -297.2,  3.4, -309.0, -7.8, -321.0,  5.2, -320.0, 5.8, -309.6,  -3.0, -328.0, -9.4, -304.0]
     for i in 0..20u64 {
         let fig = folk.someone(mut r, 0.1)
         crowd.add(mut v, mut r, fig, crowd.STROLL, m.v(walk[i * 4], 0.0, walk[i * 4 + 1]), 0.0)
@@ -514,6 +543,29 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     see(mut v, mut r, folk.SHIRT, crowd.PAPER, 6.4, -286.9, m.v(5.6, 1.0, -287.4))
     pair(mut v, mut r, folk.SARI2, folk.SARI, crowd.CHAT, -6.1, -301.9, -5.6, -302.8)
     for i in 0..2u64 { see(mut v, mut r, [folk.BOY, folk.BOY2][i], crowd.SQUAT, [-6.2f32, -5.5][i], [-311.4f32, -311.9][i], m.v(-5.8, 0.0, -311.1)) }
+
+    // the evening rush on Pathergatti Road, everybody on the left
+    let s = 6.0f32
+    for i in 0..21u32 {
+        let id = [folk.AUTO, folk.AUTO, folk.HATCH, folk.AUTO, folk.GOODS, folk.AUTO, folk.CAR][(i % 7).to_u64()]
+        let c = traffic.onto(mut cars, id, s, r.r(5.2, 7.4))
+        if id == folk.AUTO { let p = r.n(5).to_u64()
+            let q = r.n(6).to_u64()
+            ride(mut v, mut r, [folk.SHIRT, folk.CAP, folk.OLD, folk.POLO, folk.KURTA][p], c, 1)
+            if r.chance(0.6) { ride(mut v, mut r, [folk.SARI, folk.KAMEEZ, folk.JEANS, folk.SARI2, folk.KAMEEZ2, folk.TEE][q], c, 2) } }
+        s += r.r(20.0, 32.0)
+    }
+    s = 0.0
+    for i in 0..24u32 {
+        let id = [folk.SPORT, folk.SCOOTER, folk.BIKE, folk.SCOOTER, folk.SPORT, folk.CYCLE][(i % 6).to_u64()]
+        let c = traffic.onto(mut cars, id, s, if id == folk.CYCLE { 3.6 } else { r.r(6.4, 9.0) })
+        let p = r.n(7).to_u64()
+        let q = r.n(3).to_u64()
+        ride(mut v, mut r, [folk.SHIRT, folk.POLO, folk.TEE, folk.KURTA, folk.JEANS, folk.TRACK, folk.CAP][p], c, 1)
+        if id != folk.CYCLE && r.chance(0.45) { let how = r.n(2)
+            ride(mut v, mut r, if how == 1 { [folk.SARI, folk.SARI2, folk.KAMEEZ][q] } else { [folk.TEE, folk.POLO, folk.SHIRT][q] }, c, 2 + how) }
+        s += r.r(16.0, 28.0)
+    }
 
     // evening traffic round the monument, one every so often
     for i in 0..9u32 {

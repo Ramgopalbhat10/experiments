@@ -213,7 +213,7 @@ priv fn arm(g: Game, c: mesh.Fr, left: bool, lift: m.V3, curl: f32) -> hands.Pos
     let q = p.add(m.v(lift.x * s, lift.y, lift.z))
     let el = e.add(m.v(lift.x * s, lift.y * 0.7, lift.z * 0.7))
     let f = q.sub(el).norm()
-    hands.Pose { p: q, f: f.add(m.v(-0.12 * s, 0.10, 0.0)).norm(), n: m.v(-0.90 * s, -0.40, 0.10), e: el, curl, thumb: 0.55 + 0.3 * curl, spread: 0.12 }
+    hands.Pose { p: q, f: f.add(m.v(-0.12 * s, 0.10, 0.0)).norm(), n: m.v(-0.90 * s, -0.40, 0.10), e: el, curl, thumb: 0.22 + 0.28 * curl, spread: 0.20 }
 }
 /// A palm flat on an edge, at `w` in the world; the elbow is wherever the shoulder leaves it.
 priv fn press(c: mesh.Fr, w: m.V3, dir: m.V3, s: f32, curl: f32) -> hands.Pose {
@@ -246,10 +246,10 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
                     return hands.blend(down, tuck, std.f32.smoothstep(0.13, 0.22, t))
                 }
                 if t < 0.34 { return hands.blend(a, tuck, std.f32.smoothstep(0.14, 0.34, t)) }
-                return hands.blend(hands.blend(tuck, up, std.f32.smoothstep(0.46, 0.66, t)), arm(g, c, left, m.v(0.035, 0.115, -0.13), 0.80), std.f32.smoothstep(0.74, 1.0, t))
+                return hands.blend(hands.blend(tuck, up, std.f32.smoothstep(0.46, 0.66, t)), arm(g, c, left, m.v(0.035, 0.115, -0.13), 0.60), std.f32.smoothstep(0.74, 1.0, t))
             }
             let k = std.f32.smoothstep(0.8, 3.6, b.speed)
-            let a = hands.blend(q, arm(g, c, left, m.v(0.035, 0.115, -0.13), 0.80), k)
+            let a = hands.blend(q, arm(g, c, left, m.v(0.035, 0.115, -0.13), 0.60), k)
             // deep knees put a hand to the floor
             let d = std.f32.smoothstep(0.24, 0.42, -b.dip)
             if d <= 0.0 { return a }
@@ -299,7 +299,16 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
         .Wall => {
             let ph = b.phase * std.f32.TAU + (if left { 0.0 } else { std.f32.PI })
             let sw = std.f32.sin(ph)
-            if b.side * s > 0.0 { return hands.Pose { p: m.v(0.40 * s, 0.02 - 0.05 * sw, -0.50 - 0.05 * sw), f: m.v(0.42 * s, 0.70, -0.55).norm(), n: m.v(0.95 * s, -0.1, -0.30).norm(), e: m.v(0.42 * s, -0.26, -0.27), curl: 0.12, thumb: 0.05, spread: 1.0 } }
+            if b.side * s > 0.0 {
+                // the palm flat on the wall, just ahead, sliding along it and giving with every step
+                let ahead = m.v(std.f32.sin(b.yaw), 0.0, -std.f32.cos(b.yaw))
+                let go = ahead.mad(b.a, -ahead.dot(b.a)).norm()
+                let off = g.rig.eye.sub(b.p).dot(b.a) + 0.30
+                let on = g.rig.eye.mad(go, 0.37 + 0.04 * sw).mad(b.a, 0.036 - off).add(m.v(0.0, -0.02 - 0.04 * sw, 0.0))
+                let f = go.mul(0.62).add(m.v(0.0, 0.78, 0.0))
+                let el = on.mad(go, -0.12).mad(b.a, 0.075).add(m.v(0.0, -0.30, 0.0))
+                return hands.Pose { p: seen(c, on), f: m.v(f.dot(c.r), f.dot(c.u), f.dot(c.n)).norm(), n: m.v(-b.a.dot(c.r), -b.a.dot(c.u), -b.a.dot(c.n)), e: seen(c, el), curl: 0.06, thumb: 0.05, spread: 1.0 }
+            }
             hands.Pose { p: m.v(0.34 * s, -0.25 + 0.08 * sw, -0.45 - 0.06 * sw), f: m.v(0.25 * s, 0.35, -0.9).norm(), n: m.v(-0.3 * s, -0.9, 0.0).norm(), e: m.v(0.38 * s, -0.42, -0.15), curl: 0.35, thumb: 0.3, spread: 0.5 }
         }
         .Zip => {
