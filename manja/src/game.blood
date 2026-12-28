@@ -166,6 +166,22 @@ priv fn after(mut g: Game) {
         g.lp = above(c, b.p.y, g.lp)
         g.rp = above(c, b.p.y, g.rp)
     }
+    if b.st == play.Move.Climb && b.kind >= play.MANTLE {
+        let lo = off(c, b, g.lp)
+        let ro = off(c, b, g.rp)
+        g.lv = g.lv.add(lo.p.sub(g.lp.p))
+        g.rv = g.rv.add(ro.p.sub(g.rp.p))
+        g.lp = lo
+        g.rp = ro
+    }
+    if b.st == play.Move.Air {
+        let lo = over_roofs(c, g.cols, g.lp)
+        let ro = over_roofs(c, g.cols, g.rp)
+        g.lv = g.lv.add(lo.p.sub(g.lp.p))
+        g.rv = g.rv.add(ro.p.sub(g.rp.p))
+        g.lp = lo
+        g.rp = ro
+    }
     g.la = hands.reach(g.hand, g.lp, shoulder(g, c, -1.0), g.la)
     g.ra = hands.reach(g.hand, g.rp, shoulder(g, c, 1.0), g.ra)
     // a grip gives where the arm ends
@@ -179,6 +195,49 @@ priv fn after(mut g: Game) {
 priv fn seen(c: mesh.Fr, p: m.V3) -> m.V3 {
     let w = p.sub(c.o)
     m.v(w.dot(c.r), w.dot(c.u), w.dot(c.n))
+}
+priv fn inward(b: play.Body) -> m.V3 { if b.dir.z.abs() > b.dir.x.abs() { m.v(0.0, 0.0, if b.dir.z < 0.0 { -1.0 } else { 1.0 }) } else { m.v(if b.dir.x < 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0) } }
+/// The edge there is to hold: that of the top course, where one stands out.
+priv fn brink(b: play.Body) -> m.V3 { if b.brow > 0.0 { b.lip.mad(inward(b), -b.brow).add(m.v(0.0, -0.02, 0.0)) } else { b.lip } }
+/// Nor through the edge they reach for: a hand on its way slides over the top of it and down the front.
+priv fn off(c: mesh.Fr, b: play.Body, q: hands.Pose) -> hands.Pose {
+    let into = inward(b)
+    let e = brink(b)
+    let a = q
+    for i in 0..2u32 {
+        let r = if i == 0 { 0.032f32 } else { 0.020 }
+        let w = a.p.mad(a.f, if i == 0 { 0.0 } else { 0.085 })
+        let d = c.at(w.x, w.y, w.z).sub(e)
+        let up = r - d.y
+        let out = r + d.dot(into)
+        if up <= 0.0 || out <= 0.0 { continue }
+        let g = if up < out { m.v(0.0, up, 0.0) } else { into.mul(-out) }
+        a.p = a.p.add(m.v(g.dot(c.r), g.dot(c.u), g.dot(c.n)))
+    }
+    // one that is already in there comes out over a few steps
+    let d = a.p.sub(q.p)
+    if d.len() > 0.04 { a.p = q.p.mad(d, 0.04 / d.len()) }
+    a
+}
+/// In the air nothing is held yet, but a hand that comes in over the edge of a roof is lifted over it all the same.
+priv fn over_roofs(c: mesh.Fr, cols: Vec<kit.Col>, q: hands.Pose) -> hands.Pose {
+    let w = c.at(q.p.x, q.p.y, q.p.z)
+    let t = q.p.mad(q.f, 0.13)
+    let v = c.at(t.x, t.y, t.z)
+    let up = 0.0f32
+    for k in cols {
+        if k.dz != 0.0 { continue }
+        for i in 0..2u32 {
+            let p = if i == 0 { w } else { v }
+            let y = k.hi.y + 0.035 - p.y
+            let e = k.brow + 0.03
+            if y > 0.0 && y < 0.40 && p.x > k.lo.x - e && p.x < k.hi.x + e && p.z > k.lo.z - e && p.z < k.hi.z + e { up = up.max(y) }
+        }
+    }
+    if up <= 0.0 { return q }
+    let a = q
+    a.p = a.p.add(m.v(c.r.y, c.u.y, c.n.y).mul(up.min(0.04)))
+    a
 }
 /// Hands do not go through the ground: a wrist that would is lifted out, and near the floor the palm lies down on it.
 priv fn above(c: mesh.Fr, y: f32, q: hands.Pose) -> hands.Pose {
@@ -278,10 +337,10 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
         .Climb => {
             let t = runner.grip(b)
             // straight into the wall, whichever way the runner comes at it
-            let into = if b.dir.z.abs() > b.dir.x.abs() { m.v(0.0, 0.0, if b.dir.z < 0.0 { -1.0 } else { 1.0 }) } else { m.v(if b.dir.x < 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0) }
+            let into = inward(b)
             let across = m.v(-into.z, 0.0, into.x)
             // what there is to hold is the edge of the top course, where one stands out
-            let edge = if b.brow > 0.0 { b.lip.mad(into, -b.brow).add(m.v(0.0, -0.02, 0.0)) } else { b.lip }
+            let edge = brink(b)
             let on = edge.mad(into, 0.075).add(m.v(0.0, 0.035, 0.0))
             // the edge is as long as the wall: hands land either side of the eyes
             on = on.mad(across, g.rig.eye.sub(on).dot(across))
