@@ -112,7 +112,7 @@ priv fn stride(phase: f32, speed: f32) -> Post {
     p
 }
 
-priv fn local_lip(b: play.Body) -> m.V3 { m.v(0.0, b.lip.y - b.p.y, -(b.lip.sub(b.p).dot(b.dir))) }
+priv fn local_lip(b: play.Body) -> m.V3 { m.v(0.0, b.lip.y - b.p.y, play.clear_of(b) - b.lip.sub(b.p).dot(b.dir)) }
 
 /// Seconds since the hands took the edge, on the hanging climb's own scale.
 pub fn grip(b: play.Body) -> f32 {

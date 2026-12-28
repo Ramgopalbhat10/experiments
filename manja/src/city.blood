@@ -288,7 +288,7 @@ pub fn building(mut w: kit.World, l: Lot, lod: u32, sides: u32, street: u32, s: 
         let f = match q { 0 => b, 1 => b.moved(wx, 0.0, 0.0).turn(1), 2 => b.moved(wx, 0.0, -wz).turn(2), _ => b.moved(0.0, 0.0, -wz).turn(3) }
         front.facade(mut w, f, if (q & 1) == 0 { wx } else { wz }, l.y, s, kind, (street >> (q * 2)) & 3, lod, mut r)
     }
-    if lod < 2 { w.solid(b, 0.0, wx, -1.0, l.y, -wz, 0.0, kit.STONE) }
+    if lod < 2 { w.cols.push(kit.Col { lo: m.v(l.x0, -1.0, l.z0), hi: m.v(l.x1, l.y, l.z1), kind: kit.STONE, brow: if (sides & 3) == 3 { 0.0 } else { front.brow(s, street & 3) } }) }
     let q = r.n(10)
     slab(mut w, l, if q < 5 { kit.ROOF } else if q < 8 { kit.CRACK } else { kit.MOSAIC }, [0xc9c0b0u32, 0xb8b0a4, 0xd2c6b2, 0xc2a78f][r.n(4).to_u64()])
     if furnish {

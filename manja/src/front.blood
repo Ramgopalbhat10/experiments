@@ -109,6 +109,9 @@ priv fn reveal(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, ww: f32, wh: f32, d
     w.me.quad(f.at(x + ww, y, -d), f.n.mul(d), f.u.mul(wh), k)
 }
 /// Stepped moulding along the top of a wall or a storey.
+const BROW: f32 = 0.02
+/// How far the top course of a front stands out, two centimetres under the roof.
+pub fn brow(s: city.Style, street: u32) -> f32 { if s.age == 0 || street == 2 { 0.26 } else { 0.14 } }
 priv fn course(mut w: kit.World, f: mesh.Fr, wid: f32, y: f32, size: f32, lod: u32, k: mesh.Mat) {
     let t = mesh.Mat { g0: 0.35, g1: 0.75, dens: 0.4, ..k }
     w.me.box(f, -size * 0.7, wid + size * 0.7, y - size * 0.45, y, 0.0, size, t, mesh.PZ | mesh.PY | mesh.NY)
@@ -468,7 +471,7 @@ pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: city.Style, k
             storeys(mut w, f, wid, g + 3.6, top, s, lod, mut r)
         } else { storeys(mut w, f, wid, g, top, q, lod, mut r) }
     }
-    course(mut w, f, wid, top - 0.02, if s.age == 0 || street == 2 { 0.26 } else { 0.14 }, lod, if street == 2 { q.trim } else { s.trim })
+    course(mut w, f, wid, top - BROW, brow(s, street), lod, if street == 2 { q.trim } else { s.trim })
     if lod < 2 { plumbing(mut w, f, wid, top, lod, mut r) }
     if lod == 0 && street == 0 && wid > 3.0 { bills(mut w, f, wid, mut r) }
 }

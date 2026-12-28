@@ -64,7 +64,7 @@ export function buildCity(b, props, propsBin, folk, folkBin) {
     out.chunks = [];
     const cu = b.u32(cp, nc * 9), cf = b.f32(cp, nc * 9);
     for (let i = 0; i < nc; i++) out.chunks.push({ list: cu[i * 9], first: cu[i * 9 + 1], count: cu[i * 9 + 2], lo: [...cf.subarray(i * 9 + 3, i * 9 + 6)], hi: [...cf.subarray(i * 9 + 6, i * 9 + 9)] });
-    const nz = n(9), ns = n(10), nl = out.cols * 8 + nz * 7 + ns * 5, lp = b.alloc(nl * 4);
+    const nz = n(9), ns = n(10), nl = out.cols * 9 + nz * 7 + ns * 5, lp = b.alloc(nl * 4);
     x.manja_read_level(h, lp, nl);
     out.level = { data: b.f32(lp, nl).slice(), nc: out.cols, nz, ns };
     out.verts = b.u8(vp, nv * 36);

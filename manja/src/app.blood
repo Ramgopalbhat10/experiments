@@ -87,14 +87,14 @@ pub fn bake_run(h: u64, what: u32, first: u32, step: u32, spp: u32, mut out: [f3
     }
 }
 
-/// Everything the runner needs, flattened: 8 floats a collider, then 7 a cable, then 5 a spot.
+/// Everything the runner needs, flattened: 9 floats a collider, then 7 a cable, then 5 a spot.
 @export("manja_read_level")
 pub fn read_level(h: u64, mut out: [f32]) {
     let .Some(s) = std.hot.try_box_take<State>(h) else { return }
     defer { std.hot.box_put<State>(h, move s) }
     let i: u64 = 0
     for c in s.w.cols {
-        let r = [c.lo.x, c.lo.y, c.lo.z, c.hi.x, c.hi.y, c.hi.z, c.kind.to_f32(), c.dz]
+        let r = [c.lo.x, c.lo.y, c.lo.z, c.hi.x, c.hi.y, c.hi.z, c.kind.to_f32(), c.dz, c.brow]
         for x in r {
             out[i] = x
             i += 1

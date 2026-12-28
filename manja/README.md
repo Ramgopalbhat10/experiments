@@ -84,6 +84,7 @@ blood check && blood test
 ```bash
 node tools/run_bot.mjs
 node tools/clear_path.mjs   # nothing drawn stands where the runner's eyes go
+node tools/arms.mjs         # no arm jumps from one step to the next, and every hand that takes hold of an edge gets there
 node tools/twins.cjs        # both renderers draw the same picture (needs Playwright and a browser with WebGPU)
 ```
 

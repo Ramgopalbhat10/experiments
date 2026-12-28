@@ -27,6 +27,7 @@ pub struct Body {
     pub h: f32 = 1.75           // current height of the body
     pub a: m.V3 = m.V3 {}, pub b: m.V3 = m.V3 {}, pub dur: f32 = 1.0, pub exit: f32 = 0.0
     pub kind: u32 = 0, pub lip: m.V3 = m.V3 {}, pub dir: m.V3 = m.V3 {}, pub pre: f32 = 0.0     // climbing: how, over which edge, which way, seconds of running up the wall first
+    pub brow: f32 = 0.0         // and how far that edge stands out in front of its wall
     pub rt: f32 = 0.0, pub rdur: f32 = 1.0, pub r0: f32 = 0.0, pub r1: f32 = 0.0                // rolling: 0..1 through it, how long, speed in and out
     pub side: f32 = 0.0         // wall run: -1 wall on the left, +1 on the right
     pub zip: u32 = 0, pub s: f32 = 0.0, pub zv: f32 = 0.0
@@ -162,6 +163,15 @@ pub fn track(k: [f32], t: f32) -> f32 {
     v0 * (2.0 * u3 - 3.0 * u2 + 1.0) + m0 * (u3 - 2.0 * u2 + u) + v1 * (3.0 * u2 - 2.0 * u3) + m1 * (u3 - u2)
 }
 
+/// How far a body hangs out from the wall itself, so as not to be inside the course it is holding on to.
+pub fn clear_of(b: Body) -> f32 {
+    let q = b.t - b.pre
+    b.brow * match b.kind {
+        HANG => std.f32.smoothstep(if b.pre > 0.0 { -0.16 } else { 0.0 }, if b.pre > 0.0 { 0.0 } else { 0.14 }, q) * (1.0 - std.f32.smoothstep(0.62, 0.95, q)),
+        MANTLE => std.f32.smoothstep(0.0, 0.14, b.t) * (1.0 - std.f32.smoothstep(0.42, 0.72, b.t)),
+        _ => 0.0,
+    }
+}
 /// Where the body goes on its way over: distance past the edge and height above it, for feet that stand under the eyes.
 priv fn over_edge(b: Body, t: f32) -> m.V3 {
     let au = b.a.sub(b.lip).dot(b.dir)
@@ -206,7 +216,7 @@ priv fn over_edge(b: Body, t: f32) -> m.V3 {
             }
         }
     }
-    let p = b.lip.mad(b.dir, u)
+    let p = b.lip.mad(b.dir, u - clear_of(b))
     m.v(p.x + (b.b.x - b.lip.x - b.dir.x * bu) * (t * t * (3.0 - 2.0 * t)), b.lip.y + y, p.z + (b.b.z - b.lip.z - b.dir.z * bu) * (t * t * (3.0 - 2.0 * t)))
 }
 
@@ -215,6 +225,7 @@ priv fn ledge(cols: Vec<kit.Col>, mut b: Body, fx: f32, fz: f32, low: f32, high:
     let best = -1.0f32
     let depth = 0.0f32
     let face = 0.0f32
+    let brow = 0.0f32
     let qx = b.p.x + fx * (R + reach)
     let qz = b.p.z + fz * (R + reach)
     for c in cols {
@@ -224,6 +235,7 @@ priv fn ledge(cols: Vec<kit.Col>, mut b: Body, fx: f32, fz: f32, low: f32, high:
         if h < low || h > high || c.lo.y > y - 0.05 && h > 1.4 || reach > 0.5 && c.lo.y > b.p.y + 0.4 { continue }
         if y > best {
             best = y
+            brow = c.brow
             depth = (c.hi.x - c.lo.x) * fx.abs() + (c.hi.z - c.lo.z) * fz.abs()
             face = if fz.abs() > fx.abs() { (if fz < 0.0 { b.p.z - c.hi.z } else { c.lo.z - b.p.z }) } else { (if fx < 0.0 { b.p.x - c.hi.x } else { c.lo.x - b.p.x }) }
         }
@@ -270,6 +282,7 @@ priv fn ledge(cols: Vec<kit.Col>, mut b: Body, fx: f32, fz: f32, low: f32, high:
         }
     }
     b.a = b.p
+    b.brow = brow
     b.dir = m.v(fx, 0.0, fz)
     b.lip = m.v(b.p.x + fx * face, best, b.p.z + fz * face)
     b.v = b.dir.mul(b.exit)

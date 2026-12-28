@@ -9,6 +9,9 @@ pub struct Game {
     fl: Vec<life.Flyer>, bs: Vec<life.Bird>, dyn: mesh.Mesh, hand: hands.Model
     heads: Vec<hair.Head>               // whose hair is seen to move
     lp: hands.Pose, rp: hands.Pose      // hands as shown, easing towards what the body is doing
+    lv: m.V3, rv: m.V3, eyes: mesh.Fr   // how far each went in the last step, and where the eyes were
+    tuck: f32                           // how far the shoulders have gone in with the head for a roll
+    la: hands.Pose, ra: hands.Pose      // with the arms fitted to them
     rig: runner.Rig, amp: f32, fov: f32, cut: bool, seen_deaths: u32
     kp: m.V3, kv: m.V3, kz: f32, caught: f32, burst: u32, wind: f32
     folk: folk.Set, cast: Vec<crowd.Actor>, cars: Vec<traffic.Car>, brush: u32, horn: u32
@@ -19,15 +22,15 @@ pub struct Game {
 pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
     let g = Game { cols: [], zips: [], spots: [], heads: [], b: play.Body.new(), bot: play.Bot {}, acc: 0.0, clock: 0.0, pilot: false, prev: play.spawn(0)
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
-        lp: rest(true), rp: rest(false)
+        lp: rest(true), rp: rest(false), la: rest(true), ra: rest(false), lv: m.v(0.0, 0.0, 0.0), rv: m.v(0.0, 0.0, 0.0), eyes: mesh.Fr.yaw(play.spawn(0), 0.0), tuck: 0.0
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
         kp: m.v(2.0, 20.0, -14.0), kv: m.v(0.0, 0.0, 0.0), kz: -9.0, caught: 0.0, burst: 0, wind: 0.0
         folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0, lot: phys.Lot.new() }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
     for _k in 0..nc {
-        g.cols.push(kit.Col { lo: m.v(lev[i], lev[i + 1], lev[i + 2]), hi: m.v(lev[i + 3], lev[i + 4], lev[i + 5]), kind: lev[i + 6].to_u32(), dz: lev[i + 7] })
-        i += 8
+        g.cols.push(kit.Col { lo: m.v(lev[i], lev[i + 1], lev[i + 2]), hi: m.v(lev[i + 3], lev[i + 4], lev[i + 5]), kind: lev[i + 6].to_u32(), dz: lev[i + 7], brow: lev[i + 8] })
+        i += 9
     }
     for _k in 0..nz {
         g.zips.push(kit.Zip { a: m.v(lev[i], lev[i + 1], lev[i + 2]), b: m.v(lev[i + 3], lev[i + 4], lev[i + 5]), sag: lev[i + 6] })
@@ -153,13 +156,21 @@ priv fn after(mut g: Game) {
     let l = pose(g, true)
     let r = pose(g, false)
     let k = m.ease(match b.st { .Climb => 26.0f32, .Zip => 14.0, .Wall => 14.0, .Run => if b.roll > 0.0 { 30.0 } else { 20.0 }, _ => 12.0 }, dt)
-    g.lp = hands.blend(g.lp, l, k)
-    g.rp = hands.blend(g.rp, r, k)
+    g.tuck += ((if b.st == play.Move.Run && b.roll > 0.0 { 1.0f32 } else { 0.0 }) - g.tuck) * m.ease(16.0, dt)
+    let c = frame(g)
+    let from = if c.o.sub(g.eyes.o).len() > 0.5 { c } else { g.eyes }
+    g.lp = hands.follow(g.lp, l, k, from, c, mut g.lv)
+    g.rp = hands.follow(g.rp, r, k, from, c, mut g.rv)
+    g.eyes = c
     if b.st == play.Move.Slide || b.st == play.Move.Run && (b.roll > 0.0 || b.dip < -0.15) {
-        let c = frame(g)
         g.lp = above(c, b.p.y, g.lp)
         g.rp = above(c, b.p.y, g.rp)
     }
+    g.la = hands.reach(g.hand, g.lp, shoulder(g, c, -1.0), g.la)
+    g.ra = hands.reach(g.hand, g.rp, shoulder(g, c, 1.0), g.ra)
+    // a grip gives where the arm ends
+    if l.held > 0.0 { g.lp.p = g.la.p }
+    if r.held > 0.0 { g.rp.p = g.ra.p }
     let sp = (b.speed / play.TOP_SPEED).min(1.2)
     g.fov += (1.08 + 0.13 * (sp * b.drive).min(1.0) + (if b.st == play.Move.Zip { 0.05 } else { 0.0 }) - g.fov) * m.ease(3.0, dt)
 }
@@ -197,12 +208,11 @@ priv fn shoulder(g: Game, c: mesh.Fr, s: f32) -> m.V3 {
     let r = g.rig
     let near = m.v(0.185 * s, -0.235, 0.05)
     // going over, the trunk goes with the head
-    if g.b.roll > 0.0 { return near }
     let ahead = m.v(std.f32.sin(r.head), 0.0, -std.f32.cos(r.head))
     let across = m.v(-ahead.z, 0.0, ahead.x)
     let up = if g.b.st == play.Move.Zip { -0.20f32 } else { -0.24 }
     let w = seen(c, r.eye.add(m.v(0.0, up, 0.0)).mad(across, 0.185 * s).mad(ahead, -0.05))
-    near.lerp(w, 0.75)
+    near.lerp(w, 0.75 * (1.0 - g.tuck))
 }
 /// The hand at the end of the body's own arm. `lift` cheats it up into view.
 priv fn arm(g: Game, c: mesh.Fr, left: bool, lift: m.V3, curl: f32) -> hands.Pose {
@@ -221,7 +231,7 @@ priv fn press(c: mesh.Fr, w: m.V3, dir: m.V3, s: f32, curl: f32) -> hands.Pose {
     let f = m.v(dir.dot(c.r), dir.dot(c.u), dir.dot(c.n)).add(m.v(-0.22 * s, 0.0, 0.0)).norm()
     let dn = m.v(-c.r.y, -c.u.y, -c.n.y)
     let sh = m.v(0.32 * s, -0.52, 0.0)
-    hands.Pose { p: p.mad(f, -0.07), f, n: dn, e: sh, curl, thumb: 0.15, spread: 0.55 }
+    hands.Pose { p: p.mad(f, -0.07), f, n: dn, e: sh, curl, thumb: 0.15, spread: 0.55, held: 1.0 }
 }
 
 /// What each hand should be doing right now, in camera space.
@@ -267,8 +277,12 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
         .Slide => if left { hands.Pose { p: m.v(-0.40, -0.40, -0.16), f: m.v(-0.35, -0.65, 0.35).norm(), n: m.v(0.0, -0.8, -0.6).norm(), e: m.v(-0.34, -0.22, 0.02), curl: 0.12, thumb: 0.1, spread: 1.0 } } else { hands.Pose { p: m.v(0.33 + 0.012 * std.f32.sin(g.clock * 9.0), -0.17 + 0.015 * std.f32.sin(g.clock * 7.0), -0.47), f: m.v(0.32, 0.42, -0.85).norm(), n: m.v(-0.10, -0.90, -0.42).norm(), e: m.v(0.40, -0.36, -0.18), curl: 0.10, thumb: 0.02, spread: 1.0 } },
         .Climb => {
             let t = runner.grip(b)
-            let across = m.v(-b.dir.z, 0.0, b.dir.x)
-            let on = b.lip.mad(b.dir, 0.075).add(m.v(0.0, 0.035, 0.0))
+            // straight into the wall, whichever way the runner comes at it
+            let into = if b.dir.z.abs() > b.dir.x.abs() { m.v(0.0, 0.0, if b.dir.z < 0.0 { -1.0 } else { 1.0 }) } else { m.v(if b.dir.x < 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0) }
+            let across = m.v(-into.z, 0.0, into.x)
+            // what there is to hold is the edge of the top course, where one stands out
+            let edge = if b.brow > 0.0 { b.lip.mad(into, -b.brow).add(m.v(0.0, -0.02, 0.0)) } else { b.lip }
+            let on = edge.mad(into, 0.075).add(m.v(0.0, 0.035, 0.0))
             // the edge is as long as the wall: hands land either side of the eyes
             on = on.mad(across, g.rig.eye.sub(on).dot(across))
             if b.kind == play.STEP_UP { return arm(g, c, left, m.v(0.05, 0.12, -0.12), 0.4) }
@@ -290,9 +304,20 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
             if t < (if left { 0.86 } else { 0.98 }) {
                 // fingers hooked over it while hanging, flat palms once the weight is above
                 let h = std.f32.smoothstep(0.40, 0.58, t)
-                // the wrist hangs outside the edge, so that the arm comes up in front of the wall and only the hand goes over
-                let g = 1.0 - std.f32.smoothstep(0.30, 0.50, t)
-                return press(c, on.mad(b.dir, 0.05 * h - 0.105 * g).add(m.v(0.0, -0.016 * g, 0.0)).mad(across, (0.23 + 0.03 * h) * s), b.dir.add(m.v(0.0, 0.10 * g, 0.0)).norm(), s, 0.46 - 0.34 * h)
+                let flat = press(c, on.mad(into, 0.05 * h).mad(across, (0.23 + 0.03 * h) * s), into.mad(across, -0.12 * s).norm(), s, 0.30 - 0.18 * h)
+                if b.kind != play.HANG { return flat }
+                // hanging: the palm on the face of the wall, the knuckles at its edge, the fingers bent over the top
+                let up = m.v(0.0, 1.0, 0.0)
+                let w = edge.mad(across, on.sub(edge).dot(across) + 0.23 * s)
+                let f = up.mul(0.93).mad(into, 0.36).mad(across, -0.10 * s)
+                let n = into.mul(0.93).mad(up, -0.36)
+                let hook = hands.Pose { p: seen(c, w.mad(into, if b.brow > 0.0 { -0.055 } else { -0.085 }).mad(up, -0.088)), f: m.v(f.dot(c.r), f.dot(c.u), f.dot(c.n)).norm(), n: m.v(n.dot(c.r), n.dot(c.u), n.dot(c.n)).norm(), e: m.v(0.34 * s, -0.52, 0.0), curl: 0.50, thumb: 0.30, spread: 0.40, held: 1.0 }
+                // from one to the other the heel of the hand goes round the corner, not through it
+                let q = std.f32.smoothstep(0.38, 0.60, t)
+                let round = up.mul(0.085).mad(into, -0.055).mul(4.0 * q * (1.0 - q))
+                let o = hands.blend(hook, flat, q)
+                o.p = o.p.add(m.v(round.dot(c.r), round.dot(c.u), round.dot(c.n)))
+                return o
             }
             arm(g, c, left, m.v(0.03, 0.10, -0.12), 0.45)
         }
@@ -375,8 +400,8 @@ pub fn draw(h: u64, mut out: [f32]) {
     let c = frame(g)
     g.dyn.reset()
     if g.b.on || g.b.st == play.Move.Won { g.rig.wear(g.b, c, mut g.dyn, mut g.folk) }
-    let l = hands.reach(g.hand, g.lp, shoulder(g, c, -1.0))
-    let r = hands.reach(g.hand, g.rp, shoulder(g, c, 1.0))
+    let l = g.la
+    let r = g.ra
     if g.hand.v.len() > 0 {
         hands.emit(mut g.dyn, g.hand, l, true, c, g.clock)
         hands.emit(mut g.dyn, g.hand, r, false, c, g.clock)
@@ -456,5 +481,18 @@ pub fn respawn(h: u64) {
         g.b.n.deaths += 1
         g.b.st = play.Move.Down
         g.b.t = 0.0
+    }
+}
+
+/// For tools/arms.mjs. Each arm: shoulder, elbow, wrist, where the wrist is wanted, and whether that is on something.
+@export("manja_game_arms")
+pub fn read_arms(h: u64, mut out: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    for i in 0..2u64 {
+        let o = if i == 0 { g.la } else { g.ra }
+        let t = pose(g, i == 0)
+        let r = [o.s.x, o.s.y, o.s.z, o.e.x, o.e.y, o.e.z, o.p.x, o.p.y, o.p.z, t.p.x, t.p.y, t.p.z, t.held]
+        for k in 0..13u64 { out[i * 13 + k] = r[k] }
     }
 }

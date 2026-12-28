@@ -3,7 +3,8 @@ namespace kit
 
 /// Solid axis-aligned box the runner can stand on. `dz` raises the far (-z) edge to make a ramp.
 @derive(Copy)
-pub struct Col { pub lo: m.V3, pub hi: m.V3, pub kind: u32 = 0, pub dz: f32 = 0.0 }
+pub struct Col { pub lo: m.V3, pub hi: m.V3, pub kind: u32 = 0, pub dz: f32 = 0.0
+    pub brow: f32 = 0.0 }                // how far the top course stands out in front of it
 pub const STONE: u32 = 0
 pub const SHEET: u32 = 1
 pub const WOOD: u32 = 2

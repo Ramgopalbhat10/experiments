@@ -18,6 +18,7 @@ pub struct Pose {
     pub e: m.V3                     // elbow
     pub s: m.V3 = m.V3 {}           // shoulder, once `reach` has fitted the arm to it
     pub curl: f32, pub thumb: f32, pub spread: f32
+    pub held: f32 = 0.0             // 1 when it is on something that stays where it is
 }
 
 /// Rigid transform, rows x y z and an origin.
@@ -45,32 +46,64 @@ priv fn Rig.turn(r: Rig, pivot: m.V3, axis: m.V3, ang: f32) -> Rig {
 }
 
 pub fn blend(a: Pose, b: Pose, t: f32) -> Pose {
-    Pose { p: a.p.lerp(b.p, t), f: a.f.lerp(b.f, t).norm(), n: a.n.lerp(b.n, t).norm(), e: a.e.lerp(b.e, t), curl: a.curl + (b.curl - a.curl) * t, thumb: a.thumb + (b.thumb - a.thumb) * t, spread: a.spread + (b.spread - a.spread) * t }
+    Pose { p: a.p.lerp(b.p, t), f: a.f.lerp(b.f, t).norm(), n: a.n.lerp(b.n, t).norm(), e: a.e.lerp(b.e, t), curl: a.curl + (b.curl - a.curl) * t, thumb: a.thumb + (b.thumb - a.thumb) * t, spread: a.spread + (b.spread - a.spread) * t, held: a.held + (b.held - a.held) * t }
 }
+
+const FAST: f32 = 0.075             // the most a hand moves in one step of 1/120 s: nine metres a second
+const PUSH: f32 = 0.020             // and the most that changes from one step to the next
+/// One step of a hand on its way. `a` and `b` are the eyes' frame a step ago and now, `v` how far the hand went last time.
+/// What holds on to something stays with it while the eyes move on; and a fist has weight, it neither starts nor stops at once.
+pub fn follow(was: Pose, to: Pose, k: f32, a: mesh.Fr, b: mesh.Fr, mut v: m.V3) -> Pose {
+    let q = was
+    if to.held > 0.0 {
+        q.p = was.p.lerp(over(b, a.at(was.p.x, was.p.y, was.p.z).sub(b.o)), to.held)
+        q.e = was.e.lerp(over(b, a.at(was.e.x, was.e.y, was.e.z).sub(b.o)), to.held)
+        q.f = was.f.lerp(over(b, a.dir(was.f)), to.held).norm()
+        q.n = was.n.lerp(over(b, a.dir(was.n)), to.held).norm()
+    }
+    let o = blend(q, to, k)
+    let d = o.p.sub(q.p)
+    // caught at a wall or a floor it is thrown out, not carried
+    let most = FAST * (1.0 + 0.6 * to.held)
+    let push = PUSH * (1.0 + 1.0 * to.held)
+    if d.len() > most { d = d.mul(most / d.len()) }
+    let go = q.p.add(d).sub(was.p)
+    let dv = go.sub(v)
+    if dv.len() > push { go = v.mad(dv, push / dv.len()) }
+    v = go
+    o.p = was.p.add(go)
+    o
+}
+priv fn over(c: mesh.Fr, w: m.V3) -> m.V3 { m.v(w.dot(c.r), w.dot(c.u), w.dot(c.n)) }
 
 pub const UPPER: f32 = 0.295        // shoulder to elbow of somebody 1.75 m tall
 const GIVE: f32 = 0.095             // how far a shoulder blade slides towards what the hand is after
+const LEAN: f32 = 0.17
 
-/// Bones do not stretch. The shoulder gives a little, the wrist stops where the arm ends, and the elbow bends towards where the pose wanted it.
-pub fn reach(h: Model, q: Pose, sh: m.V3) -> Pose {
-    let o = bend(h, q, sh)
+const SWING: f32 = 0.15             // how far an elbow turns about the line from shoulder to wrist in one step
+
+/// Bones do not stretch. The shoulder gives a little, the wrist stops where the arm ends, and the elbow bends towards where the pose wanted it,
+/// from where it was a step ago in `was`.
+pub fn reach(h: Model, q: Pose, sh: m.V3, was: Pose) -> Pose {
+    let o = bend(h, q, sh, was)
     // the sleeve keeps clear of the eyes: an arm that would brush past them is carried a little to its own side
     for _round in 0..3u32 {
         let c = nearest(o.s, o.e, o.p)
         let gap = c.len()
         if gap >= CLEAR { break }
         let by = c.mul((CLEAR - gap) / gap.max(0.01))
-        o = bend(h, Pose { e: o.e.add(by), ..o }, o.s.add(by))
+        o = bend(h, Pose { e: o.e.add(by), ..o }, o.s.add(by), Pose { s: m.v(0.0, 0.0, 0.0), ..was })
     }
     o
 }
-priv fn bend(h: Model, q: Pose, sh: m.V3) -> Pose {
+priv fn bend(h: Model, q: Pose, sh: m.V3, was: Pose) -> Pose {
     let lo = h.elbow.len()
     let long = UPPER + lo - 0.004
     let o = q
     let s = sh
     let d = q.p.sub(s)
-    if d.len() > long { s = s.mad(d.norm(), (d.len() - long).min(GIVE)) }
+    // with weight on the hand the whole trunk leans to it
+    if d.len() > long { s = s.mad(d.norm(), (d.len() - long).min(GIVE + LEAN * q.held)) }
     d = q.p.sub(s)
     if d.len() > long { o.p = s.mad(d.norm(), long) }
     d = o.p.sub(s)
@@ -80,9 +113,26 @@ priv fn bend(h: Model, q: Pose, sh: m.V3) -> Pose {
     let off = (UPPER * UPPER - along * along).max(0.0).sqrt()
     let w = q.e.sub(s)
     let side = w.mad(u, -w.dot(u))
-    if side.len() < 0.02 { side = m.v(0.0, -1.0, 0.0).mad(u, u.y) }
+    // a wish that lies along the arm says nothing about the elbow: it goes down and out, as elbows do
+    let sl = side.len()
+    if sl < 0.06 {
+        let x = m.v(if sh.x < 0.0 { -0.45 } else { 0.45 }, -1.0, 0.35)
+        side = side.mad(x.mad(u, -x.dot(u)), 0.06 - sl)
+    }
+    let way = side.norm()
+    if was.s.len() > 0.0 {
+        // round the arm, not through it
+        let b = was.e.sub(was.s)
+        let a = b.mad(u, -b.dot(u))
+        if a.len() > 0.01 {
+            a = a.norm()
+            let c = u.cross(a)
+            let t = std.f32.atan2(c.dot(way), a.dot(way))
+            if t.abs() > SWING { way = a.mul(std.f32.cos(SWING)).mad(c, if t < 0.0 { -std.f32.sin(SWING) } else { std.f32.sin(SWING) }) }
+        }
+    }
     o.s = s
-    o.e = s.mad(u, along).mad(side.norm(), off)
+    o.e = s.mad(u, along).mad(way, off)
     o
 }
 /// The point of the sleeved part of an arm that is nearest to the eye.
