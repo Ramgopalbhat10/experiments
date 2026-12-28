@@ -18,9 +18,14 @@ pub struct Prop { pub v: u32, pub nv: u32, pub i: u32, pub ni: u32 }
 @derive(Copy)
 pub struct Spot { pub p: m.V3, pub kind: u32, pub a: f32 }
 
+/// A tube `a` long from `p`; `e` is what it lays on a surface a metre away.
+@derive(Copy)
+pub struct Lamp { pub p: m.V3, pub a: m.V3, pub e: m.V3 }
+
 pub struct World {
     pub me: mesh.Mesh, pub cols: Vec<Col>, pub zips: Vec<Zip>
     pub props: Vec<Prop>, pub pv: Vec<f32>, pub pi: Vec<u32>, pub folk: folk.Set
+    pub lamps: Vec<Lamp> = []   // tube lights, for the bake
     pub spots: Vec<Spot>        // where life happens: 0 pigeons, 1 kite flyer, 2 spectator
     pub rng: m.Rng
     pub far: bool = false       // true while filling in the neighbourhood: cheaper props

@@ -595,7 +595,7 @@ priv fn pose(mut s: folk.Set, a: Actor, fine: bool) {
     if a.role == RIDE { s.layer(a.fig, folk.his(a.fig, folk.TROLLEY), a.t, 1.0, 1) }
     let slow = if folk.elder(a.fig) { 0.30f32 } else { 0.0 }
     let l = a.tilt.len()
-    s.bend(a.fig, folk.Bias { yaw: a.hy, pitch: a.hp, ey: a.ey, ep: a.ep, lx: a.tilt.x, lz: a.tilt.z, fling: ((l - 0.06) * 3.4).clamp(0.0, 1.0), blink: if a.blink < 0.0 { 1.0 - (a.blink + 0.085).abs() / 0.085 } else { 0.0 }, stoop: slow })
+    s.bend(a.fig, folk.Bias { yaw: a.hy, pitch: a.hp, ey: a.ey, ep: a.ep, lx: a.tilt.x, lz: a.tilt.z, fling: ((l - 0.06) * 3.4).clamp(0.0, 1.0), blink: (if a.blink < 0.0 { 1.0 - (a.blink + 0.085).abs() / 0.085 } else { 0.0 }).max(0.15 + 0.10 * (a.rate - 0.94) * 8.0), stoop: slow })
     if !fine { return }
     let inv = 1.0 / a.size
     let f = mesh.Fr.yaw(a.now, a.face)
@@ -641,7 +641,8 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, cars: Vec<traffic
         let wide = 2.2 + 1.35 * ahead.max(0.0)
         if far > 3.0 && (ahead < -2.0 || side > wide || side < -wide - 8.0) { continue }
         let near = far.max(d.y.abs())
-        let lod: u32 = if near < 9.5 { 0 } else if near < 21.0 { 1 } else if near < 46.0 { 2 } else { 3 }
+        let e = near / me.keen
+        let lod: u32 = if e < 11.0 { 0 } else if e < 25.0 { 1 } else if e < 55.0 { 2 } else { 3 }
         pose(mut s, a, lod < 2)
         let f = mesh.Fr.yaw(a.now, a.face)
         if a.seat > 0 { f = aboard(mut s, a, cars[(a.seat - 1).to_u64()]) } else if a.role == PEACE && a.mate > 0 && lod < 2 { let o = v[(a.mate - 1).to_u64()]
@@ -653,6 +654,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, cars: Vec<traffic
         if lod < 3 { props(mut me, s, a, f) }
         s.done(a.fig)
         s.wear(mut me, a.fig, f, a.size, a.dress, lod)
+        if lod < 3 { s.tread(mut me, f, a.size, a.seat == 0) }
         if a.role == KITE && a.mate > 0 && lod < 2 && (a.mate - 1).to_u64() < fl.len() {
             let g = s.grip(a.fig, 20)
             let k = fl[(a.mate - 1).to_u64()]

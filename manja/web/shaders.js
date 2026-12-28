@@ -70,11 +70,38 @@ vec3 sway(vec3 p, vec4 n, uint fl){
 vec3 thicken(vec3 p, vec3 n, uint m){ if(((m>>16)&255u) == 1u && ((m&255u) == 21u || (m&255u) == 24u)){ float r = float((m>>8)&255u)*.0005; float px = distance(p,uEye.xyz)*uTexel.w*((m&255u) == 24u && r > .0011 ? .74 : .5); p += n*max(0., px-r); } return p; }
 `;
 
-export const MAIN_VS = COMMON + WIND + `
-layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUv; layout(location=3) in vec2 aLm; layout(location=4) in vec4 aCol; layout(location=5) in uint aMat;
+// ---- people, vehicles and loose things: their skins lie still in memory, and a row of numbers for each (Set.wear, Set.thing in src/folk.blood) says how it stands this frame
+export const CAST = `
+layout(location=0) in vec3 iP; layout(location=1) in vec4 iN; layout(location=2) in vec2 iUv; layout(location=3) in vec2 iLm; layout(location=4) in vec4 iCol; layout(location=5) in uint iMat; layout(location=6) in uint iId; layout(location=7) in vec2 iW;
+uniform highp sampler2D uRow; uniform int uAt;
+vec3 aP; vec4 aN, aCol; vec2 aUv, aLm; uint aMat;
+vec4 R(int i){ i += uAt; return texelFetch(uRow, ivec2(i & 1023, i >> 10), 0); }
+struct Bone { vec4 x, y, z; };
+Bone bone(uint i){ int k = 10+int(i)*3; return Bone(R(k), R(k+1), R(k+2)); }
+vec3 at(Bone b, vec3 p){ return vec3(dot(b.x,vec4(p,1.)), dot(b.y,vec4(p,1.)), dot(b.z,vec4(p,1.))); }
+vec3 dir(Bone b, vec3 n){ return vec3(dot(b.x.xyz,n), dot(b.y.xyz,n), dot(b.z.xyz,n)); }
+// the middle of a leg at rest height y
+vec3 mid(vec3 h, vec3 k, vec3 a, float y){ return y > k.y ? mix(h, k, (h.y-y)/(h.y-k.y)) : mix(k, a, (k.y-y)/(k.y-a.y)); }
+void pose(){
+  aUv = iUv; aLm = iLm; aCol = iCol; aMat = iMat; aP = iP; aN = iN; if(uAt < 0) return;
+  aLm = vec2(1.); vec4 a = R(0); uint u = uint(iUv.x), layer = uint(a.x); vec3 p, n, q = iN.xyz;
+  if(a.z < .5){ Bone b = bone(iId & 7u); p = at(b, iP); n = dir(b, q); aCol = vec4(R(1).rgb, u >= 8u ? 1. : 0.); aMat = (layer+(u >= 8u ? (u>>3)&1u : 0u)) | (64u<<24) | (((u>>4)&1u)*(255u<<16)); aP = p; aN = vec4(normalize(n), 0.); return; }
+  Bone b0 = bone(iId & 63u); p = at(b0, iP); n = dir(b0, q); float w0 = iW.x, w1 = iW.y;
+  if(w0 > 1.5){ // cloth off the hips: its front rides on whichever leg is ahead, its back on the one behind
+    Bone b1 = bone((iId>>6) & 63u), pel = bone(1u), lt = bone(2u), lc = bone(3u), rt = bone(6u), rc = bone(7u); float t = w0-2., y = iP.y; p = mix(at(b1,iP), p, w1); n = mix(dir(b1,q), n, w1);
+    vec3 lh = R(4).xyz, lk = R(5).xyz, ml = mid(lh, lk, R(6).xyz, y), mr = mid(R(7).xyz, R(8).xyz, R(9).xyz, y); float c = .72*(1.-smoothstep(lk.y-.07, lk.y+.07, y));
+    vec3 al = mix(at(lt,ml), at(lc,ml), c), ar = mix(at(rt,mr), at(rc,mr), c); float ahead = clamp(dot(al-ar, vec3(pel.x.z,pel.y.z,pel.z.z))*a.y, -1., 1.);
+    float zn = clamp((iP.z-(ml.z+mr.z)*.5)/.13, -1., 1.), kl = smoothstep(-.5, .5, iP.x/.22+1.5*ahead*zn), dn = 1.-smoothstep(lh.y-.22, lh.y+.04, y);
+    p = mix(p, mix(at(pel,iP), mix(mix(at(rt,iP),at(rc,iP),c), mix(at(lt,iP),at(lc,iP),c), kl), dn), t); n = mix(n, mix(dir(pel,q), mix(mix(dir(rt,q),dir(rc,q),c), mix(dir(lt,q),dir(lc,q),c), kl), dn), t);
+  } else if(w0 < .99){ Bone b1 = bone((iId>>6) & 63u); float w2 = 1.-w0-w1; if(w2 <= .004){ w1 += w2; w2 = 0.; } /* the shares must add up to one: out here a missing thousandth is a hand's breadth */ p = p*w0+at(b1,iP)*w1; n = n*w0+dir(b1,q)*w1; if(w2 > 0.){ Bone b2 = bone((iId>>12) & 63u); p += at(b2,iP)*w2; n += dir(b2,q)*w2; } }
+  uint k = min(u & 7u, 4u); aCol = vec4(k == 0u || k == 4u ? vec3(1.) : R(int(k)).rgb, 0.); aMat = (layer+((u>>3)&1u)) | (64u<<24); aP = p; aN = vec4(normalize(n), 0.);
+}
+`;
+
+export const MAIN_VS = COMMON + WIND + CAST + `
 out vec3 vP; centroid out vec3 vN; centroid out vec2 vUv; out vec2 vLm; out vec4 vCol; flat out uint vMat; flat out float vDyn; out vec4 vE; flat out float vPt;
 uniform sampler2D uLM, uLV; uniform float uPt;
-void main(){ uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat); vP = p; vN = aN.xyz; vUv = aUv; vLm = aLm; vDyn = (aLm.x > .99999 && aLm.y > .99999) ? 1. : 0.;
+void main(){ pose(); uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat); vP = p; vN = aN.xyz; vUv = aUv; vLm = aLm; vDyn = (aLm.x > .99999 && aLm.y > .99999) ? 1. : 0.;
   vCol = vec4(pow(aCol.rgb, vec3(2.2)), aCol.a); vMat = aMat; gl_Position = uVP*vec4(p,1.);
   // vertex-lit geometry owns one texel per vertex: fetch it here and interpolate the light, never the coordinate
   vPt = vDyn < .5 && aLm.y > uPt ? 1. : 0.; vE = vec4(0.); if(vPt > .5){ ivec2 q = ivec2(aLm*vec2(textureSize(uLM,0))); vE = vec4(pow(texelFetch(uLM,q,0).rgb, vec3(2.6)), texelFetch(uLV,q,0).r); } }`;
@@ -94,8 +121,14 @@ vec4 ssr(vec3 p, vec3 r, float jit){ vec4 A = uPrevVP*vec4(p+r*.04,1.), B = uPre
       vec3 h = mix(a,b,hi); if(1./h.z-lin(textureLod(uDepth,h.xy,0.).r) < .25+.03*d) return vec4(min(textureLod(uPrevC,h.xy,0.).rgb,vec3(30.)), 1.); }
     fp = f; wp = w; }
   return vec4(soft(b.xy), B.w > 1. ? .92 : 0.); }
-uniform sampler2DArray uAlb, uNrm, uPAlb, uPNrm; uniform sampler2D uDecal, uFol, uLM, uLV, uNoise; uniform vec4 uGain[24]; uniform vec4 uRev[24];
+uniform sampler2DArray uAlb, uNrm, uPAlb, uPNrm; uniform sampler2D uDecal, uFol, uLM, uLV, uNoise; uniform vec4 uGain[24]; uniform vec4 uRev[24]; uniform int uWho;
+uniform sampler2D uSpots; uniform vec4 uSpot;
+// the ground darkens under what stands on it, and so do the undersides that face it
+float under(vec3 p, vec3 n, bool dyn){ vec2 q = (p.xz-uSpot.xy)*uSpot.z, e = abs(q-.5); if(max(e.x,e.y) > .499) return 1.; float r = texture(uSpots,q).r; if(r > .996) return 1.; float gap = texelFetch(uSpots,ivec2(q*vec2(textureSize(uSpots,0))),0).a+uEye.y-p.y;
+  float w = dyn ? smoothstep(.25,-.7,n.y)*smoothstep(-.55,-.02,gap)*.8 : smoothstep(.15,.7,n.y)*smoothstep(-.10,-.03,gap)*(1.-smoothstep(.015,.45,gap)); return 1.-(1.-r)*w*smoothstep(.499,.44,max(e.x,e.y)); }
+
 layout(location=0) out vec4 o;
+vec3 Nb0(vec3 n){ return normalize(n); }
 const vec3 GRIME = vec3(.23,.205,.17);
 void tile(int L, vec2 uv, out vec3 a, out vec3 n){ vec2 q = vec2(uv.x,-uv.y); a = texture(uAlb, vec3(q,float(L))).rgb; n = texture(uNrm, vec3(q,float(L))).rgb; }
 void main(){
@@ -106,8 +139,10 @@ void main(){
   bool thin = foliage || cloth; if(thin && dot(Ng,V)*dot(N,Ng) < 0.) N = foliage ? N : -N;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
-  float flod = 0., sss = 0., fuzz = 0.; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
-  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; bool who = L>=41; if(L>=44) alb = c.rgb*mix(vec3(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==42 || L==43) alb *= mix(vec3(1.), vec3(.84,.97,1.06), sss); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a;
+  float flod = 0., sss = 0., fuzz = 0.; bool strand = false; vec4 nz = texture(uNoise, vec2(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
+  if(prop){ vec4 c = texture(uPAlb, vec3(vUv,float(L))); alb = c.rgb*vCol.rgb; vec4 t = texture(uPNrm, vec3(vUv,float(L))); nm.xy = (t.xy*2.-1.)*vec2(1.,-1.); rough = t.z; strand = L>=uWho+3 && abs(t.z-.42) < .035 && abs(t.a-.5) < .03 && wear < .5; bool who = L>=uWho, wheels = wear > .5; if(L>=uWho+3 || wheels) alb = c.rgb*mix(vec3(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==uWho+1 || L==uWho+2) alb *= mix(vec3(1.), vec3(.84,.97,1.06), sss); met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else met = t.a;
+    // vehicle glass: marked by a quarter alpha. See-through on what moves, dark from outside on what is built into the street
+    if(wheels && c.a < .38){ ${alpha === 1 ? 'discard;' : ''} alb = ${alpha === 3 ? 'vec3(.30,.27,.22)*smoothstep(.35,.8,nz.g*.6+nz.b*.4)' : 'vec3(.012,.015,.015)'}; rough = .04; met = 0.; nm = vec3(0,0,1); } ${alpha === 3 ? 'else discard;' : ''}
     ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who){ c = vec4(textureLod(uPAlb, vec3(vUv,float(L)), 0.).rgb, textureLod(uPAlb, vec3(vUv,float(L)), min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureLod(uPNrm, vec3(vUv,float(L)), 0.); rough = t.z; if(foliage) alb = mix(alb, textureLod(uPAlb, vec3(vUv,float(L)), 3.).rgb*vCol.rgb, .55); } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
   else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
@@ -144,7 +179,7 @@ void main(){
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.043), s2 = texture(uNoise, vP.zx*.23+.2); float k = smoothstep(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3(1.05), vec3(.62,.59,.55), k*(floorF?.62:.75)); rough = mix(rough, .92, k*.4); }
   }
-  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float at = prop && L>=44 ? mix(.42,.10,smoothstep(2.,8.,dist)) : .5; float sh = clamp((a-at)/(at < .3 ? min(fw,.12) : fw)+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
+  ${alpha === 1 ? `float fw = max(fwidth(a), 1e-3); float at = prop && L>=uWho+3 ? mix(.42,.10,smoothstep(2.,8.,dist)) : .5; float sh = clamp((a-at)/(at < .3 ? min(fw,.12) : fw)+.5, 0., 1.); a = foliage ? mix(sh, min(a*1.25,1.), smoothstep(1.2,3.,flod)) : sh; if(a < .02) discard;` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   float pud = 0.;
   if(floorF && vN.y > .9 && !prop && !decal && (vP.y > -.3 || vP.y < -1.03)){ vec4 w0 = texture(uNoise, vP.xz*.047+.13), w1 = texture(uNoise, vP.xz*.21); float hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-smoothstep(.352,.382,hgt); float damp = 1.-smoothstep(.37,.52,hgt+(w1.b-.5)*.09);
@@ -156,11 +191,11 @@ void main(){
   }
   // up close a person is not a photograph on a shape: pores and fine lines on skin, warp and weft on cloth. Sized in metres from how fast the
   // texture runs over the surface, two neighbouring octaves blended so the grain neither swims nor jumps between patches of the atlas.
-  if(prop && L != 42 && L != 43 && dist < 5. && (sss > .1 || fuzz > .5) && !thin){
+  if(prop && L != uWho+1 && L != uWho+2 && dist < 5. && (sss > .1 || fuzz > .5) && !thin){
     float pm = sqrt(max(dot(ux,ux)+dot(uy,uy),1e-14)/max(dot(dx,dx)+dot(dy,dy),1e-14)), l = log2(1./(pm*(sss > .1 ? .055 : .10))), l0 = floor(l), lf = smoothstep(.25,.75,l-l0), fade = smoothstep(5.,1.6,dist);
     vec3 up = abs(N.y) < .95 ? vec3(0,1,0) : vec3(1,0,0), T1 = normalize(cross(up,N)), B1 = cross(N,T1); vec2 q0 = vUv*exp2(l0), q1 = q0*2.; float e = .006;
     vec4 h0 = mix(texture(uNoise,q0), texture(uNoise,q1), lf), h1 = mix(texture(uNoise,q0+vec2(e,0.)), texture(uNoise,q1+vec2(e,0.)), lf), h2 = mix(texture(uNoise,q0+vec2(0.,e)), texture(uNoise,q1+vec2(0.,e)), lf);
-    if(sss > .1){ vec2 g = vec2(h1.b-h0.b, h2.b-h0.b)*.85 + vec2(h1.g-h0.g, h2.g-h0.g)*.6; N = normalize(N + (T1*g.x+B1*g.y)*fade*sss); alb *= 1.+((h0.b-.5)*.20 + (h0.g-.5)*.16)*fade*sss; rough = clamp(rough + (h0.b-.5)*.22*fade, .3, .9); }
+    if(sss > .1){ vec2 g = vec2(h1.b-h0.b, h2.b-h0.b)*.34 + vec2(h1.g-h0.g, h2.g-h0.g)*.20; N = normalize(N + (T1*g.x+B1*g.y)*fade*sss); alb *= 1.+((h0.b-.5)*.11 + (h0.g-.5)*.10)*fade*sss; rough = clamp(rough + (h0.b-.5)*.16*fade, .3, .9); }
     else { vec2 w = vUv*exp2(l0)*64., fw = fwidth(w), th = sin(w*6.2832)*(1.-smoothstep(.25,.6,max(fw.x,fw.y))); float over = sign(sin(w.x*3.1416)*sin(w.y*3.1416)); N = normalize(N + (T1*th.x*step(0.,over)+B1*th.y*step(over,0.))*.16*fade + (T1*(h1.b-h0.b)+B1*(h2.b-h0.b))*.7*fade); alb *= 1.+((h0.b-.5)*.16+(h0.g-.5)*.12)*fade; }
   }
   vec3 S = uSun.xyz; float ndl = dot(N,S), ngl = dot(normalize(vN),S); if(cloth) ngl = ndl;
@@ -168,34 +203,49 @@ void main(){
   if(vDyn > .5){ E = shE(N)*uMisc.z; bv = 1.; if(vP.y < 2.2 && uEye.y < 40.){ float g = smoothstep(-.1,1.5,vP.y); E *= mix(vec3(.62,.58,.53), vec3(1.10,1.07,1.03), g)*(.86+.14*N.y); } }
   else { if(vPt > .5){ E = vE.rgb*uMisc.x; bv = vE.a; } else { E = pow(texture(uLM, vLm).rgb, vec3(2.6))*uMisc.x; bv = texture(uLV, vLm).r; }
     if(foliage) E = mix(E, shE(N)*.8, .22); else { float q = clamp(lum(shE(N))/max(lum(shE(cloth?N:Nb)),.05), .55, 1.6); E *= mix(1., q, .8); } }
+  if(!thin || cloth) E *= under(vP, normalize(vN), vDyn > .5);
   E = mix(vec3(lum(E)), E, .78)*vec3(1.04,1.,.95); float vis = 0.; if(ngl > 0. || thin) vis = sunVis(vP, foliage ? S*.6 : cloth ? S*2.2+Nb*sign(dot(Nb,S))*1.2 : Nb, clamp(ngl,0.,1.), dist, bv);
   if(!thin) vis *= smoothstep(0., .06, ngl);
   // specular antialiasing: widen the lobe by how fast the normal turns across a pixel
   vec3 dn = fwidth(N); rough = clamp(sqrt(rough*rough + min(.25, dot(dn,dn)*.35)), .045, 1.);
-  bool lock = ${alpha === 1 ? 'prop && L>=44' : 'false'}; if(lock){ sss = 0.; met = 0.; fuzz = 0.; rough = .55; }
-  float ndv = max(dot(N,V), lock ? .45 : 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); if(prop && L>=44 && sss < .1 && rough > .5 && rough < .6) F0 *= .55; vec3 dif = alb*(1.-met);
+  bool lock = ${alpha === 1 ? 'prop && L>=uWho+3' : 'false'}; if(lock || strand){ sss = 0.; met = 0.; fuzz = 0.; rough = .55; }
+  float ndv = max(dot(N,V), lock ? .45 : 1e-3); float nl = max(ndl,0.); vec3 F0 = mix(vec3(.04), alb, met); if(prop && L>=uWho+3 && sss < .1 && rough > .5 && rough < .6) F0 *= .55; vec3 dif = alb*(1.-met);
   vec3 H = normalize(S+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.); float al = rough*rough, al2 = al*al; float D = al2/(PI*pow(nh*nh*(al2-1.)+1.,2.)); float k = al*.5; float G = .25/((nl*(1.-k)+k)*(ndv*(1.-k)+k)); vec3 F = F0+(1.-F0)*pow(1.-vh,5.); if(foliage) F = vec3(.018); if(fuzz > .5) F = vec3(.012)+.05*pow(1.-vh,5.);
+  vec3 hairS = vec3(0.);
   // hair: a broad dull sheen; strands seen edge-on must not flash
-  if(lock) F = vec3(.012);
-  vec3 col = (dif/PI*(1.-F) + min(D*G,lock?1.6:40.)*F)*nl*vis*uSunE.rgb;
+  if(lock || strand) F = vec3(.012);
+  if(strand){ // two lobes along the strand: a pale one off its surface, a warmer, broader one that has been through it
+    vec3 r1 = cross(dy, vN), r2 = cross(vN, dx); vec3 T = normalize(r1*ux.x + r2*uy.x + vec3(1e-9)); float jit = (lum(alb)-.02)*2.; vec3 T1 = normalize(T+Nb0(vN)*(.10+clamp(jit,-.05,.12))), T2 = normalize(T+Nb0(vN)*(-.12+clamp(jit,-.05,.12)));
+    float t1 = dot(T1,H), t2 = dot(T2,H), s1 = pow(max(1.-t1*t1,0.),60.), s2 = pow(max(1.-t2*t2,0.),14.); hairS = (vec3(.030)*s1 + alb*1.1*s2)*smoothstep(-.25,.35,ndl); }
+  vec3 col = (dif/PI*(1.-F) + min(D*G,lock?1.6:40.)*F*(strand?0.:1.))*nl*vis*uSunE.rgb + hairS*vis*uSunE.rgb/PI*2.2;
   if(L==23 && !prop) sss = 1.; if(sss > .1){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.22,.66,.46)/PI*max(wr,0.)*vis*uSunE.rgb*.5*sss; }
   // light creeps round the edge of woven cloth, and its nap catches a little at grazing angles
   if(fuzz > .5){ float wr = clamp((ndl+.22)/1.22,0.,1.); col += dif/PI*(max(wr*wr-nl,0.)*.55+.10*pow(1.-ndv,3.)*nl)*vis*uSunE.rgb; }
   if(trans > 0.){ float bk = foliage ? .35+.65*pow(max(dot(-V,S),0.),3.) : 1.; float tl = max(-ndl,0.)*.8+.2*(foliage?1.:0.); vec3 tc = foliage ? alb*vec3(1.12,1.22,.50) : alb*alb*1.3+alb*.15; col += tc/PI*tl*trans*bk*vis*uSunE.rgb*1.4; }
   col += dif/PI*E;
   vec3 rf = reflect(-V,N); float occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); vec4 rr = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; vec2 ab = vec2(-1.04,1.04)*a4+rr.zw;
-  vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ)*(fuzz > .5 ? .35 : lock ? .22 : 1.);
+  vec3 sp = env(rf, rough)*(F0*ab.x+ab.y)*(glass ? mix(1.,occ,.5) : occ)*(fuzz > .5 ? .35 : lock || strand ? .22 : 1.);
   if(pud > .02 && dist < 70.){ vec2 rip = (texture(uNoise,vP.xz*.9+uEye.w*.012).rg-.5)*.008, fw = normalize(V.xz+1e-4), sd = vec2(-fw.y,fw.x); vec3 rr2 = reflect(-V, normalize(vec3(rip,1.).xzy)); vec4 h2 = vec4(0.);
     for(int i=0;i<3;i++){ vec2 q = rip+(fw*(float(i)-1.)+sd*(i==1?-.35:.18))*.0032; vec4 h = ssr(vP, reflect(-V, normalize(vec3(q,1.).xzy)), .3+.3*float(i)); h2 += vec4(h.rgb/(1.+lum(h.rgb))*h.a, h.a); } h2.rgb /= max(h2.a,1e-3); h2.rgb /= max(1.-lum(h2.rgb),.02); h2.a /= 3.; float fr = .02+.98*pow(1.-max(V.y,0.),5.); vec3 sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, h2.rgb, h2.a*(1.-.85*smoothstep(16.,34.,dist)))*fr, pud); }
   if(glass) sp *= 1.25; if(foliage) sp *= .45;
   col += sp + emit;
+  ${alpha === 3 ? 'if(!prop) discard; float fr1 = .04+.96*pow(1.-ndv,5.); a = clamp(fr1+.10+lum(alb)*.5,0.,1.); col = (dif/PI*nl*vis*uSunE.rgb+dif/PI*E)*.6 + sp + min(D*G,40.)*F*nl*vis*uSunE.rgb; { float am3 = airmass(uEye.y, vP.y, dist); float T3 = exp(-am3); col = mix(haze(-V)*a, col, T3); } col = max(col,0.); o = vec4(col/(1.+lum(col)), a); return;' : ''}
   float am = airmass(uEye.y, vP.y, dist); float T = exp(-am); col = mix(haze(-V), col, T);
   col = max(col, 0.); o = vec4(col/(1.+lum(col)), ${alpha === 0 ? '(vDyn > .5 && dist < 1.3) ? 0. : 1.' : 'a'});
 }`;
 
-export const DEPTH_VS = COMMON + WIND + `
-layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUv; layout(location=5) in uint aMat; uniform int uC; out vec2 vUv; flat out uint vMat;
-void main(){ vUv = aUv; vMat = aMat; gl_Position = uSh[uC]*vec4(sway(aP, aN, aMat>>24),1.); }`;
+// ---- what moving things hide of the sky from the ground they stand on, seen from above; alpha keeps how high each one's underside is
+export const SPOT_VS = COMMON + `layout(location=0) in vec3 aO; layout(location=1) in vec3 aA; layout(location=2) in vec3 aK; uniform vec4 uSpot; out vec2 vQ; flat out vec2 vH; flat out vec3 vK; flat out float vY;
+void main(){ vec2 a = aA.xy; float l = max(length(a),1e-4), b = aA.z; vec2 x = a/l, y = vec2(-x.y,x.x); float r = aK.x > 0. ? aK.x*3. : b*5.; vec2 c = vec2(gl_VertexID&1, gl_VertexID>>1)*2.-1.; vQ = c*(vec2(l,b)+r); vH = vec2(l,b); vK = aK; vY = aO.y-uEye.y;
+  vec2 q = (aO.xz+x*vQ.x+y*vQ.y-uSpot.xy)*uSpot.z; gl_Position = vec4(q*2.-1.,0.,1.); }`;
+export const SPOT_FS = COMMON + `in vec2 vQ; flat in vec2 vH; flat in vec3 vK; flat in float vY; out vec4 o;
+void main(){ float k; if(vK.x <= 0.){ float q = dot(vQ,vQ)/(vH.y*vH.y); k = pow(1.+q,-1.5); } // a ball on a plane, exactly
+  else { vec2 d = abs(vQ)-vH; float s = length(max(d,0.))+min(max(d.x,d.y),0.); k = .5-.5*s/sqrt(s*s+(s > 0. ? vK.x*vK.x : vK.y*vK.y)); k *= smoothstep(vK.x*3.,vK.x*1.2,s); } // a wall of that height; and the slit of light under its belly
+  if(k < .004) discard; o = vec4(vec3(1.-k*vK.z), vY); }`;
+
+export const DEPTH_VS = COMMON + WIND + CAST + `
+uniform int uC; out vec2 vUv; flat out uint vMat;
+void main(){ pose(); vUv = aUv; vMat = aMat; gl_Position = uSh[uC]*vec4(sway(aP, aN, aMat>>24),1.); }`;
 export const DEPTH_FS = COMMON + `void main(){}`;
 export const DEPTHA_FS = COMMON + `in vec2 vUv; flat in uint vMat; uniform sampler2D uFol, uDecal; uniform sampler2DArray uPAlb; void main(){ uint f = vMat>>24; if((f&64u)!=0u){ if(texture(uPAlb,vec3(vUv,float(vMat&255u))).a<.45) discard; return; } if((f&1u)!=0u && texture(uFol,vUv).a<.45) discard; if((f&2u)!=0u && texture(uDecal,vUv).a<.45) discard; }`;
 

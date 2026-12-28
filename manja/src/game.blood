@@ -11,6 +11,7 @@ pub struct Game {
     rig: runner.Rig, amp: f32, fov: f32, cut: bool, seen_deaths: u32
     kp: m.V3, kv: m.V3, kz: f32, caught: f32, burst: u32, wind: f32
     folk: folk.Set, cast: Vec<crowd.Actor>, cars: Vec<traffic.Car>, brush: u32, horn: u32
+    lot: phys.Lot
 }
 
 @export("manja_game_new")
@@ -20,7 +21,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
         lp: rest(true), rp: rest(false)
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
         kp: m.v(2.0, 20.0, -14.0), kv: m.v(0.0, 0.0, 0.0), kz: -9.0, caught: 0.0, burst: 0, wind: 0.0
-        folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0 }
+        folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0, lot: phys.Lot.new() }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
     for _k in 0..nc {
@@ -39,6 +40,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
     life.flocks(g.spots, mut g.bs)
     crowd.settle(g.spots, mut g.cast)
     street.cast(mut g.cast, mut g.cars)
+    clutter.strew(mut g.lot, g.cols)
     std.hot.box_new<Game>(move g)
 }
 
@@ -62,6 +64,7 @@ pub fn tick(h: u64, inp: [f32], dt: f32) {
         g.brush += crowd.live(mut g.cast, g.cars, g.fl, g.folk, mut g.b, g.clock, DT)
         match traffic.drive(mut g.cars, g.cast, mut g.b, DT) { 1 => { g.brush += 1
             g.horn += 1 }, 2 => g.horn += 1, _ => {} }
+        phys.step(mut g.lot, g.cols, mut g.b, g.cast, g.cars, DT)
         after(mut g)
     }
 }
@@ -81,8 +84,8 @@ pub fn peek(h: u64, mut out: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
     defer { std.hot.box_put<Game>(h, move g) }
     let b = g.b
-    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.caught, b.zv, g.brush.to_f32(), g.horn.to_f32(), crowd.knocks(g.clock)]
-    for i in 0..31u64 { out[i] = r[i] }
+    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.caught, b.zv, g.brush.to_f32(), g.horn.to_f32(), crowd.knocks(g.clock), g.lot.count[0].to_f32(), g.lot.count[1].to_f32(), g.lot.count[2].to_f32(), g.lot.count[3].to_f32(), g.lot.loud, g.lot.kicks.to_f32()]
+    for i in 0..37u64 { out[i] = r[i] }
 }
 
 /// The hand model, as packed by tools/folk.py.
@@ -381,11 +384,29 @@ pub fn draw(h: u64, mut out: [f32]) {
     thread(mut g.dyn, g, c)
     life.sky_kites(mut g.dyn, g.fl, c.o, g.clock)
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
+    let n0 = g.dyn.cast
     crowd.show(mut g.dyn, mut g.folk, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0))
+    let n1 = g.dyn.cast
     traffic.show(mut g.dyn, g.folk, g.cars, c.o, c.n.mul(-1.0))
-    let r = [c.o.x, c.o.y, c.o.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.n.x, c.n.y, c.n.z, g.fov, if g.cut { 1.0 } else { 0.0 }, g.b.fade, g.clock, g.dyn.v.len().to_f32(), g.dyn.io.len().to_f32(), g.dyn.ia.len().to_f32()]
-    for i in 0..19u64 { out[i] = r[i] }
+    let n2 = g.dyn.cast
+    phys.show(mut g.dyn, g.folk, g.lot, c.o, c.n.mul(-1.0))
+    let r = [c.o.x, c.o.y, c.o.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.n.x, c.n.y, c.n.z, g.fov, if g.cut { 1.0 } else { 0.0 }, g.b.fade, g.clock, g.dyn.v.len().to_f32(), g.dyn.io.len().to_f32(), g.dyn.ia.len().to_f32(), (n1 - n0).to_f32(), (n2 - n1).to_f32(), (g.dyn.cast - n2).to_f32(), g.dyn.keen, g.dyn.rows.len().to_f32(), g.dyn.draws.len().to_f32(), g.dyn.spots.len().to_f32()]
+    for i in 0..26u64 { out[i] = r[i] }
+    // the more there is to draw, the sooner things are drawn more simply
+    let load = g.dyn.cast.to_f32() / 700000.0
+    if load > 1.05 || load < 0.8 { g.dyn.keen += ((g.dyn.keen / load.sqrt()).clamp(0.4, 1.3) - g.dyn.keen) * (if load > 1.3 { 0.6 } else { 0.06 }) }
     g.cut = false
+}
+@export("manja_game_cast")
+pub fn read_cast(h: u64, mut rows: [f32], mut draws: [u32], mut spots: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    let a = g.dyn.rows[0..rows.len()]
+    for i in 0..a.len() { rows[i] = a[i] }
+    let b = g.dyn.draws[0..draws.len()]
+    for i in 0..b.len() { draws[i] = b[i] }
+    let c = g.dyn.spots[0..spots.len()]
+    for i in 0..c.len() { spots[i] = c[i] }
 }
 @export("manja_game_mesh")
 pub fn read_mesh(h: u64, mut v: [mesh.Vtx], mut idx: [u32]) {
@@ -414,6 +435,7 @@ pub fn reset(h: u64) {
     g.rig = runner.Rig.new(play.spawn(0))
     g.bs.clear()
     life.flocks(g.spots, mut g.bs)
+    g.lot.reset()
 }
 
 @export("manja_game_respawn")

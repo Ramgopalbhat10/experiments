@@ -619,7 +619,7 @@ pub fn streets(mut w: kit.World) {
     }
     for i in 0..13u32 {
         let f = mesh.Fr.yaw(m.v(-48.0 + 8.0 * i.to_f32() + r.r(-2.0, 2.0), 0.0, if (i & 1) == 0 { -126.2 } else { -130.4 }), (if (i & 1) == 0 { 1.57f32 } else { -1.57 }) + r.r(-0.2, 0.2))
-        folk.put(mut w, [folk.AUTO, folk.AUTO, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.BIKE_BLACK][(i % 7).to_u64()], f, 1.0, 0xffffff)
+        folk.put(mut w, [folk.AUTO, folk.GOODS, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.SPORT][(i % 7).to_u64()], f, 1.0, folk.paint([folk.AUTO, folk.GOODS, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.SPORT][(i % 7).to_u64()], i / 3))
     }
     for i in 0..9u32 { w.bulbs(m.v(-60.0 + 14.0 * i.to_f32(), 7.2, -117.3), m.v(-56.0 + 14.0 * i.to_f32(), 7.0, -138.9), 1.0, 26) }
     street.build(mut w)

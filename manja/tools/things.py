@@ -37,18 +37,13 @@ def glb(path):
         nt = m.get('normalTexture'); mats.append(dict(name=m.get('name', ''), c=c, r=r, rough=ro, met=met, n=image(nt) if nt else None, a=m.get('alphaMode', 'OPAQUE')))
     return prims, mats
 T = dict(   # file, drop / keep patterns, length along an axis in metres, turn about y (degrees), triangles near and far
-  bike=dict(drop='ground', size=('z', 1.98), near=11000, far=1300, dull=1.),
-  scooter=dict(size=('z', 1.76), near=9000, far=1100, rough=.45),
-  auto=dict(size=('z', 2.66), turn=180, near=7600, far=1300, tall=1.13),
-  ambassador=dict(size=('x', 4.35), turn=-90, near=9000, far=1200),
   zebu=dict(drop='Object_5', size=('y', 1.52), near=7000, far=900, cow=True),
-  cycle=dict(size=('x', 1.80), turn=90, near=7500, far=900),
   fruit=dict(size=('y', 2.05), near=4800, far=900),
   foodcart=dict(keep='checker', size=('y', 2.05), near=7000, far=1000),
   epole=dict(size=('y', 8.2), near=3400, far=500),
   charpai=dict(size=('x', 1.85), near=3200, far=260),
   postbox=dict(size=('y', 1.45), near=1300, far=250),
-  sack=dict(size=('y', .78), near=700, far=120), sack2=dict(size=('y', .74), near=700, far=120),
+  sack=dict(size=('y', .78), near=3000, far=240), sack2=dict(size=('y', .74), near=3000, far=240),
   trash=dict(size=('z', 2.6), near=5200, far=700, rough=.8),
   tarp=dict(size=('x', .95), near=900, far=140, rough=.45),
   tank=dict(size=('y', 1.55), near=1500, far=300),

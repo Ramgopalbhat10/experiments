@@ -196,3 +196,93 @@ test "a gap wants a run-up" {
         assert b.n.deaths == 1
     }
 }
+
+/// A floor to drop things on, and nobody about.
+priv fn yard() -> Vec<kit.Col> {
+    let v: Vec<kit.Col> = []
+    v.push(kit.Col { lo: m.v(-30.0, -1.0, -30.0), hi: m.v(30.0, 9.0, 30.0) })
+    v
+}
+priv fn settle(mut s: phys.Lot, c: Vec<kit.Col>, mut b: play.Body, n: u32) {
+    let who: Vec<crowd.Actor> = []
+    let cars: Vec<traffic.Car> = []
+    for i in 0..n { phys.step(mut s, c, mut b, who, cars, DT) }
+}
+test "whatever stands on its foot goes on standing, and falls asleep" {
+    let c = yard()
+    let away = play.Body { p: m.v(20.0, 9.0, 20.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run }
+    let s = phys.Lot.new()
+    for k in 0..24u32 {
+        s.put(k, m.v(k.to_f32() * 1.2 - 14.0, 9.0, 0.0), 0.3 * k.to_f32(), 0xffffff)
+        s.b[k.to_u64()].still = 0.0
+    }
+    settle(mut s, c, mut away, 360)
+    for k in 0..24u64 {
+        let b = s.b[k]
+        assert (b.p.x - (k.to_f32() * 1.2 - 14.0)).abs() < 0.03
+        assert b.f.u.y > 0.99
+        assert b.p.y > 9.0 && b.p.y < 9.6
+        assert b.still >= 0.5
+    }
+}
+test "a dropped thing bounces no higher than it fell and comes to rest on the floor" {
+    let c = yard()
+    let away = play.Body { p: m.v(20.0, 9.0, 20.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run }
+    let s = phys.Lot.new()
+    for k in 0..24u32 {
+        s.put(k, m.v(k.to_f32() * 1.2 - 14.0, 10.6, 0.0), 0.3 * k.to_f32(), 0xffffff)
+        let i = k.to_u64()
+        s.b[i].still = 0.0
+        s.b[i].w = m.v(1.7, 0.4, -2.3)
+    }
+    let who: Vec<crowd.Actor> = []
+    let cars: Vec<traffic.Car> = []
+    for t in 0..1200u32 {
+        phys.step(mut s, c, mut away, who, cars, DT)
+        for k in 0..24u64 { assert s.b[k].p.y > 8.99 && s.b[k].p.y < 11.3 }
+    }
+    let up: u32 = 0
+    for k in 0..24u64 { if s.b[k].still >= 0.5 { up += 1 } }
+    assert up >= 23
+    assert s.count[0] + s.count[1] + s.count[2] + s.count[3] > 12
+}
+test "a stack of crates stands until somebody runs into it" {
+    let c = yard()
+    let b = play.Body { p: m.v(0.0, 9.0, 6.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run }
+    let s = phys.Lot.new()
+    for k in 0..4u32 {
+        s.put(phys.CRATE, m.v(0.0, 9.0 + 0.266 * k.to_f32(), 0.0), 0.04 * k.to_f32(), 0xffffff)
+        s.b[k.to_u64()].still = 0.0
+    }
+    settle(mut s, c, mut b, 300)
+    assert s.b[3].p.y > 9.75
+    assert s.b[3].f.u.y > 0.98
+    // straight through it at a run
+    for i in 0..240u32 {
+        b.v = m.v(0.0, 0.0, -7.0)
+        b.p.z -= 7.0 * DT
+        settle(mut s, c, mut b, 1)
+    }
+    settle(mut s, c, mut b, 480)
+    assert s.kicks > 0
+    let far = 0.0f32
+    for k in 0..4u64 {
+        assert s.b[k].p.y < 9.7
+        far = far.max(-s.b[k].p.z)
+    }
+    assert far > 0.8 && far < 16.0
+}
+test "a football runs on, a carton does not" {
+    let c = yard()
+    let away = play.Body { p: m.v(20.0, 9.0, 20.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run }
+    let s = phys.Lot.new()
+    s.put(phys.FOOTBALL, m.v(-2.0, 9.0, 0.0), 0.0, 0xffffff)
+    s.put(phys.CARTON, m.v(2.0, 9.0, 0.0), 0.0, 0xffffff)
+    for i in 0..2u64 {
+        s.b[i].still = 0.0
+        s.b[i].v = m.v(0.0, 0.0, -5.0)
+    }
+    settle(mut s, c, mut away, 360)
+    assert s.b[0].p.z < -5.0
+    assert s.b[1].p.z > -5.0 && s.b[1].p.z < -0.6
+}

@@ -1,6 +1,6 @@
 // Plays what synth.blood renders. One graph: beds (city, wind, cable, slide) + one-shots + two music stems.
 const SR = 44100, BPM = 128, LOOP = 16 * 4 * 60 / BPM;
-const ONE = { step0: [0, .22, 4], step1: [1, .32, 4], step2: [2, .25, 4], land: [3, .7, 3], cloth: [5, .9, 2], wings: [7, 2.6, 1], spring: [12, .8, 1], climb: [13, .6, 2], win: [14, 2.8, 1], horn: [15, .6, 4], knock: [18, .2, 1] }, LOOPS = { slide: [4, 1.5], wind: [6, 7], cable: [8, 2], crowd: [16, 11], engine: [17, 2], city: [9, 14], strings: [10, LOOP], drums: [11, LOOP] };
+const ONE = { step0: [0, .22, 4], step1: [1, .32, 4], step2: [2, .25, 4], land: [3, .7, 3], cloth: [5, .9, 2], wings: [7, 2.6, 1], spring: [12, .8, 1], climb: [13, .6, 2], win: [14, 2.8, 1], horn: [15, .6, 4], knock: [18, .2, 1], plastic: [19, .3, 4], tin: [20, .7, 4], clay: [21, .25, 3], thud: [22, .25, 3] }, LOOPS = { slide: [4, 1.5], wind: [6, 7], cable: [8, 2], crowd: [16, 11], engine: [17, 2], city: [9, 14], strings: [10, LOOP], drums: [11, LOOP] };
 
 export function renderSounds(b) {
   const out = {}, make = (kind, sec, seed) => { const n = Math.round(sec * SR), p = b.alloc(n * 4); b.guard(() => b.x.manja_synth(kind, seed, p, n)); return b.f32(p, n).slice(); };
@@ -38,6 +38,7 @@ export function createAudio(sounds) {
       // the street: voices rise as you come down to it, engines round the monument, somebody always on the horn
       const down = Math.min(1, Math.max(0, (-p[2] - 238) / 22)) * (p[1] < 3 ? 1 : .55); to(beds.crowd.a.gain, .42 * down, .5); to(beds.crowd.f.frequency, p[1] < 3 ? 9000 : 2200, .3); to(beds.engine.a.gain, .20 * down * (p[2] < -300 ? 1 : .6), .6);
       if (up(28)) hit('cloth', .5, .8); if (up(29)) hit('horn', .55, 1, Math.random() * .8 - .4); if (up(30) && down > 0) { const d = Math.hypot(p[0], p[2] + 301); hit('knock', .7 / (1 + d * .12), 1, Math.max(-.7, Math.min(.7, -p[0] * .1))); }
+      ['plastic', 'tin', 'clay', 'thud'].forEach((k, i) => { if (up(31 + i)) hit(k, Math.min(.8, .12 + p[35] * .9), .92 + Math.random() * .2, Math.random() * .6 - .3); });
       if (down > 0) { honk -= dt; if (honk < 0) { honk = 1.6 + Math.random() * 5; hit('horn', .06 + .12 * Math.random() * down, .9 + Math.random() * .25, Math.random() * 1.6 - .8); } }
       // music thickens with momentum and thins when it is lost
       const want = st === 6 ? 0 : Math.min(1, run / 6.5); drive += (want - drive) * Math.min(1, dt * (want > drive ? .55 : .8)); const won = scene === 'end' || st === 7;

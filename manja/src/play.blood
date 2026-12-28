@@ -54,7 +54,7 @@ pub fn spawn(i: u32) -> m.V3 {
 }
 pub fn Body.new() -> Body { Body { p: spawn(0), v: m.v(0.0, 0.0, 0.0), st: Move.Run } }
 
-@inline priv fn top_at(c: kit.Col, z: f32) -> f32 {
+@inline pub fn top_at(c: kit.Col, z: f32) -> f32 {
     if c.dz == 0.0 { return c.hi.y }
     c.hi.y + c.dz * ((c.hi.z - z) / (c.hi.z - c.lo.z)).clamp(0.0, 1.0)
 }

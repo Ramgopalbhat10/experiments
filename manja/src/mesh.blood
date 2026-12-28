@@ -45,6 +45,9 @@ pub struct Mesh {
     pub dens: f32 = 4.0
     pub free: u32 = 0           // lightmap word for new vertices; 0xffffffff marks moving things that are lit by probe
     pub lw: u32 = 4096, pub lh: u32 = 0, pub vt0: u32 = 0
+    pub rows: Vec<f32> = [], pub draws: Vec<u32> = [], pub cast: u32 = 0    // figures the graphics card poses for itself: numbers for each, which triangles, how many corners in all
+    pub spots: Vec<f32> = []    // what moving things hide of the sky from the ground they stand on
+    pub keen: f32 = 1.0             // how far off things are still drawn in full: comes down in a crowd (see game.draw)
 }
 
 /// A local frame: `r` right, `u` up, `n` out of the wall.
@@ -109,6 +112,12 @@ pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32,
 /// A vertex that owns a single lightmap texel.
 @inline pub fn Mesh.vl(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32) -> u32 { me.vert(p, n, u, v, k, g, Ref { chart: NOCHART }) }
 
+/// Something close to the ground: its underside at `p`, half its length along `a`, half its width `b`, how tall it is and how far off the ground
+/// its belly hangs. `k` is how much of it is solid. A height of nothing means a ball of radius `b`.
+pub fn Mesh.spot(mut me: Mesh, p: m.V3, a: m.V3, b: f32, tall: f32, clear: f32, k: f32) {
+    for x in [p.x, p.y, p.z, a.x, a.z, b, tall, clear, k] { me.spots.push(x) }
+}
+
 /// The same for skinned figures, tens of thousands a frame: colour and material word ready made, normal of any length.
 @inline pub fn Mesh.vs(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, col: u32, word: u32) {
     let k = 127.0 / (n.x * n.x + n.y * n.y + n.z * n.z).max(0.000001).sqrt()
@@ -120,6 +129,10 @@ pub fn Mesh.vert(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, k: Mat, g: f32,
 }
 
 pub fn Mesh.reset(mut me: Mesh) {
+    me.rows.clear()
+    me.spots.clear()
+    me.draws.clear()
+    me.cast = 0
     me.v.clear()
     me.r.clear()
     me.charts.clear()

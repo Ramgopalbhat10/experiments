@@ -41,7 +41,7 @@ pub fn build(mut w: kit.World) {
         let x = 5.0 + 0.62 * (c % 6).to_f32() + r.r(-0.05, 0.05) + 0.2 * lay.to_f32()
         let z = -261.2 - 0.86 * (c / 6).to_f32() + r.r(-0.06, 0.06)
         let f = mesh.Fr { o: m.v(x, 0.26 + 0.40 * lay.to_f32(), z), r: m.v(1.0, 0.0, 0.0), u: m.v(0.0, 0.0, 1.0), n: m.v(0.0, -1.0, 0.0) }
-        w.folk.thing(mut w.me, if r.chance(0.5) { folk.SACK } else { folk.SACK2 }, f.moved(0.0, -0.38, 0.0), 1.0, if r.chance(0.3) { 0xe0d0b0 } else { 0xffffff }, 1, 0.0, 0.0)
+        w.folk.thing(mut w.me, if r.chance(0.5) { folk.SACK } else { folk.SACK2 }, f.moved(0.0, -0.38, 0.0), 1.0, if r.chance(0.3) { 0xe0d0b0 } else { 0xffffff }, 0, 0.0, 0.0)
     }
     w.cols.push(kit.Col { lo: m.v(4.6, 0.0, -263.3), hi: m.v(8.7, 0.92, -260.6), kind: kit.SOFT })
 
@@ -83,18 +83,20 @@ pub fn build(mut w: kit.World) {
     w.me.rod(m.v(6.3, 0.0, zc - 0.25), m.v(6.35, 1.2, zc + 0.1), 0.03, 0.03, 6, bam)
     w.me.rod(m.v(6.3, 0.0, zc + 0.55), m.v(6.35, 1.2, zc + 0.2), 0.03, 0.03, 6, bam)
 
+    // what people drop: thick along the kerbs, thin where wheels sweep it aside
+    for i in 0..86u32 {
+        let z = -248.0 - 0.72 * i.to_f32() + r.r(-0.6, 0.6)
+        let s = if r.chance(0.5) { -1.0f32 } else { 1.0 }
+        let up = r.chance(0.35)
+        let x = (if up { r.r(7.7, 8.2) } else { 7.05 - 2.6 * r.f() * r.f() }) * s
+        if z < TRENCH_A + 0.9 && z > TRENCH_B - 0.9 { continue }
+        w.folk.thing(mut w.me, if r.chance(0.5) { folk.LITTER } else { folk.LITTER2 }, mesh.Fr.yaw(m.v(x, if up { 0.162 } else { 0.004 }, z), (if r.chance(0.5) { 1.57 } else { -1.57 }) + r.r(-0.4, 0.4)), r.r(0.8, 1.15), 0xffffff, 0, 0.0, 0.0)
+    }
     // road works: barricades left where they fell
     let bars = [-5.6f32, -277.4, 0.1, 0.0,  -2.9, -277.9, -0.16, 0.0,  5.9, -277.2, 0.35, 0.0,  -4.8, -283.9, 0.2, 0.0,  6.3, -284.3, -0.3, 0.0]
     for i in 0..5u64 { solid(mut w, folk.BARRICADE, m.v(bars[i * 4], 0.0, bars[i * 4 + 1]), bars[i * 4 + 2], 0.98, 0.16, 1.1) }
-    // stuck behind the clash
-    solid(mut w, folk.CAR, m.v(-3.7, 0.0, -296.6), 0.12, 0.85, 2.1, 1.5)
-    solid(mut w, folk.SCOOTER_GREY, m.v(-1.7, 0.0, -295.2), 0.3, 0.32, 0.8, 1.1)
-    // parked along the kerbs
-    solid(mut w, folk.BIKE_BLACK, m.v(6.2, 0.0, -267.6), 0.5, 0.45, 0.8, 1.1)
-    solid(mut w, folk.SCOOTER, m.v(-6.4, 0.0, -266.0), 2.5, 0.45, 0.8, 1.1)
-    solid(mut w, folk.BIKE, m.v(-6.4, 0.0, -267.2), 2.4, 0.45, 0.8, 1.1)
-    solid(mut w, folk.BIKE_RED, m.v(-6.5, 0.0, -268.4), 2.45, 0.45, 0.8, 1.1)
-    solid(mut w, folk.AUTO, m.v(-5.6, 0.0, -262.4), 0.06, 0.75, 1.3, 1.8)
+    // stuck behind the clash, and parked along the kerbs: these are drawn with the traffic, here is only the room they take
+    for i in 0..8u64 { room(mut w, m.v(STOOD[i * 7 + 1], 0.0, STOOD[i * 7 + 2]), STOOD[i * 7 + 3], STOOD[i * 7 + 4], STOOD[i * 7 + 5], STOOD[i * 7 + 6]) }
     solid(mut w, folk.CHAAT, m.v(5.7, 0.0, -304.4), -1.2, 0.9, 1.1, 1.9)
     solid(mut w, folk.FRUIT, m.v(-6.4, 0.0, -306.0), 1.25, 1.0, 1.6, 1.4)
     solid(mut w, folk.POSTBOX, m.v(7.0, 0.16, -289.4), -1.57, 0.25, 0.25, 1.4)
@@ -146,10 +148,18 @@ pub fn build(mut w: kit.World) {
     w.far = far
 }
 
+/// Vehicles nobody is on: which, where, how turned, and how much room they take.
+const STOOD: [f32; 56] = [
+    35.0, -3.7, -296.6, 0.12, 0.85, 2.1, 1.5,   14.0, -1.7, -295.2, 0.3, 0.32, 0.8, 1.1,   36.0, 6.2, -267.6, 0.5, 0.45, 0.8, 1.1,   14.0, -6.4, -266.0, 2.5, 0.45, 0.8, 1.1,
+    13.0, -6.4, -267.2, 2.4, 0.45, 0.8, 1.1,   13.0, -6.5, -268.4, 2.45, 0.45, 0.8, 1.1,   15.0, -5.6, -262.4, 0.06, 0.75, 1.3, 1.8,   38.0, 5.9, -299.9, -0.16, 0.8, 1.7, 1.9,
+]
 /// Put something heavy down and make it an obstacle.
 priv fn solid(mut w: kit.World, id: u32, p: m.V3, yaw: f32, hx: f32, hz: f32, h: f32) {
     let f = mesh.Fr.yaw(p, yaw)
-    folk.put(mut w, id, f, 1.0, 0xffffff)
+    folk.put(mut w, id, f, 1.0, folk.paint(id, w.cols.len().to_u32()))
+    room(mut w, p, yaw, hx, hz, h)
+}
+priv fn room(mut w: kit.World, p: m.V3, yaw: f32, hx: f32, hz: f32, h: f32) {
     let c = std.f32.cos(yaw).abs()
     let s = std.f32.sin(yaw).abs()
     // colliders are boxes along the axes: the smaller of the two overlaps keeps corners from catching
@@ -264,41 +274,89 @@ priv fn shop(mut w: kit.World, o: m.V3, wid: f32, deep: f32, h: f32, mut r: m.Rn
     for i in 0..5u32 { w.prop([4u32, 12, 13, 7, 4][i.to_u64()], f.moved(1.7 + r.r(-0.3, 0.6), 0.12, 0.9 + 1.05 * i.to_f32()).rot(r.r(0.0, 6.0)), 1.0, 0xffffff) }
     folk.still_as(mut w, mesh.Fr.yaw(m.v(o.x + 1.35, 0.12, o.z + 2.6), -1.5708), folk.OLD, crowd.VEND)
     w.me.quad(m.v(o.x + 1.0, h - 0.5, o.z + 1.4), m.v(0.0, 0.0, 1.0), m.v(0.0, 0.05, 0.0), kit.mat(kit.EMIT, 0xfff0d0))
+    w.lamps.push(kit.Lamp { p: m.v(o.x + 1.05, h - 0.52, o.z + 1.4), a: m.v(0.0, 0.0, 1.0), e: m.v(3.0, 2.5, 1.7) })
 }
 
-/// One pavement stall against a wall, facing +z of its frame.
+/// A run of shelf `len` wide filled with goods, out of the pieces in `set`.
+priv fn row(mut w: kit.World, f: mesh.Fr, len: f32, set: [u32], mut r: m.Rng) {
+    if w.folk.figs.len() == 0 { return }
+    let n = (len / 0.84).round().max(1.0)
+    let k = len / (n * 0.86)
+    for i in 0..n.to_u32() {
+        let g = f.moved((i.to_f32() + 0.5 - n * 0.5) * 0.86 * k, 0.0, 0.0)
+        w.folk.thing(mut w.me, set[r.n(set.len().to_u32()).to_u64()], g, k.min(1.12), 0xffffff, 0, 0.0, 0.0)
+    }
+}
+
+/// One pavement stall against a wall, facing +z of its frame. What it says over the door is what it sells.
 priv fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
     // roller shutter or a lit open front behind it, and a painted board over it
     let g = f.moved(0.0, 0.16, 0.0)
+    let name = (g.o.z.abs() * 0.33 + if g.o.x > 0.0 { 3.0 } else { 0.0 }).to_u32() % 8
     let sh = mesh.Mat { wear: 90, reveal: kit.RUST, ..kit.mat(kit.SHUTTER, [0x4a7a9au32, 0x8a9a90, 0xb0a890, 0x3f6a58][r.n(4).to_u64()]) }
-    if r.chance(0.45) { w.me.box(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 0.0, 2.5, 0.0, 0.05, sh, mesh.PZ) } else {
-        w.me.box(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 0.0, 2.5, 0.0, 0.03, kit.mat(kit.DIRTY, 0x6a5844), mesh.PZ)
-        for j in 0..3u32 {
-            w.me.box(g, -wid / 2.0 + 0.15, wid / 2.0 - 0.15, 0.8 + 0.55 * j.to_f32(), 0.83 + 0.55 * j.to_f32(), 0.02, 0.26, kit.mat(kit.PLANK, 0xa88460), mesh.ALL)
-            let x = -wid / 2.0 + 0.28
-            while x < wid / 2.0 - 0.28 {
-                let hh = r.r(0.14, 0.34)
-                let rr = r.r(0.05, 0.10)
-                if r.chance(0.5) { w.me.lathe(g.moved(x, 0.83 + 0.55 * j.to_f32(), 0.15), [rr, 0.0, rr, hh * 0.8, rr * 0.5, hh * 0.9, rr * 0.5, hh, 0.001, hh], 8, kit.plain([0xb89c58u32, 0x9c4a3e, 0x5a7690, 0x6a8662, 0xd8d0c0, 0xa8683a][r.n(6).to_u64()], mesh.GLOSS)) } else { w.me.box(g.moved(x, 0.83 + 0.55 * j.to_f32(), 0.15), -rr, rr, 0.0, hh, -0.07, 0.07, kit.plain([0xb39a5cu32, 0x9a4c42, 0x587492, 0x66845f, 0xd6cebe, 0x8e5270][r.n(6).to_u64()], 0), mesh.SIDES | mesh.PY) }
-                x += rr * 2.0 + r.r(0.02, 0.10)
-            }
+    let open = r.chance(0.74)
+    let half = wid * 0.5 - 0.12
+    if !open { w.me.box(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 0.0, 2.5, 0.0, 0.05, sh, mesh.PZ) } else {
+        let paint = [0xb8c8b4u32, 0xc8b894, 0xa8bcc8, 0xd0c0b0][r.n(4).to_u64()]
+        w.me.box(g, -half - 0.02, half + 0.02, 0.0, 2.5, 0.0, 0.03, mesh.Mat { wear: 60, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, paint) }, mesh.PZ)
+        // the rolled-up shutter, its rails, and the posts of the shelving
+        w.me.lathe(mesh.Fr { o: g.at(-half, 2.42, 0.13), r: g.u.mul(-1.0), u: g.r, n: g.n }, [0.0, 0.0, 0.11, 0.0, 0.11, half * 2.0, 0.0, half * 2.0], 12, sh)
+        for q in [-1.0f32, 1.0] { w.me.box(g, (half * q).min(half * q - 0.05 * q), (half * q).max(half * q - 0.05 * q), 0.0, 2.5, 0.0, 0.34, kit.metal(0x6a7078), mesh.SIDES) }
+        let shelf: [u32] = match name {
+            0 => [folk.REELS, folk.REELS, folk.PACKS]
+            1 => [folk.BANGLES]
+            2 => [folk.JARS, folk.JARS2, folk.PACKS]
+            3 => [folk.PEARLS]
+            4 => [folk.PACKS2, folk.BOTTLES, folk.REELS]
+            5 => [folk.FOLDED]
+            6 => [folk.ATTAR, folk.BOTTLES]
+            _ => [folk.STEEL]
         }
-        w.me.quad(g.at(-0.5, 2.42, 0.32), g.r, g.u.mul(0.05), kit.mat(kit.EMIT, 0xffe8c0))
+        for j in 0..4u32 {
+            let y = 0.55 + 0.46 * j.to_f32()
+            w.me.box(g, -half + 0.05, half - 0.05, y - 0.025, y, 0.02, 0.30, if name == 3 || name == 6 { kit.plain(0xb8bcc0, mesh.GLOSS) } else { kit.mat(kit.PLANK, 0xa88460) }, mesh.PZ | mesh.PY | mesh.NY)
+            if name == 0 && j > 1 { continue }
+            row(mut w, g.moved(0.0, y, 0.155), half * 2.0 - 0.14, shelf, mut r)
+        }
+        if name == 0 { row(mut w, g.moved(0.0, 2.36, 0.33), half * 2.0 - 0.1, [folk.KITES], mut r) }
+        // strings of sachets hang where your head goes
+        if name == 2 || name == 6 || name == 4 && r.chance(0.5) { row(mut w, g.moved(0.0, 2.40, 0.62), half * 1.7, [folk.STRINGS], mut r) }
+        // a tube light, on its batten
+        w.me.box(g, -0.62, 0.62, 2.40, 2.44, 0.34, 0.38, kit.plain(0xe8e8e4, 0), mesh.ALL)
+        w.me.quad(g.at(-0.58, 2.37, 0.385), g.r.mul(1.16), g.u.mul(0.032), kit.mat(kit.EMIT, 0xf2f6ff))
+        w.me.quad(g.at(-0.58, 2.385, 0.345), g.r.mul(1.16), g.n.mul(0.034), kit.mat(kit.EMIT, 0xf2f6ff))
+        w.lamps.push(kit.Lamp { p: g.at(-0.58, 2.35, 0.40), a: g.r.mul(1.16), e: if r.chance(0.3) { m.v(2.6, 2.0, 1.25) } else { m.v(1.9, 2.05, 2.2) } })
     }
     let board = [0xc8302au32, 0x1f4f8a, 0xe8c030, 0x2a7a4a, 0xf0ead8, 0x8a2a5a][r.n(6).to_u64()]
     w.me.cbox(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 2.62, 3.36, 0.0, 0.14, 0.01, mesh.Mat { wear: 40, reveal: kit.RUST, ..kit.mat(kit.ENAMEL, board) })
     let bw = (wid * 0.72).min(2.7)
-    city.sign(mut w, g.moved(-bw * 0.5, 2.99 - bw * 0.094, 0.146), bw, (g.o.z.abs() * 0.33 + if g.o.x > 0.0 { 3.0 } else { 0.0 }).to_u32() % 8)
+    city.sign(mut w, g.moved(-bw * 0.5, 2.99 - bw * 0.094, 0.146), bw, name)
     awn(mut w, g, wid, c, mut r)
     if r.chance(0.75) {
         w.me.cbox(g.moved(0.0, 0.0, 0.85), -wid * 0.38, wid * 0.38, 0.0, 0.62, -0.32, 0.32, 0.02, kit.mat(kit.PLANK, 0xb89878))
-        let goods = r.n(3)
-        for i in 0..5u32 { town.heap(mut w, g.moved((i.to_f32() - 2.0) * wid * 0.155, 0.62, 0.85), goods, true, mut r) }
+        // the counter: the same trade when it is open, a fruit seller's pitch when it is not
+        if open && name != 2 && name != 4 {
+            let t: [u32] = match name {
+                0 => [folk.REELS]
+                1 => [folk.BANGLES]
+                3 => [folk.PEARLS]
+                5 => [folk.FOLDED]
+                6 => [folk.ATTAR]
+                _ => [folk.STEEL]
+            }
+            row(mut w, g.moved(0.0, 0.62, 0.92), wid * 0.74, t, mut r)
+        } else if open {
+            row(mut w, g.moved(-wid * 0.17, 0.62, 0.95), wid * 0.38, [folk.JARS, folk.JARS2], mut r)
+            for i in 0..2u32 { town.heap(mut w, g.moved((i.to_f32() * 0.17 + 0.12) * wid, 0.62, 0.85), 0, true, mut r) }
+        } else {
+            let goods = r.n(3)
+            for i in 0..5u32 { town.heap(mut w, g.moved((i.to_f32() - 2.0) * wid * 0.155, 0.62, 0.85), goods, true, mut r) }
+        }
     }
     let a = g.at(-wid * 0.42, 0.0, 0.5)
     let b = g.at(wid * 0.42, 0.0, 1.2)
     w.cols.push(kit.Col { lo: m.v(a.x.min(b.x), 0.0, a.z.min(b.z)), hi: m.v(a.x.max(b.x), 0.95, a.z.max(b.z)), kind: kit.WOOD })
-    if r.chance(0.7) { folk.still(mut w, g.moved(r.r(-0.5, 0.5) * wid * 0.6, 0.0, 0.34), if r.chance(0.6) { crowd.VEND } else { crowd.CALL }) }
+    if r.chance(0.7) { folk.still(mut w, g.moved(r.r(-0.5, 0.5) * wid * 0.6, 0.0, 0.42), if r.chance(0.6) { crowd.VEND } else { crowd.CALL }) }
     if r.chance(0.5) { w.prop([12u32, 4, 8, 13][r.n(4).to_u64()], g.moved(wid * 0.44, 0.0, 1.1).rot(r.r(0.0, 6.0)), 1.0, 0xffffff) }
 }
 /// Its cloth, stretched from the wall to two poles at the kerb.
@@ -350,8 +408,13 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     let r = m.Rng { s: 77 }
     // the clash: a bike on its side against an auto, and everyone has an opinion
     let crash = m.v(-1.6, 0.6, -288.6)
+    for i in 0..8u64 {
+        let n = traffic.put(mut cars, STOOD[i * 7].to_u32(), traffic.PARKED, STOOD[i * 7 + 1], STOOD[i * 7 + 2], STOOD[i * 7 + 3], 0.0) - 1
+        // on their stands, wheels turned any way they were left; the room they take is the city's business
+        cars[n.to_u64()] = traffic.Car { r: 0.1, steer: r.r(-0.32, 0.32), spin: r.r(0.0, 6.0), ..cars[n.to_u64()] }
+    }
     traffic.put(mut cars, folk.AUTO, traffic.PARKED, -2.7, -289.6, 0.5, 0.0)
-    traffic.put(mut cars, folk.BIKE_RED, traffic.DOWN, -1.0, -287.8, 1.25, 0.0)
+    traffic.put(mut cars, folk.BIKE, traffic.DOWN, -1.0, -287.8, 1.25, 0.0)
     pair(mut v, mut r, folk.SHIRT, folk.POLO, crowd.QUARREL, 0.35, -288.9, -0.25, -287.0)
     see(mut v, mut r, folk.TEE, crowd.FILM, 1.9, -289.5, m.v(0.0, 1.2, -288.0))
     see(mut v, mut r, folk.POLICE, crowd.AUDIENCE, 1.35, -287.1, m.v(0.0, 1.4, -288.0))
@@ -444,13 +507,13 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
 
     // evening traffic round the monument, one every so often
     for i in 0..9u32 {
-        let id = [folk.AUTO, folk.BIKE_BLACK, folk.SCOOTER, folk.AUTO, folk.CAR_WHITE, folk.BIKE, folk.AUTO, folk.SCOOTER_GREY, folk.BIKE_RED][i.to_u64()]
+        let id = [folk.AUTO, folk.SPORT, folk.SCOOTER, folk.AUTO, folk.CAR, folk.BIKE, folk.AUTO, folk.HATCH, folk.GOODS][i.to_u64()]
         let turn = i.to_f32() / 9.0 * std.f32.TAU + r.r(-0.12, 0.12)
-        let wide = if id == folk.CAR_WHITE || id == folk.AUTO { 23.4f32 } else { 21.2 }
+        let wide = if !traffic.two(id) { 23.4f32 } else { 21.2 }
         let c = traffic.put(mut cars, id, traffic.RING, std.f32.sin(turn) * wide, town.MINAR_Z + std.f32.cos(turn) * wide, turn - 1.5708, 5.4)
         cars[(c - 1).to_u64()] = traffic.Car { ring: wide, ..cars[(c - 1).to_u64()] }
         let who = [folk.SHIRT, folk.TEE, folk.POLO, folk.KURTA][r.n(4).to_u64()]
         ride(mut v, mut r, who, c, 1)
-        if i % 3 != 2 && id != folk.CAR_WHITE { ride(mut v, mut r, if id == folk.AUTO { folk.KAMEEZ } else { folk.SARI2 }, c, if id == folk.AUTO { 2 } else { 3 }) }
+        if i % 3 != 2 && (id == folk.AUTO || traffic.two(id)) { ride(mut v, mut r, if id == folk.AUTO { folk.KAMEEZ } else { folk.SARI2 }, c, if id == folk.AUTO { 2 } else { 3 }) }
     }
 }

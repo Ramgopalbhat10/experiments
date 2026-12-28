@@ -209,7 +209,7 @@ priv fn putter(mut out: [f32], mut r: m.Rng) {
 
 /// kind: 0 step on concrete, 1 step on sheet metal, 2 step on wood, 3 landing, 4 slide loop, 5 cloth,
 /// 6 wind loop, 7 wings, 8 cable loop, 9 city loop, 10 strings, 11 drums, 12 spring, 13 climb, 14 catch,
-/// 15 horn, 16 crowd loop, 17 engine loop, 18 bat on ball
+/// 15 horn, 16 crowd loop, 17 engine loop, 18 bat on ball, 19 plastic, 20 tin, 21 clay, 22 something soft
 @export("manja_synth")
 pub fn render(kind: u32, seed: u32, mut out: [f32]) {
     let r = m.Rng { s: 7919 * (seed + 1) + kind * 131 }
@@ -221,6 +221,23 @@ pub fn render(kind: u32, seed: u32, mut out: [f32]) {
     if kind == 10 { music(mut out, 0, mut r) } else if kind == 11 { music(mut out, 1, mut r) } else if kind == 15 { horn(mut out, seed, mut r) } else if kind == 16 { murmur(mut out, mut r) } else if kind == 17 { putter(mut out, mut r) } else if kind == 18 {
         for i in 0..n { let t = i.to_f32() / SR
             out[i] = (std.f32.sin(t * 470.0 * std.f32.TAU) * 0.7 + std.f32.sin(t * 1130.0 * std.f32.TAU) * 0.4) * std.f32.exp(-t * 75.0) + white(mut r) * 0.6 * std.f32.exp(-t * 400.0) }
+    } else if kind >= 19 {
+        // a thing knocked: a handful of tones that have nothing to do with one another, each dying at its own pace
+        let q = ((kind - 19) * 5).to_u64()
+        let hz = [205.0f32, 468.0, 905.0, 1630.0, 2480.0,  640.0, 1490.0, 2710.0, 4130.0, 6050.0,  790.0, 1720.0, 2960.0, 4400.0, 5900.0,  84.0, 151.0, 236.0, 390.0, 610.0]
+        let die = [30.0f32, 40.0, 58.0, 84.0, 120.0,  8.5, 10.5, 14.0, 21.0, 32.0,  46.0, 58.0, 76.0, 95.0, 120.0,  34.0, 44.0, 60.0, 80.0, 100.0]
+        let puff = [0.35f32, 0.22, 0.30, 0.75][(kind - 19).to_u64()]
+        let size = r.r(0.82, 1.22)
+        for k in 0..5u64 {
+            let w = hz[q + k] * size * r.r(0.96, 1.04) * std.f32.TAU
+            let a = r.r(0.45, 1.0) / (1.0 + 0.5 * k.to_f32())
+            let d = die[q + k] * r.r(0.85, 1.15)
+            for i in 0..n { let t = i.to_f32() / SR
+                out[i] += std.f32.sin(t * w) * a * std.f32.exp(-t * d) * 0.45 }
+        }
+        for i in 0..n { let t = i.to_f32() / SR
+            let _ = f.run(white(mut r), if kind == 22 { 420.0 } else { 2100.0 }, 0.9)
+            out[i] += (f.bd + f.lo * 0.6) * puff * std.f32.exp(-t * (if kind == 22 { 38.0 } else { 160.0 })) }
     } else if kind <= 2 {
         // heel then toe, grit in between
         let body = [78.0f32, 118.0, 96.0][kind.to_u64()] * r.r(0.9, 1.12)

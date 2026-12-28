@@ -1,0 +1,475 @@
+/// Loose things: whatever is light enough to be kicked, knocked over or driven into. Rigid bodies with corners, weight, grip and bounce, a hundred and twenty times a second.
+namespace phys
+
+pub const FIRST: u32 = 47       // their figures, in the order of tools/folk_pack.mjs
+pub const CHAIR: u32 = 0
+pub const CRATE: u32 = 1
+pub const POT: u32 = 2
+pub const BRASS: u32 = 3
+pub const JERRY: u32 = 4
+pub const TYRE: u32 = 5
+pub const CARTON: u32 = 6
+pub const BASKET: u32 = 7
+pub const FOOTBALL: u32 = 8
+pub const TIN: u32 = 9
+pub const GALLON: u32 = 10
+pub const STOOL: u32 = 11
+pub const JUG: u32 = 12
+pub const CAN: u32 = 13
+pub const LIME: u32 = 14
+pub const ONION: u32 = 15
+pub const FRUIT: u32 = 16
+pub const BAG: u32 = 17
+pub const BUCKET: u32 = 18
+pub const WATER: u32 = 19
+pub const CONE: u32 = 20
+pub const MUG: u32 = 21
+pub const COCONUT: u32 = 22
+pub const THALI: u32 = 23
+
+const SQUARE: u32 = 0
+const ROUND: u32 = 1
+const BALL: u32 = 2
+
+pub const PLASTIC: u32 = 0
+pub const METAL: u32 = 1
+pub const CLAY: u32 = 2
+pub const SOFT: u32 = 3
+
+/// Half its size, kilos, how much its foot (`r0`) and rim (`r1`) are narrower than its middle, how low its weight sits, grip, bounce, and the note it gives.
+@derive(Copy)
+pub struct Kind { pub h: m.V3, pub kg: f32, pub shape: u32, pub r0: f32 = 1.0, pub r1: f32 = 1.0, pub low: f32 = 0.0, pub mu: f32 = 0.45, pub e: f32 = 0.25, pub note: u32 = 0 }
+
+pub fn kind(k: u32) -> Kind {
+    match k {
+        CHAIR => Kind { h: m.v(0.30, 0.44, 0.30), kg: 2.6, shape: SQUARE, low: 0.05, mu: 0.40, e: 0.28 },
+        CRATE => Kind { h: m.v(0.149, 0.132, 0.204), kg: 1.5, shape: SQUARE, low: 0.03, mu: 0.38, e: 0.30 },
+        POT => Kind { h: m.v(0.132, 0.111, 0.132), kg: 2.2, shape: ROUND, r0: 0.70, low: 0.01, mu: 0.55, e: 0.12, note: CLAY },
+        BRASS => Kind { h: m.v(0.140, 0.145, 0.140), kg: 1.9, shape: ROUND, low: 0.02, mu: 0.35, e: 0.30, note: METAL },
+        JERRY => Kind { h: m.v(0.134, 0.159, 0.170), kg: 1.3, shape: SQUARE, r1: 0.7, mu: 0.40, e: 0.25 },
+        TYRE => Kind { h: m.v(0.30, 0.082, 0.30), kg: 7.5, shape: ROUND, r0: 0.94, r1: 0.94, mu: 0.75, e: 0.45, note: SOFT },
+        CARTON => Kind { h: m.v(0.180, 0.150, 0.245), kg: 0.9, shape: SQUARE, mu: 0.50, e: 0.08, note: SOFT },
+        BASKET => Kind { h: m.v(0.191, 0.058, 0.147), kg: 0.4, shape: SQUARE, mu: 0.50, e: 0.15, note: SOFT },
+        FOOTBALL => Kind { h: m.v(0.110, 0.110, 0.110), kg: 0.43, shape: BALL, mu: 0.60, e: 0.66, note: SOFT },
+        TIN => Kind { h: m.v(0.057, 0.090, 0.077), kg: 0.35, shape: SQUARE, mu: 0.35, e: 0.32, note: METAL },
+        GALLON => Kind { h: m.v(0.080, 0.125, 0.062), kg: 0.25, shape: SQUARE, r1: 0.6, low: 0.02, mu: 0.40, e: 0.35 },
+        STOOL => Kind { h: m.v(0.19, 0.218, 0.19), kg: 3.2, shape: SQUARE, r1: 0.95, low: -0.05, mu: 0.45, e: 0.20, note: CLAY },
+        JUG => Kind { h: m.v(0.095, 0.144, 0.095), kg: 1.2, shape: ROUND, r1: 0.6, low: 0.03, mu: 0.35, e: 0.30, note: METAL },
+        CAN => Kind { h: m.v(0.062, 0.075, 0.062), kg: 0.18, shape: ROUND, mu: 0.35, e: 0.36, note: METAL },
+        LIME => Kind { h: m.v(0.029, 0.029, 0.029), kg: 0.07, shape: BALL, mu: 0.55, e: 0.30, note: SOFT },
+        ONION => Kind { h: m.v(0.040, 0.040, 0.040), kg: 0.15, shape: BALL, mu: 0.55, e: 0.18, note: SOFT },
+        FRUIT => Kind { h: m.v(0.045, 0.045, 0.045), kg: 0.25, shape: BALL, mu: 0.55, e: 0.22, note: SOFT },
+        BAG => Kind { h: m.v(0.22, 0.24, 0.20), kg: 3.0, shape: SQUARE, r0: 0.85, r1: 0.45, low: 0.09, mu: 0.70, e: 0.02, note: SOFT },
+        BUCKET => Kind { h: m.v(0.155, 0.138, 0.155), kg: 0.8, shape: ROUND, r0: 0.72, mu: 0.38, e: 0.34 },
+        WATER => Kind { h: m.v(0.135, 0.247, 0.135), kg: 1.6, shape: ROUND, r1: 0.35, low: 0.04, mu: 0.40, e: 0.38 },
+        CONE => Kind { h: m.v(0.20, 0.350, 0.20), kg: 2.4, shape: SQUARE, r1: 0.16, low: 0.22, mu: 0.60, e: 0.25 },
+        MUG => Kind { h: m.v(0.058, 0.059, 0.058), kg: 0.10, shape: ROUND, r0: 0.8, mu: 0.38, e: 0.36 },
+        COCONUT => Kind { h: m.v(0.092, 0.095, 0.092), kg: 1.5, shape: BALL, mu: 0.60, e: 0.15, note: CLAY },
+        _ => Kind { h: m.v(0.150, 0.012, 0.150), kg: 0.22, shape: ROUND, r0: 0.88, mu: 0.30, e: 0.35, note: METAL },
+    }
+}
+
+@derive(Copy)
+pub struct Body {
+    pub k: u32, pub tint: u32 = 0xffffff, pub size: f32 = 1.0
+    pub p: m.V3                     // where its weight is
+    pub f: mesh.Fr                  // which way it is turned
+    pub v: m.V3 = m.V3 {}, pub w: m.V3 = m.V3 {}
+    pub still: f32 = 9.0            // how long it has lain quiet; asleep after half a second
+    pub gone: bool = false
+}
+const NONE: u32 = 0xffffffff
+/// Where two things press on one another: `n` points at `a`.
+@derive(Copy)
+struct Hit { a: u32, b: u32, ra: m.V3, rb: m.V3, n: m.V3, s: m.V3, t: m.V3, vs: m.V3, aim: f32, mn: f32, ms: f32, mt: f32, mu: f32, jn: f32 = 0.0, js: f32 = 0.0, jt: f32 = 0.0, in0: f32 = 0.0 }
+
+pub struct Lot { pub b: Vec<Body>, home: Vec<Body>, hits: Vec<Hit>, pts: Vec<m.V3>, was: Vec<m.V3>, pub count: [u32; 4], pub loud: f32, quiet: [f32; 4], pub kicks: u32 }
+pub fn Lot.new() -> Lot { Lot { b: [], home: [], hits: [], pts: [], was: [], count: [0, 0, 0, 0], loud: 0.0, quiet: [0.0, 0.0, 0.0, 0.0], kicks: 0 } }
+
+const SLEEP: f32 = 0.5
+
+/// Stand one on its foot at `foot`.
+pub fn Lot.put(mut s: Lot, k: u32, foot: m.V3, yaw: f32, tint: u32) {
+    let q = kind(k)
+    s.b.push(Body { k, tint, p: foot.add(m.v(0.0, q.h.y - q.low, 0.0)), f: mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), yaw) })
+}
+/// Lay it on its side.
+pub fn Lot.lay(mut s: Lot, k: u32, foot: m.V3, yaw: f32, tint: u32) {
+    let q = kind(k)
+    let f = mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), yaw)
+    s.b.push(Body { k, tint, p: foot.add(m.v(0.0, q.h.x, 0.0)), f: mesh.Fr { r: f.u.mul(-1.0), u: f.r, ..f } })
+}
+/// This is how it was before anybody came.
+pub fn Lot.keep(mut s: Lot) {
+    s.home.clear()
+    for x in s.b { s.home.push(x) }
+}
+pub fn Lot.reset(mut s: Lot) {
+    s.b.clear()
+    for x in s.home { s.b.push(x) }
+}
+
+/// The middle of the shape: the weight hangs `low` under it.
+@inline priv fn mid(b: Body, q: Kind) -> m.V3 { b.p.mad(b.f.u, q.low) }
+/// Inverse inertia times a vector.
+priv fn spun(b: Body, q: Kind, x: m.V3) -> m.V3 {
+    let a = q.h
+    let i = if q.shape == BALL { let k = 0.5 * q.kg * a.x * a.x
+        m.v(k, k, k) } else if q.shape == ROUND { let s = q.kg * (0.32 * a.x * a.x + 0.38 * a.y * a.y)
+        m.v(s, 0.62 * q.kg * a.x * a.x, s) } else { let k = q.kg * 0.42
+        m.v(k * (a.y * a.y + a.z * a.z), k * (a.x * a.x + a.z * a.z), k * (a.x * a.x + a.y * a.y)) }
+    b.f.r.mul(x.dot(b.f.r) / i.x).mad(b.f.u, x.dot(b.f.u) / i.y).mad(b.f.n, x.dot(b.f.n) / i.z)
+}
+/// The points it can stand on: eight corners, or four on each rim starting from the lowest.
+priv fn corners(b: Body, q: Kind, wide: f32, mut out: Vec<m.V3>) {
+    out.clear()
+    let c = mid(b, q)
+    if q.shape == BALL {
+        out.push(c)
+        return
+    }
+    let a = b.f.r
+    let d = b.f.n
+    if q.shape == ROUND {
+        // straight down as far as the rim goes
+        let g = m.v(0.0, -1.0, 0.0).mad(b.f.u, b.f.u.y)
+        if g.len() > 0.04 {
+            a = g.norm()
+            d = a.cross(b.f.u)
+        }
+        for e in 0..2u32 {
+            let y = if e == 0 { -q.h.y } else { q.h.y }
+            let r = q.h.x * wide * (if e == 0 { q.r0 } else { q.r1 })
+            for s in [1.0f32, -1.0] {
+                out.push(c.mad(b.f.u, y).mad(a, r * s))
+                out.push(c.mad(b.f.u, y).mad(d, r * s))
+            }
+        }
+        // the belly, if it is wider than both
+        if q.r0 < 1.0 && q.r1 < 1.0 { out.push(c.mad(a, q.h.x)) }
+        return
+    }
+    for e in 0..2u32 {
+        let y = if e == 0 { -q.h.y } else { q.h.y }
+        let r = wide * (if e == 0 { q.r0 } else { q.r1 })
+        for s in [1.0f32, -1.0] {
+            out.push(c.mad(b.f.u, y).mad(a, q.h.x * r * s).mad(d, q.h.z * r))
+            out.push(c.mad(b.f.u, y).mad(a, q.h.x * r * s).mad(d, -q.h.z * r))
+        }
+    }
+}
+/// How deep a ball of radius `rad` at `x` is in the body, and which way is out.
+priv fn into(b: Body, q: Kind, x: m.V3, rad: f32) -> (f32, m.V3) {
+    let e = x.sub(mid(b, q))
+    if q.shape == BALL {
+        let l = e.len()
+        return (q.h.x + rad - l, if l > 0.0001 { e.mul(1.0 / l) } else { m.v(0.0, 1.0, 0.0) })
+    }
+    let l = m.v(e.dot(b.f.r), e.dot(b.f.u), e.dot(b.f.n))
+    // narrower towards the foot and the rim
+    let k = 1.0f32
+    let t = (l.y / q.h.y).clamp(-1.0, 1.0)
+    k = if t < 0.0 { 1.0 + (q.r0 - 1.0) * -t } else { 1.0 + (q.r1 - 1.0) * t }
+    if q.shape == ROUND {
+        let r = (l.x * l.x + l.z * l.z).sqrt()
+        let side = r - q.h.x * k
+        let top = l.y.abs() - q.h.y
+        let o = if r > 0.0001 { b.f.r.mul(l.x / r).mad(b.f.n, l.z / r) } else { b.f.r }
+        let u = b.f.u.mul(l.y.signum())
+        if side > 0.0 && top > 0.0 { let d = (side * side + top * top).sqrt()
+            return (rad - d, o.mul(side / d).mad(u, top / d)) }
+        return if side > top { (rad - side, o) } else { (rad - top, u) }
+    }
+    let ax = l.x.abs() - q.h.x * k
+    let ay = l.y.abs() - q.h.y
+    let az = l.z.abs() - q.h.z * k
+    let n = b.f.r.mul(l.x.signum() * ax.max(0.0)).mad(b.f.u, l.y.signum() * ay.max(0.0)).mad(b.f.n, l.z.signum() * az.max(0.0))
+    let d = n.len()
+    if d > 0.00001 { return (rad - d, n.mul(1.0 / d)) }
+    // resting on its top or hung under its foot, however near the edge
+    if ay > -0.035 && e.y.abs() > e.dot(b.f.r).abs() * 0.8 && ax.max(az) > -0.05 { return (rad - ay, b.f.u.mul(l.y.signum())) }
+    if ax > ay && ax > az { (rad - ax, b.f.r.mul(l.x.signum())) } else if ay > az { (rad - ay, b.f.u.mul(l.y.signum())) } else { (rad - az, b.f.n.mul(l.z.signum())) }
+}
+/// How far a corner at `x` is in one of the city's boxes, and which way is out.
+priv fn sunk(c: kit.Col, x: m.V3, rad: f32) -> (f32, m.V3) {
+    let top = play.top_at(c, x.z)
+    let up = m.v(0.0, 1.0, 0.0)
+    let a = x.x - c.lo.x
+    let b = c.hi.x - x.x
+    let d = x.z - c.lo.z
+    let e = c.hi.z - x.z
+    let side = a.min(b).min(d).min(e)
+    if x.y >= top {
+        if side >= 0.0 { return (rad - (x.y - top), up) }
+        // over an edge
+        let q = m.v(x.x - x.x.clamp(c.lo.x, c.hi.x), x.y - top, x.z - x.z.clamp(c.lo.z, c.hi.z))
+        let l = q.len()
+        return (rad - l, if l > 0.0001 { q.mul(1.0 / l) } else { up })
+    }
+    if x.y < c.lo.y - rad { return (-1.0, up) }
+    // just under the top belongs to the top, whatever is nearer
+    if side >= 0.0 && top - x.y < (side + 0.02).max(0.10) { return (rad + top - x.y, up) }
+    if side == a { (rad + a, m.v(-1.0, 0.0, 0.0)) } else if side == b { (rad + b, m.v(1.0, 0.0, 0.0)) } else if side == d { (rad + d, m.v(0.0, 0.0, -1.0)) } else { (rad + e, m.v(0.0, 0.0, 1.0)) }
+}
+
+const DT: f32 = 0.008333333
+/// `d` deep at `x`, out along `n`, against something moving at `vs` unless that is another body.
+priv fn Lot.touch(mut s: Lot, a: u32, b: u32, x: m.V3, n: m.V3, d: f32, vs: m.V3, mu: f32, e: f32) {
+    let p = s.b[a.to_u64()]
+    let kp = kind(p.k)
+    let ra = x.sub(p.p)
+    let t = if n.y.abs() < 0.9 { n.cross(m.v(0.0, 1.0, 0.0)).norm() } else { n.cross(m.v(1.0, 0.0, 0.0)).norm() }
+    let u = n.cross(t)
+    let mn = 1.0 / kp.kg + ra.cross(n).dot(spun(p, kp, ra.cross(n)))
+    let mt = 1.0 / kp.kg + ra.cross(t).dot(spun(p, kp, ra.cross(t)))
+    let ms = 1.0 / kp.kg + ra.cross(u).dot(spun(p, kp, ra.cross(u)))
+    let rel = p.v.add(p.w.cross(ra)).sub(vs)
+    let rb = m.v(0.0, 0.0, 0.0)
+    if b != NONE {
+        let q = s.b[b.to_u64()]
+        let kq = kind(q.k)
+        rb = x.sub(q.p)
+        mn += 1.0 / kq.kg + rb.cross(n).dot(spun(q, kq, rb.cross(n)))
+        mt += 1.0 / kq.kg + rb.cross(t).dot(spun(q, kq, rb.cross(t)))
+        ms += 1.0 / kq.kg + rb.cross(u).dot(spun(q, kq, rb.cross(u)))
+        rel = rel.sub(q.v.add(q.w.cross(rb)))
+    }
+    let vn = rel.dot(n)
+    // out of it gently; not yet in it: no faster than would just touch; and off again if it came hard
+    let aim = if d < 0.0 { d / DT } else { ((d - 0.002).max(0.0) * 14.0).min(1.6) }
+    if vn < -0.55 { aim = aim.max(-vn * e) }
+    s.hits.push(Hit { a, b, ra, rb, n, s: t, t: u, vs, aim, mn: 1.0 / mn, ms: 1.0 / mt, mt: 1.0 / ms, mu, in0: vn })
+}
+
+@inline priv fn awake(b: Body) -> bool { b.still < SLEEP && !b.gone }
+@inline priv fn reach(k: Kind) -> f32 { k.h.len() + k.low.abs() }
+
+/// Somebody or something that will not be stopped by it: an upright post at `c`, `r` thick, from its foot to `top`, moving at `vs`.
+priv fn Lot.shove(mut s: Lot, i: u64, c: m.V3, r: f32, top: f32, vs: m.V3) -> bool {
+    let b = s.b[i]
+    let q = kind(b.k)
+    let e = m.v(b.p.x - c.x, 0.0, b.p.z - c.z)
+    let l = r + reach(q)
+    if e.x.abs() > l || e.z.abs() > l || b.p.y - reach(q) > c.y + top || b.p.y + reach(q) < c.y { return false }
+    let x = m.v(c.x, b.p.y.clamp(c.y + 0.04, c.y + top), c.z)
+    let (d, n) = into(b, q, x, r)
+    if d <= 0.0 { return false }
+    // level with it: a foot goes through, not over or under
+    let h = m.v(-n.x, 0.0, -n.z)
+    let o = if h.len() > 0.2 { h.norm() } else { e.norm() }
+    let v = vs.mul(14.0 / (14.0 + q.kg))
+    if !awake(b) && v.dot(o) < 0.05 && d < 0.02 { return false }
+    s.b[i].still = 0.0
+    // the toe gets under light things
+    let lift = if q.kg < 1.0 { 0.16f32 } else { 0.07 }
+    s.touch(i.to_u32(), NONE, x.mad(o, r - d * 0.5), o, d.min(0.05), v.add(m.v(0.0, v.len() * lift, 0.0)), 0.35, 0.10)
+    v.dot(o) > 0.8
+}
+
+/// One step for all of them.
+pub fn step(mut s: Lot, cols: Vec<kit.Col>, mut b: play.Body, who: Vec<crowd.Actor>, cars: Vec<traffic.Car>, dt: f32) {
+    s.hits.clear()
+    for i in 0..4u64 { s.quiet[i] = (s.quiet[i] - dt).max(0.0) }
+    let fresh = s.was.len() != who.len()
+    if fresh {
+        s.was.clear()
+        for a in who { s.was.push(a.now) }
+    }
+    let low = b.p.z < -190.0
+    let n = s.b.len()
+    let kicked = false
+    for i in 0..n {
+        let x = s.b[i]
+        if x.gone { continue }
+        let q = kind(x.k)
+        // who walks into it
+        let dx = x.p.x - b.p.x
+        let dz = x.p.z - b.p.z
+        if dx * dx + dz * dz < 1.6 && b.st != play.Move.Down && b.st != play.Move.Zip {
+            let top = if b.st == play.Move.Slide { 0.45f32 } else { 1.1 }
+            if s.shove(i, m.v(b.p.x, b.p.y, b.p.z), 0.19, top, b.v) { kicked = true }
+        }
+        if low && x.p.y < 1.6 && x.p.z < -240.0 && dx * dx + dz * dz < 3600.0 {
+            for j in 0..who.len() {
+                let a = who[j]
+                if a.seat > 0 || a.r <= 0.0 || (a.now.x - x.p.x).abs() > 0.8 || (a.now.z - x.p.z).abs() > 0.8 { continue }
+                let v = a.now.sub(s.was[j]).mul(1.0 / dt)
+                let l = v.len()
+                let _k = s.shove(i, a.now, 0.17 * a.size, 1.0, if l > 4.0 { v.mul(4.0 / l) } else { v })
+            }
+            for c in cars {
+                if c.how == traffic.DOWN || (c.now.x - x.p.x).abs() > 2.6 || (c.now.z - x.p.z).abs() > 2.6 { continue }
+                let f = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+                for t in [-1.0f32, 0.0, 1.0] { let _k = s.shove(i, c.now.mad(f, c.half * t).add(m.v(0.0, 0.08, 0.0)), c.r * 0.92, 0.9, f.mul(c.v)) }
+            }
+        }
+        x = s.b[i]
+        if !awake(x) { continue }
+        // falling, the air, and what it stands on
+        x.v = x.v.mul(1.0 - 0.10 * dt).add(m.v(0.0, -9.81 * dt, 0.0))
+        x.w = x.w.mul(1.0 - 0.35 * dt)
+        s.b[i] = x
+        let l = reach(q) + 0.03
+        corners(x, q, 1.0, mut s.pts)
+        let rad = if q.shape == BALL { q.h.x } else { 0.0f32 }
+        let zero = m.v(0.0, 0.0, 0.0)
+        for c in cols {
+            if x.p.x + l < c.lo.x || x.p.x - l > c.hi.x || x.p.z + l < c.lo.z || x.p.z - l > c.hi.z || x.p.y - l > c.hi.y + c.dz.max(0.0) || x.p.y + l < c.lo.y { continue }
+            for j in 0..s.pts.len() {
+                let g = s.pts[j]
+                if g.x < c.lo.x - rad || g.x > c.hi.x + rad || g.z < c.lo.z - rad || g.z > c.hi.z + rad { continue }
+                let (d, o) = sunk(c, g, rad)
+                if d > -0.01 && d < 0.6 { s.touch(i.to_u32(), NONE, g.mad(o, -rad), o, d, zero, (q.mu * 0.8).sqrt() * 0.9, q.e) }
+            }
+        }
+        if x.p.y < l && (x.p.z > street.TRENCH_A || x.p.z < street.TRENCH_B) {
+            for j in 0..s.pts.len() { let g = s.pts[j]
+                if g.y - rad < 0.01 { s.touch(i.to_u32(), NONE, g.add(m.v(0.0, -rad, 0.0)), m.v(0.0, 1.0, 0.0), rad - g.y, zero, (q.mu * 0.8).sqrt() * 0.9, q.e) } }
+        }
+        // and one another
+        for j in 0..n {
+            if j == i { continue }
+            let y = s.b[j]
+            if y.gone || j < i && awake(y) { continue }
+            let qy = kind(y.k)
+            let far = reach(q) + reach(qy)
+            let e = x.p.sub(y.p)
+            if e.x.abs() > far || e.y.abs() > far || e.z.abs() > far || e.dot(e) > far * far { continue }
+            let mu = (q.mu * qy.mu).sqrt()
+            let bounce = q.e.min(qy.e)
+            let hit = false
+            corners(x, q, 0.93, mut s.pts)
+            for g in 0..s.pts.len() { let z = s.pts[g]
+                let (d, o) = into(y, qy, z, rad)
+                if d > -0.004 { hit = true
+                    s.touch(i.to_u32(), j.to_u32(), z.mad(o, -rad), o, d.min(0.08), zero, mu, bounce) } }
+            let ry = if qy.shape == BALL { qy.h.x } else { 0.0f32 }
+            if q.shape != BALL || qy.shape != BALL {
+                corners(y, qy, 0.93, mut s.pts)
+                for g in 0..s.pts.len() { let z = s.pts[g]
+                    let (d, o) = into(x, q, z, ry)
+                    if d > -0.004 { hit = true
+                        s.touch(i.to_u32(), j.to_u32(), z.mad(o, -ry), o.mul(-1.0), d.min(0.08), zero, mu, bounce) } }
+            }
+            // a sleeper is woken by a knock, not by a breath
+            if hit && !awake(y) && (x.v.sub(y.v).len() > 0.12 || x.w.len() > 0.6) { s.b[j].still = 0.0 }
+        }
+    }
+    for j in 0..who.len() { s.was[j] = who[j].now }
+    if kicked { s.kicks += 1 }
+    if s.hits.len() == 0 { move_all(mut s, dt)
+        return }
+    for _k in 0..7u32 {
+        for h in 0..s.hits.len() {
+            let c = s.hits[h]
+            let a = s.b[c.a.to_u64()]
+            let ka = kind(a.k)
+            let two = c.b != NONE
+            let o = if two { s.b[c.b.to_u64()] } else { a }
+            let ko = kind(o.k)
+            let rel = a.v.add(a.w.cross(c.ra)).sub(c.vs)
+            if two { rel = rel.sub(o.v.add(o.w.cross(c.rb))) }
+            let j0 = c.jn
+            c.jn = (c.jn + (c.aim - rel.dot(c.n)) * c.mn).max(0.0)
+            let p = c.n.mul(c.jn - j0)
+            // grip holds up to its share of the load
+            let most = c.mu * c.jn
+            let s0 = c.js
+            let t0 = c.jt
+            c.js = c.js - rel.dot(c.s) * c.ms
+            c.jt = c.jt - rel.dot(c.t) * c.mt
+            let g = (c.js * c.js + c.jt * c.jt).sqrt()
+            if g > most { let k = most / g
+                c.js *= k
+                c.jt *= k }
+            p = p.mad(c.s, c.js - s0).mad(c.t, c.jt - t0)
+            a.v = a.v.mad(p, 1.0 / ka.kg)
+            a.w = a.w.add(spun(a, ka, c.ra.cross(p)))
+            s.b[c.a.to_u64()] = a
+            if two && awake(o) {
+                o.v = o.v.mad(p, -1.0 / ko.kg)
+                o.w = o.w.sub(spun(o, ko, c.rb.cross(p)))
+                s.b[c.b.to_u64()] = o
+            }
+            s.hits[h] = c
+        }
+    }
+    // what it sounds like
+    for h in 0..s.hits.len() {
+        let c = s.hits[h]
+        if c.in0 > -0.7 || c.jn < 0.05 { continue }
+        let a = s.b[c.a.to_u64()]
+        let q = kind(a.k)
+        let t = q.note.to_u64()
+        if s.quiet[t] > 0.0 { continue }
+        let d = a.p.sub(b.p).len()
+        let v = ((-c.in0 - 0.4) * 0.22).min(1.0) * (0.35 + 0.65 * (q.kg * 0.5).min(1.0)) / (1.0 + 0.16 * d)
+        if v < 0.03 { continue }
+        s.quiet[t] = 0.055 + 0.05 * (1.0 - v)
+        s.count[t] += 1
+        s.loud = v
+    }
+    move_all(mut s, dt)
+}
+priv fn move_all(mut s: Lot, dt: f32) {
+    for i in 0..s.b.len() {
+        let x = s.b[i]
+        if !awake(x) { continue }
+        let v = x.v.len()
+        if v > 16.0 { x.v = x.v.mul(16.0 / v) }
+        let w = x.w.len()
+        if w > 38.0 { x.w = x.w.mul(38.0 / w) }
+        x.p = x.p.mad(x.v, dt)
+        let r = x.f.r.mad(x.w.cross(x.f.r), dt).norm()
+        let u = x.f.u.mad(x.w.cross(x.f.u), dt)
+        u = u.mad(r, -u.dot(r)).norm()
+        x.f = mesh.Fr { o: x.f.o, r, u, n: r.cross(u) }
+        let q = kind(x.k)
+        // balls lose their roll to the ground
+        if q.shape == BALL { x.w = x.w.mul(1.0 - 0.55 * dt) }
+        x.still = if x.v.dot(x.v) + x.w.dot(x.w) * q.h.x * q.h.x < 0.004 { x.still + dt } else { 0.0 }
+        if x.still >= SLEEP {
+            x.v = m.v(0.0, 0.0, 0.0)
+            x.w = m.v(0.0, 0.0, 0.0)
+        }
+        if x.p.y < -3.0 { x.gone = true }
+        s.b[i] = x
+    }
+}
+
+pub fn show(mut me: mesh.Mesh, set: folk.Set, s: Lot, eye: m.V3, fwd: m.V3) {
+    if set.figs.len() == 0 { return }
+    let l = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
+    for c in s.b {
+        if c.gone { continue }
+        let d = c.p.sub(eye)
+        let far = d.len()
+        let ahead = (d.x * fwd.x + d.z * fwd.z) / l
+        let side = (d.z * fwd.x - d.x * fwd.z) / l
+        let q = kind(c.k)
+        if far > 12.0 + 95.0 * q.h.len() || far > 3.0 && (ahead < -2.0 || side.abs() > 2.5 + 1.3 * ahead.max(0.0)) { continue }
+        let foot = mid(c, q).mad(c.f.u, -q.h.y)
+        let k = far / ((0.4 + q.h.len()) * me.keen)
+        set.thing(mut me, FIRST + c.k, mesh.Fr { o: foot, ..c.f }, c.size, c.tint, if k < 14.0 { 0 } else if k < 34.0 { 1 } else if k < 70.0 { 2 } else { 3 }, 0.0, 0.0)
+        if far < 26.0 { below(mut me, mid(c, q), c.f, q) }
+    }
+}
+
+/// The sky it hides from the ground: a ball, or the box it fills seen from above.
+priv fn below(mut me: mesh.Mesh, o: m.V3, f: mesh.Fr, q: Kind) {
+    if q.shape == BALL {
+        me.spot(o.sub(m.v(0.0, q.h.x, 0.0)), m.v(q.h.x, 0.0, 0.0), q.h.x, 0.0, 0.0, 1.0)
+        return
+    }
+    // the axis nearest to upright is its height; the other two are what it stands on
+    let ax = [f.r.mul(q.h.x), f.u.mul(q.h.y), f.n.mul(q.h.z)]
+    let up = [f.r.y.abs(), f.u.y.abs(), f.n.y.abs()]
+    let i = if up[1] >= up[0] && up[1] >= up[2] { 1u64 } else if up[0] >= up[2] { 0u64 } else { 2u64 }
+    let a = ax[(i + 1) % 3]
+    let b = ax[(i + 2) % 3]
+    let low = ax[0].y.abs() + ax[1].y.abs() + ax[2].y.abs()
+    let round: f32 = if q.shape == ROUND { 0.86 } else { 0.96 }
+    // a cone's foot is wide, a chair's four are not
+    let solid: f32 = if q.h.y > 0.40 && q.r1 == 1.0 { 0.55 } else { 0.95 }
+    me.spot(o.sub(m.v(0.0, low, 0.0)), m.v(a.x, 0.0, a.z).mul(round), (b.x * b.x + b.z * b.z).sqrt() * round, (low * 1.3).min(0.5), if solid < 0.9 { 0.3f32 } else { 0.012f32 }, solid)
+}

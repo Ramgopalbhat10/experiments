@@ -8,18 +8,23 @@ pub struct Tri { pub p: m.V3, pub a: m.V3, pub b: m.V3, pub mat: u32 }
 @derive(Copy)
 pub struct Hit { pub t: f32, pub id: u32, pub back: bool }
 
+/// A tube light `a` long from `p`, as bright as `e` a metre below it.
+@derive(Copy)
+pub struct Lamp { pub p: m.V3, pub a: m.V3, pub e: m.V3 }
+
 pub struct Scene {
     pub tris: Vec<Tri>, pub nodes: Vec<Node>
     pub alb: Vec<m.V3>          // per triangle
     pub sky: Vec<f32>, pub sw: u32, pub sh: u32
     pub sun: m.V3, pub esun: m.V3
+    pub lamps: Vec<Lamp>
 }
 
 const LEAF: u32 = 4
 const THIN: u32 = 1
 const LEAFY: u32 = 2
 
-pub fn Scene.new() -> Scene { Scene { tris: [], nodes: [], alb: [], sky: [], sw: 1, sh: 1, sun: m.v(0.0, 1.0, 0.0), esun: m.v(0.0, 0.0, 0.0) } }
+pub fn Scene.new() -> Scene { Scene { tris: [], nodes: [], alb: [], sky: [], sw: 1, sh: 1, sun: m.v(0.0, 1.0, 0.0), esun: m.v(0.0, 0.0, 0.0), lamps: [] } }
 
 @inline priv fn at(me: mesh.Mesh, i: u32) -> m.V3 {
     let p = me.v[i.to_u64()]
@@ -280,6 +285,23 @@ priv fn hemi(n: m.V3, u1: f32, u2: f32) -> m.V3 {
 
 @derive(Copy)
 pub struct Lit { pub e: m.V3, pub vis: f32, pub ok: bool }
+/// What the lamps near `p` throw on it, straight.
+priv fn lamplight(s: Scene, p: m.V3, n: m.V3, mut r: m.Rng) -> m.V3 {
+    let e = m.v(0.0, 0.0, 0.0)
+    for l in s.lamps {
+        let c = l.p.mad(l.a, 0.5).sub(p)
+        if c.x.abs() > 7.0 || c.z.abs() > 7.0 || c.y.abs() > 6.0 { continue }
+        let q = l.p.mad(l.a, r.f())
+        let v = q.sub(p)
+        let d = v.len().max(0.05)
+        let w = v.mul(1.0 / d)
+        let k = n.dot(w)
+        if k <= 0.0 { continue }
+        if trace(s, p, w, d - 0.02, true, mut r).id != 0xffffffff { continue }
+        e = e.mad(l.e, k / (d * d + 0.04))
+    }
+    e
+}
 
 /// Indirect irradiance and sun visibility at a surface point.
 pub fn light(s: Scene, p: m.V3, n: m.V3, both: bool, spp: u32, mut r: m.Rng) -> Lit {
@@ -318,6 +340,10 @@ pub fn light(s: Scene, p: m.V3, n: m.V3, both: bool, spp: u32, mut r: m.Rng) -> 
                 let k = c / std.f32.PI
                 e = m.v(e.x + thr.x * s.esun.x * k, e.y + thr.y * s.esun.y * k, e.z + thr.z * s.esun.z * k)
             }
+            if s.lamps.len() > 0 {
+                let l = lamplight(s, q, hn, mut r)
+                e = m.v(e.x + thr.x * l.x / std.f32.PI, e.y + thr.y * l.y / std.f32.PI, e.z + thr.z * l.z / std.f32.PI)
+            }
             if b >= 1 {
                 let c = thr.x.max(thr.y).max(thr.z)
                 if r.f() > c { break }
@@ -327,10 +353,17 @@ pub fn light(s: Scene, p: m.V3, n: m.V3, both: bool, spp: u32, mut r: m.Rng) -> 
             d = hemi(hn, r.f(), r.f())
         }
     }
+    // lamps are part of what is baked: seen straight from here, and off the walls above
+    let direct = m.v(0.0, 0.0, 0.0)
+    if s.lamps.len() > 0 {
+        let k: u32 = if spp > 20 { 6 } else { 2 }
+        for _i in 0..k { direct = direct.add(lamplight(s, o0, n, mut r)) }
+        direct = direct.mul(1.0 / k.to_f32())
+    }
     let ns: u32 = if spp > 20 { 12 } else { 6 }
     let v: u32 = 0
     if both || n.dot(s.sun) > 0.0 { for i in 0..ns { if trace(s, if both { p.mad(s.sun, 0.02) } else { o0 }, sunward(s, mut r), 1e9, true, mut r).id == 0xffffffff { v += 1 } } }
-    Lit { e: e.mul(std.f32.PI / tot.to_f32()), vis: v.to_f32() / ns.to_f32(), ok: bad * 5 < tot }
+    Lit { e: e.mul(std.f32.PI / tot.to_f32()).add(direct), vis: v.to_f32() / ns.to_f32(), ok: bad * 5 < tot }
 }
 
 priv fn keep(mut out: [f32], o: u64, l: Lit) {

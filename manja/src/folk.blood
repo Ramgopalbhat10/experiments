@@ -55,10 +55,10 @@ pub const PALMS: u32 = 31
 pub const BANYAN: u32 = 32
 pub const SAND: u32 = 33
 pub const RUBBLE: u32 = 34
-pub const BIKE_RED: u32 = 35
-pub const BIKE_BLACK: u32 = 36
-pub const SCOOTER_GREY: u32 = 37
-pub const CAR_WHITE: u32 = 38
+pub const HATCH: u32 = 35
+pub const SPORT: u32 = 36
+pub const PANI: u32 = 37
+pub const GOODS: u32 = 38
 pub const RUNNER: u32 = 39
 // and the rest of the crowd
 pub const GRANDPA: u32 = 40
@@ -68,8 +68,24 @@ pub const TRACK: u32 = 43
 pub const POLICE: u32 = 44
 pub const GIRL2: u32 = 45
 pub const JEANS: u32 = 46
+// 47 to 70 are the things that get kicked about (phys.blood); then what the shops sell, by the 84 cm of shelf
+pub const PACKS: u32 = 71
+pub const PACKS2: u32 = 72
+pub const JARS: u32 = 73
+pub const JARS2: u32 = 74
+pub const BOTTLES: u32 = 75
+pub const ATTAR: u32 = 76
+pub const STRINGS: u32 = 77     // hangs from its origin
+pub const STEEL: u32 = 78
+pub const FOLDED: u32 = 79
+pub const BANGLES: u32 = 80
+pub const KITES: u32 = 81       // hangs from its origin
+pub const REELS: u32 = 82
+pub const PEARLS: u32 = 83
+pub const LITTER: u32 = 84      // and what is left of it on the ground
+pub const LITTER2: u32 = 85
 
-pub fn person(fig: u32) -> bool { fig < BIKE || fig > RUNNER }
+pub fn person(fig: u32) -> bool { fig < BIKE || fig > RUNNER && fig <= JEANS }
 pub fn child(fig: u32) -> bool { fig >= BOY && fig <= GIRL || fig == GIRL2 }
 pub fn elder(fig: u32) -> bool { fig == OLD || fig == GRANDPA || fig == GRANNY }
 /// 0 for him, 1 for her: every clip but the last few was captured once for each.
@@ -137,7 +153,6 @@ pub const KEEPER: u32 = 108
 /// The clip as this body plays it.
 pub fn his(fig: u32, clip: u32) -> u32 { if clip < KITE { clip + sex(fig) } else { clip } }
 
-const FIRST: u32 = 15       // texture layers before the figures': the scanned props
 
 pub fn Set.new() -> Set { Set { fl: [], ix: [], figs: [], clips: [], parent: [], bone: [], turn: [], q: [], under: [] } }
 
@@ -157,7 +172,7 @@ pub fn Set.load(mut s: Set, fl: [f32], ix: [u32], t: [u32]) {
         o += 1
     }
     for _i in 0..t[1] {
-        s.figs.push(Fig { near: lod(t, o), mid: lod(t, o + 5), far: lod(t, o + 10), tiny: lod(t, o + 15), j: t[o + 20], layer: FIRST + t[o + 21] })
+        s.figs.push(Fig { near: lod(t, o), mid: lod(t, o + 5), far: lod(t, o + 10), tiny: lod(t, o + 15), j: t[o + 20], layer: t[o + 21] })
         o += 22
     }
     for _i in 0..t[2] {
@@ -434,94 +449,68 @@ priv fn pick(f: Fig, detail: u32) -> Lod { match detail { 0 => f.near, 1 => f.mi
 
 priv fn index(mut me: mesh.Mesh, s: Set, l: Lod, base: u32) {
     for x in s.ix[l.i.to_u64()..(l.i + l.ni).to_u64()] { me.io.push(base + x) }
-    for x in s.ix[(l.i + l.ni).to_u64()..(l.i + l.ni + l.na).to_u64()] { me.ia.push(base + x) }
+    // glass that is built into the street is not looked through: it goes with what is solid
+    let pane = me.free != 0xffffffff && s.fl[l.v.to_u64() + 6] >= 8.0
+    for x in s.ix[(l.i + l.ni).to_u64()..(l.i + l.ni + l.na).to_u64()] { if pane { me.io.push(base + x) } else { me.ia.push(base + x) } }
 }
 
-/// One leg as cloth sees it: joints at rest, and the bones that carry them.
-@derive(Copy)
-struct Limb { h: m.V3, k: m.V3, a: m.V3, th: mesh.Fr, ca: mesh.Fr }
-priv fn limb(s: Set, b: [mesh.Fr], j: u64, i: u64) -> Limb {
-    Limb { h: joint(s, j, i), k: joint(s, j, i + 1), a: joint(s, j, i + 2), th: b[i], ca: b[i + 1] }
-}
 priv fn joint(s: Set, j: u64, i: u64) -> m.V3 { m.v(s.fl[j + i * 3], s.fl[j + i * 3 + 1], s.fl[j + i * 3 + 2]) }
-/// The middle of the leg at rest height `y`.
-priv fn Limb.mid(l: Limb, y: f32) -> m.V3 {
-    if y > l.k.y { l.h.lerp(l.k, (l.h.y - y) / (l.h.y - l.k.y)) } else { l.k.lerp(l.a, (l.k.y - y) / (l.k.y - l.a.y)) }
+@inline priv fn four(mut r: Vec<f32>, a: m.V3, w: f32) {
+    r.push(a.x)
+    r.push(a.y)
+    r.push(a.z)
+    r.push(w)
+}
+priv fn dyed(mut r: Vec<f32>, c: u32) { four(mut r, m.v(((c >> 16) & 255).to_f32() / 255.0, ((c >> 8) & 255).to_f32() / 255.0, (c & 255).to_f32() / 255.0), 0.0) }
+/// A bone as three lines of a matrix, seen from the street.
+priv fn turned(mut r: Vec<f32>, f: mesh.Fr, b: mesh.Fr, size: f32) {
+    let o = f.at(b.o.x * size, b.o.y * size, b.o.z * size)
+    let x = f.dir(b.r).mul(size)
+    let y = f.dir(b.u).mul(size)
+    let z = f.dir(b.n).mul(size)
+    four(mut r, m.v(x.x, y.x, z.x), o.x)
+    four(mut r, m.v(x.y, y.y, z.y), o.y)
+    four(mut r, m.v(x.z, y.z, z.z), o.z)
+}
+/// Which triangles go with the numbers just begun.
+priv fn send(mut me: mesh.Mesh, l: Lod) {
+    me.draws.push((me.rows.len() / 4).to_u32())
+    me.draws.push(l.i)
+    me.draws.push(l.ni)
+    me.draws.push(l.na)
+    me.cast += l.nv
 }
 
-/// Stamp a figure in the pose left by `pose`. `detail`: 0 near, 1 across the street, 2 far, 3 in the crowd at the end of it.
+/// Where a posed figure keeps the sky off the ground: under each sole, round the legs, and under the seat when that is low.
+pub fn Set.tread(s: Set, mut me: mesh.Mesh, f: mesh.Fr, size: f32, legs: bool) {
+    for i in [4u64, 8] {
+        let a = s.turn[i].o
+        let t = s.turn[i + 1].o
+        let d = t.sub(a)
+        let l = (d.x * d.x + d.z * d.z).max(0.0001).sqrt()
+        let w = f.dir(m.v(d.x / l, 0.0, d.z / l))
+        let c = f.at((a.x + t.x) * 0.5 * size, (a.y - 0.088).min(t.y - 0.018) * size, (a.z + t.z) * 0.5 * size)
+        me.spot(c.mad(w, 0.012), w.mul(0.135 * size), 0.046 * size, 0.10, 0.006, 0.92)
+    }
+    if !legs { return }
+    let h = s.turn[1].o
+    let a = s.turn[4].o.lerp(s.turn[8].o, 0.5)
+    me.spot(f.at((a.x * 0.7 + h.x * 0.3) * size, 0.0, (a.z * 0.7 + h.z * 0.3) * size), f.r.mul(0.16 * size), 0.13 * size, 0.42, 0.35, 0.55)
+    me.spot(f.at(h.x * size, (h.y - 0.13) * size, h.z * size), f.r.mul(0.20 * size), 0.17 * size, 0.30, 0.02, 0.85)
+}
+
+/// Post a figure in the pose left by `pose`; the skin is moved by the card (`pose` in web/shaders.js). `detail`: 0 near, 1 across the street, 2 far, 3 in the crowd at the end of it.
 pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: Dress, detail: u32) {
     let g = s.figs[fig.to_u64()]
-    let l = pick(g, detail)
-    let k = mesh.Mat { layer: g.layer, tint: 0xffffff, wear: 0, flags: mesh.PROP }
-    let dye = [0xffffffu32, m.hex(d.top) & 0xffffff, m.hex(d.low) & 0xffffff, m.hex(d.acc) & 0xffffff, 0xffffff, 0xffffff]
-    let base = me.v.len().to_u32()
-    // clothes lie on one page of the picture, head and hair on the next
-    let word = [k.word(), mesh.Mat { layer: g.layer + 1, ..k }.word()]
-    // bones turned to the street's axes, about the feet, so that a vertex is moved once
-    let feet = mesh.Fr { o: m.v(0.0, 0.0, 0.0), ..f }
-    let bone = [mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0); 64]
-    for i in 0..s.parent.len() {
-        let b = s.bone[i]
-        bone[i] = mesh.Fr { o: feet.at(b.o.x * size, b.o.y * size, b.o.z * size), r: f.dir(b.r).mul(size), u: f.dir(b.u).mul(size), n: f.dir(b.n).mul(size) }
-    }
-    let left = limb(s, bone, g.j.to_u64(), 2)
-    let right = limb(s, bone, g.j.to_u64(), 6)
-    let pel = bone[1]
-    let gap = 1.0 / (0.10 * size * size)
-    let all = s.fl[l.v.to_u64()..(l.v + l.nv * 12).to_u64()]
-    for j in 0..l.nv {
-        let q = all[j.to_u64() * 12..j.to_u64() * 12 + 12]
-        let x = q[0]
-        let y = q[1]
-        let z = q[2]
-        let nx = q[3]
-        let ny = q[4]
-        let nz = q[5]
-        let id = q[9].to_u32()
-        let w0 = q[10]
-        let w1 = q[11]
-        let b0 = bone[(id & 63).to_u64()]
-        let p = b0.at(x, y, z)
-        let n = b0.dir(m.v(nx, ny, nz))
-        if w0 > 1.5 {
-            // cloth off the hips: its front rides on whichever leg is ahead, its back on the one behind
-            let rn = m.v(nx, ny, nz)
-            let b1 = bone[((id >> 6) & 63).to_u64()]
-            let t = w0 - 2.0
-            p = p.mul(w1).mad(b1.at(x, y, z), 1.0 - w1)
-            n = n.mul(w1).mad(b1.dir(rn), 1.0 - w1)
-            let ml = left.mid(y)
-            let mr = right.mid(y)
-            let c = 0.72 * std.f32.smoothstep(left.k.y + 0.07, left.k.y - 0.07, y)
-            let al = left.th.at(ml.x, ml.y, ml.z).lerp(left.ca.at(ml.x, ml.y, ml.z), c)
-            let ar = right.th.at(mr.x, mr.y, mr.z).lerp(right.ca.at(mr.x, mr.y, mr.z), c)
-            let ahead = (al.sub(ar).dot(pel.n) * gap).clamp(-1.0, 1.0)
-            let zn = ((z - (ml.z + mr.z) * 0.5) / 0.13).clamp(-1.0, 1.0)
-            let kl = std.f32.smoothstep(-0.5, 0.5, x / 0.22 + 1.5 * ahead * zn)
-            let dn = std.f32.smoothstep(left.h.y + 0.04, left.h.y - 0.22, y)
-            let pl = left.th.at(x, y, z).lerp(left.ca.at(x, y, z), c)
-            let pr = right.th.at(x, y, z).lerp(right.ca.at(x, y, z), c)
-            let nl = left.th.dir(rn).lerp(left.ca.dir(rn), c)
-            let nr = right.th.dir(rn).lerp(right.ca.dir(rn), c)
-            p = p.lerp(pel.at(x, y, z).lerp(pr.lerp(pl, kl), dn), t)
-            n = n.lerp(pel.dir(rn).lerp(nr.lerp(nl, kl), dn), t)
-        } else if w0 < 0.99 {
-            let b1 = bone[((id >> 6) & 63).to_u64()]
-            let b2 = bone[((id >> 12) & 63).to_u64()]
-            let w2 = 1.0 - w0 - w1
-            p = p.mul(w0).mad(b1.at(x, y, z), w1)
-            n = n.mul(w0).mad(b1.dir(m.v(nx, ny, nz)), w1)
-            if w2 > 0.004 {
-                p = p.mad(b2.at(x, y, z), w2)
-                n = n.mad(b2.dir(m.v(nx, ny, nz)), w2)
-            }
-        }
-        let u = q[6]
-        let who = u.floor().to_u64()
-        me.vs(p.add(f.o), n, u, q[7], dye[std.num.min<u64>(who & 7, 5)], word[(who >> 3) & 1])
-    }
-    index(mut me, s, l, base)
+    send(mut me, pick(g, detail))
+    let j = g.j.to_u64()
+    four(mut me.rows, m.v(g.layer.to_f32(), 1.0 / (0.10 * size * size), 1.0), 0.0)
+    dyed(mut me.rows, d.top)
+    dyed(mut me.rows, d.low)
+    dyed(mut me.rows, d.acc)
+    // hip, knee and ankle at rest, left and right: long skirts ride on them
+    for i in [2u64, 3, 4, 6, 7, 8] { four(mut me.rows, joint(s, j, i), 0.0) }
+    for i in 0..s.parent.len() { turned(mut me.rows, f, s.bone[i], size) }
 }
 
 /// Stamp a thing. Its joints are the steering head, the front axle and the back one; what belongs to them turns with `steer` and `spin`.
@@ -530,9 +519,13 @@ pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tin
     let g = s.figs[fig.to_u64()]
     let l = pick(g, detail)
     let k = mesh.Mat { layer: g.layer, tint: m.hex(tint), wear: 0, flags: mesh.PROP }
+    // what comes out of the garage has two pages of picture, and says itself where its paint takes the dye
+    let word = [k.word(), mesh.Mat { layer: g.layer + 1, ..k }.word(), mesh.Mat { wear: 255, ..k }.word(), mesh.Mat { layer: g.layer + 1, wear: 255, ..k }.word()]
+    let dye = m.hex(tint) & 0xffffff
+    let moving = me.free == 0xffffffff
     let base = me.v.len().to_u32()
     let still = mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0)
-    let part = [still, still, still, still]
+    let part = [still, still, still, still, still, still, still, still]
     if steer != 0.0 || spin != 0.0 {
         let head = joint(s, g.j.to_u64(), 1)
         let fa = joint(s, g.j.to_u64(), 2)
@@ -548,13 +541,32 @@ pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tin
         part[2] = mesh.Fr { o: part[1].at(fa.x - c.x, fa.y - c.y, fa.z - c.z), r: bars.dir(w.r), u: bars.dir(w.u), n: bars.dir(w.n) }
         let e = w.dir(ba)
         part[3] = mesh.Fr { o: ba.sub(e), ..w }
+        // four wheels: the front two steer each about itself
+        for i in 4..6u64 {
+            let c = joint(s, g.j.to_u64(), i + 1)
+            let up = swing(still, m.v(0.0, 1.0, 0.0), steer)
+            let t = mesh.Fr { r: up.dir(w.r), u: up.dir(w.u), n: up.dir(w.n), ..still }
+            part[i] = mesh.Fr { o: c.sub(t.dir(c)), ..t }
+        }
+    }
+    if moving {
+        send(mut me, l)
+        four(mut me.rows, m.v(g.layer.to_f32(), 0.0, 0.0), 0.0)
+        for _i in 0..3u32 { dyed(mut me.rows, tint) }
+        for _i in 0..6u32 { four(mut me.rows, m.v(0.0, 0.0, 0.0), 0.0) }
+        for i in 0..8u64 { turned(mut me.rows, f, part[i], size) }
+        return
     }
     for j in 0..l.nv {
         let q = (l.v + j * 12).to_u64()
         let u = s.fl[q + 6]
-        let leaf = u >= 4.0
-        let b = part[s.fl[q + 9].to_u64() & 3]
+        let b = part[s.fl[q + 9].to_u64() & 7]
         let p = b.at(s.fl[q], s.fl[q + 1], s.fl[q + 2])
+        if u >= 8.0 {
+            me.vs(f.at(p.x * size, p.y * size, p.z * size), f.dir(b.dir(m.v(s.fl[q + 3], s.fl[q + 4], s.fl[q + 5]))), u, s.fl[q + 7], dye | 0xff000000, word[(u.to_u64() >> 3) & 3])
+            continue
+        }
+        let leaf = u >= 4.0
         me.vl(f.at(p.x * size, p.y * size, p.z * size), f.dir(b.dir(m.v(s.fl[q + 3], s.fl[q + 4], s.fl[q + 5]))).norm(), u, s.fl[q + 7], mesh.Mat { flags: if leaf { mesh.PROP | mesh.FOLIAGE } else { mesh.PROP }, wind: if leaf { 0.35 } else { 0.0 }, ..k }, 0.0)
     }
     index(mut me, s, l, base)
@@ -595,4 +607,15 @@ pub fn someone(mut r: m.Rng, kids: f32) -> u32 {
 /// Somebody belongs here, about something (see crowd.blood). They are not built into the city: they live.
 pub fn still(mut w: kit.World, f: mesh.Fr, role: u32) { still_as(mut w, f, 63, role) }
 pub fn still_as(mut w: kit.World, f: mesh.Fr, fig: u32, role: u32) { w.spots.push(kit.Spot { p: f.o, kind: 64 + role + fig * 64, a: std.f32.atan2(f.n.x, f.n.z) }) }
+/// What colours a thing comes in; `k` picks one.
+pub fn paint(fig: u32, k: u32) -> u32 {
+    match fig {
+        BIKE => [0x9c2024u32, 0x232428, 0x2c5a9c, 0x232428][(k & 3).to_u64()],
+        SCOOTER => [0xa8242au32, 0xc9cbcb, 0xe6dfcc, 0x35607c][(k & 3).to_u64()],
+        CAR => [0xe0a81cu32, 0xb0241e, 0xb4b9be, 0xeeeeea][(k & 3).to_u64()],
+        HATCH => [0xf2f2eeu32, 0xa9adb1, 0xf2f2ee, 0x7a1f24][(k & 3).to_u64()],
+        GOODS => [0xe2b32cu32, 0x2f6ca8, 0xe8e6de, 0xe2b32c][(k & 3).to_u64()],
+        _ => 0xffffff,
+    }
+}
 pub fn put(mut w: kit.World, fig: u32, f: mesh.Fr, size: f32, tint: u32) { w.folk.thing(mut w.me, fig, f, size, tint, if w.far { 1 } else { 0 }, 0.0, 0.0) }

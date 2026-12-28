@@ -6,7 +6,7 @@ pub struct State { w: kit.World, b: bake.Scene }
 @export("manja_new")
 pub fn new() -> u64 {
     // the finished city, in one piece: growing towards it by doubling would leave three quarters as much again behind
-    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.roomy(5700000, 10200000), cols: [], zips: [], props: [], pv: [], pi: [], folk: folk.Set.new(), spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
+    std.hot.box_new<State>(State { w: kit.World { me: mesh.Mesh.roomy(6200000, 11000000), cols: [], zips: [], props: [], pv: [], pi: [], folk: folk.Set.new(), spots: [], rng: m.Rng { s: 42 } }, b: bake.Scene.new() })
 }
 @export("manja_prop")
 pub fn prop(h: u64, verts: [f32], idx: [u32]) {
@@ -70,6 +70,7 @@ pub fn bake_init(h: u64, sky: [f32], sw: u32, means: [f32], sun: [f32]) -> u32 {
     s.b.sh = (sky.len() / 3).to_u32() / sw
     s.b.sun = m.v(sun[0], sun[1], sun[2])
     s.b.esun = m.v(sun[3], sun[4], sun[5])
+    for l in s.w.lamps { s.b.lamps.push(bake.Lamp { p: l.p, a: l.a, e: l.e }) }
     bake.gather(mut s.b, s.w.me, means)
     bake.build(mut s.b)
     s.b.nodes.len().to_u32()

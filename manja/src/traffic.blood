@@ -9,7 +9,7 @@ pub const COW: u32 = 6
 
 @derive(Copy)
 pub struct Car {
-    pub fig: u32, pub how: u32, pub now: m.V3, pub face: f32
+    pub fig: u32, pub how: u32, pub tint: u32 = 0xffffff, pub now: m.V3, pub face: f32
     pub r: f32 = 0.95, pub half: f32 = 0.55     // two circles this far fore and aft make up its shape
     pub v: f32 = 0.0, pub top: f32 = 0.0, pub acc: f32 = 0.0, pub steer: f32 = 0.0, pub spin: f32 = 0.0, pub at: u32 = 0, pub ring: f32 = 22.0
     pub t: f32 = 0.0, pub hit: f32 = 0.0, pub wait: f32 = 0.0
@@ -19,19 +19,23 @@ pub struct Car {
 @derive(Copy)
 pub struct Saddle { pub hip: m.V3, pub hip2: m.V3, pub bar: m.V3, pub peg: m.V3, pub peg2: m.V3, pub head: f32, pub base: f32, pub wheel: f32 }
 
-pub fn two(fig: u32) -> bool { match fig { folk.BIKE | folk.BIKE_RED | folk.BIKE_BLACK | folk.SCOOTER | folk.SCOOTER_GREY | folk.CYCLE => true, _ => false } }
+pub fn two(fig: u32) -> bool { match fig { folk.BIKE | folk.SPORT | folk.SCOOTER | folk.CYCLE => true, _ => false } }
 pub fn saddle(fig: u32) -> Saddle {
     match fig {
-        folk.AUTO => Saddle { hip: m.v(0.0, 0.80, 0.30), hip2: m.v(0.26, 0.83, -0.52), bar: m.v(0.30, 1.00, 0.70), peg: m.v(0.17, 0.42, 0.66), peg2: m.v(0.14, 0.42, 0.02), head: 0.80, base: 2.0, wheel: 0.205 },
-        folk.CAR | folk.CAR_WHITE => Saddle { hip: m.v(-0.36, 0.60, 0.05), hip2: m.v(0.36, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.4, wheel: 0.29 },
-        folk.SCOOTER | folk.SCOOTER_GREY => Saddle { hip: m.v(0.0, 0.88, -0.22), hip2: m.v(0.0, 0.92, -0.62), bar: m.v(0.31, 1.00, 0.34), peg: m.v(0.13, 0.42, 0.22), peg2: m.v(0.22, 0.42, -0.30), head: 0.42, base: 1.24, wheel: 0.22 },
-        _ => Saddle { hip: m.v(0.0, 0.90, -0.14), hip2: m.v(0.0, 0.96, -0.54), bar: m.v(0.33, 1.03, 0.38), peg: m.v(0.17, 0.42, 0.06), peg2: m.v(0.18, 0.50, -0.42), head: 0.46, base: 1.28, wheel: 0.30 },
+        folk.AUTO => Saddle { hip: m.v(0.0, 0.78, 0.08), hip2: m.v(0.24, 0.755, -0.70), bar: m.v(0.335, 1.005, 0.575), peg: m.v(0.17, 0.42, 0.50), peg2: m.v(0.14, 0.42, -0.24), head: 0.66, base: 2.0, wheel: 0.205 },
+        folk.CAR => Saddle { hip: m.v(-0.33, 0.60, 0.05), hip2: m.v(0.33, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.27, wheel: 0.242 },
+        folk.HATCH => Saddle { hip: m.v(-0.33, 0.60, 0.05), hip2: m.v(0.33, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.345, wheel: 0.287 },
+        folk.GOODS => Saddle { hip: m.v(0.0, 0.70, 0.50), hip2: m.v(0.3, 0.70, 0.50), bar: m.v(0.30, 1.05, 0.95), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 1.2, base: 2.04, wheel: 0.273 },
+        folk.SCOOTER => Saddle { hip: m.v(0.0, 0.92, -0.14), hip2: m.v(0.0, 0.93, -0.46), bar: m.v(0.26, 1.00, 0.24), peg: m.v(0.12, 0.46, 0.17), peg2: m.v(0.20, 0.44, -0.24), head: 0.27, base: 1.25, wheel: 0.21 },
+        folk.CYCLE => Saddle { hip: m.v(0.0, 0.93, -0.22), hip2: m.v(0.0, 0.85, -0.62), bar: m.v(0.24, 0.97, 0.27), peg: m.v(0.11, 0.30, 0.02), peg2: m.v(0.18, 0.40, -0.50), head: 0.265, base: 1.116, wheel: 0.341 },
+        folk.SPORT => Saddle { hip: m.v(0.0, 1.00, -0.18), hip2: m.v(0.0, 1.11, -0.55), bar: m.v(0.30, 1.02, 0.39), peg: m.v(0.17, 0.46, -0.10), peg2: m.v(0.17, 0.58, -0.50), head: 0.32, base: 1.343, wheel: 0.317 },
+        _ => Saddle { hip: m.v(0.0, 0.87, -0.20), hip2: m.v(0.0, 0.90, -0.52), bar: m.v(0.29, 1.03, 0.27), peg: m.v(0.17, 0.41, 0.02), peg2: m.v(0.17, 0.47, -0.36), head: 0.30, base: 1.25, wheel: 0.29 },
     }
 }
 
 pub fn put(mut v: Vec<Car>, fig: u32, how: u32, x: f32, z: f32, face: f32, top: f32) -> u32 {
-    let big = match fig { folk.AUTO => 0.72f32, folk.CAR | folk.CAR_WHITE => 0.95, folk.COW => 0.50, _ => 0.42 }
-    v.push(Car { fig, how, now: m.v(x, 0.0, z), face, top, v: top, r: big, half: match fig { folk.CAR | folk.CAR_WHITE => 1.10, folk.AUTO => 0.70, _ => 0.55 }, t: x * 3.7 + z })
+    let big = match fig { folk.AUTO => 0.72f32, folk.CAR | folk.HATCH | folk.GOODS => 0.85, folk.COW => 0.50, _ => 0.42 }
+    v.push(Car { fig, how, tint: folk.paint(fig, v.len().to_u32()), now: m.v(x, 0.0, z), face, top, v: top, r: big, half: match fig { folk.CAR | folk.HATCH | folk.GOODS => 0.95, folk.AUTO => 0.70, _ => 0.55 }, t: x * 3.7 + z })
     v.len().to_u32()
 }
 
@@ -173,6 +177,37 @@ pub fn show(mut me: mesh.Mesh, s: folk.Set, v: Vec<Car>, eye: m.V3, fwd: m.V3) {
         let k = 1.0f32
         // engines idle with a shiver, cows breathe
         if c.how == COW { k = 1.0 + 0.006 * std.f32.sin(c.t * 1.6) } else if c.how != DOWN { f.o = f.o.mad(f.u, 0.0025 * std.f32.sin(c.t * 57.0)) }
-        s.thing(mut me, c.fig, f, k, 0xffffff, if far < 12.0 { 0 } else if far < 24.0 { 1 } else { 2 }, c.steer, c.spin)
+        s.thing(mut me, c.fig, f, k, c.tint, if far < 13.0 * me.keen { 0 } else if far < 34.0 * me.keen { 1 } else { 2 }, c.steer, c.spin)
+        if far < 40.0 { below(mut me, c, f) }
+    }
+}
+
+/// The dark under a vehicle: its floor, and where each tyre stands.
+priv fn below(mut me: mesh.Mesh, c: Car, f: mesh.Fr) {
+    let z = f.n
+    if c.how == DOWN {
+        me.spot(c.now, z.mul(0.80), 0.34, 0.45, 0.10, 0.8)
+        return
+    }
+    if two(c.fig) {
+        let w = saddle(c.fig).base * 0.5
+        me.spot(c.now, z.mul(0.75), 0.13, 0.55, 0.22, 0.7)
+        for i in [-1.0f32, 1.0] { me.spot(c.now.mad(z, w * i), z.mul(0.10), 0.045, 0.35, 0.015, 0.95) }
+        return
+    }
+    if c.how == COW {
+        me.spot(c.now, z.mul(0.75), 0.24, 0.9, 0.75, 0.75)
+        for i in [-0.52f32, 0.48] { for j in [-0.13f32, 0.13] { me.spot(c.now.mad(z, i).mad(f.r, j), z.mul(0.07), 0.06, 0.3, 0.01, 0.9) } }
+        return
+    }
+    let (long, wide) = match c.fig { folk.AUTO => (1.22f32, 0.60f32), folk.CAR => (1.50f32, 0.70f32), folk.HATCH => (1.72f32, 0.74f32), folk.GOODS => (1.40f32, 0.70f32), _ => (c.half + c.r * 0.7, c.r * 0.7) }
+    me.spot(c.now, z.mul(long), wide, 0.95, 0.17, 0.97)
+    for i in [-0.64f32, 0.62] {
+        let row = [-0.86f32, 0.86]
+        for j in row {
+            let one = i > 0.0 && (c.fig == folk.AUTO || c.fig == folk.GOODS)
+            if one && j > 0.0 { continue }
+            me.spot(c.now.mad(z, long * i).mad(f.r, if one { 0.0 } else { wide * j }), z.mul(0.12), 0.075, 0.35, 0.012, 0.95)
+        }
     }
 }

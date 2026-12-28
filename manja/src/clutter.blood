@@ -1,0 +1,112 @@
+/// What stands about on the roofs and in the lane, waiting to be knocked over.
+namespace clutter
+
+const REDS: [u32; 8] = [0xb8322c, 0x2456a0, 0x2f7f52, 0xd8a028, 0xf0ece2, 0x2456a0, 0xb8322c, 0x7a4a8c]
+
+/// Is there flat floor at `y` under all of it, and nothing in the way above?
+priv fn room(cols: Vec<kit.Col>, x: f32, y: f32, z: f32, r: f32, h: f32) -> bool {
+    let k: u32 = 0
+    for i in 0..4u32 {
+        let a = i.to_f32() * 1.5708 + 0.785
+        if (play.floor_at(cols, x + r * std.f32.sin(a), z + r * std.f32.cos(a), 0.01, y + 0.3, mut k) - y).abs() > 0.015 || k == kit.BOUNCE { return false }
+    }
+    for c in cols { if c.lo.x < x + r && c.hi.x > x - r && c.lo.z < z + r && c.hi.z > z - r && play.top_at(c, z) > y + 0.03 && c.lo.y < y + h { return false } }
+    true
+}
+
+pub fn strew(mut s: phys.Lot, cols: Vec<kit.Col>) {
+    let r = m.Rng { s: 20931 }
+    let n: u64 = 57
+    let left = 0.8f32
+    let last: u32 = 99
+    for i in 1..n {
+        let a = m.v(play.PATH[i * 3 - 3], 0.0, play.PATH[i * 3 - 2])
+        let b = m.v(play.PATH[i * 3], 0.0, play.PATH[i * 3 + 1])
+        if b.z < -246.0 { break }
+        let len = b.sub(a).len()
+        let t = left
+        while t < len {
+            let q = a.lerp(b, t / len)
+            t += r.r(1.5, 3.2)
+            let k: u32 = 0
+            let out = if r.chance(0.22) { r.r(0.0, 0.5) } else { r.r(0.9, 3.4) }
+            let x = q.x + out * (if r.chance(0.5) { 1.0 } else { -1.0 })
+            let y = play.floor_at(cols, x, q.z, 0.05, life.guide_y(q.z) + 0.8, mut k)
+            if y < life.guide_y(q.z) - 3.2 || !room(cols, x, y, q.z, 0.34, 1.0) { continue }
+            let what = r.n(13)
+            if what == last { what = (what + 5) % 13 }
+            last = what
+            let c = REDS[r.n(8).to_u64()]
+            let turn = r.r(0.0, 6.28)
+            let p = m.v(x, y, q.z)
+            let e = m.v(std.f32.sin(turn), 0.0, std.f32.cos(turn))
+            let f = m.v(e.z, 0.0, -e.x)
+            match what {
+                0 | 1 => { s.put(phys.BUCKET, p, turn, c)
+                    s.put(phys.MUG, p.mad(e, 0.27), turn * 1.7, REDS[r.n(8).to_u64()]) }
+                2 => { s.put(phys.WATER, p.mad(e, 0.15), turn, 0xffffff)
+                    if r.chance(0.6) { s.lay(phys.WATER, p.mad(e, -0.18), turn, 0xffffff) } }
+                3 => { let m2 = r.n(3) + 1
+                    for j in 0..m2 { s.put(phys.CRATE, p.add(m.v(0.0, 0.265 * j.to_f32(), 0.0)), turn + r.r(-0.12, 0.12), c) } }
+                4 | 5 => { s.put(phys.CHAIR, p, turn, [0xc23a34u32, 0x2f62b0, 0xf2f0ea, 0xf2f0ea][r.n(4).to_u64()]) }
+                6 => { for j in 0..3u32 { s.put(phys.POT, p.mad(e, 0.31 * (j.to_f32() - 1.0)).mad(f, r.r(-0.04, 0.04)), r.r(0.0, 6.0), 0xffffff) } }
+                7 => { s.put(phys.TIN, p, turn, 0xffffff)
+                    s.put(phys.CAN, p.mad(e, 0.22), turn, 0xffffff)
+                    s.lay(phys.CAN, p.mad(f, 0.25), turn, 0xffffff) }
+                8 => { s.put(phys.JERRY, p.mad(e, 0.17), turn, c)
+                    s.put(phys.GALLON, p.mad(e, -0.16), turn + 0.4, 0xffffff) }
+                9 => { s.put(phys.TYRE, p, turn, 0xffffff)
+                    if r.chance(0.5) { s.put(phys.TYRE, p.add(m.v(0.03, 0.166, 0.02)), turn + 1.0, 0xffffff) } }
+                10 => { s.put(phys.STOOL, p, turn, 0xffffff)
+                    s.put(phys.THALI, p.mad(e, 0.42), turn, 0xffffff)
+                    s.put(phys.JUG, p.mad(f, 0.36), turn, 0xffffff) }
+                11 => { s.put(phys.CARTON, p, turn, 0xffffff)
+                    if r.chance(0.6) { s.put(phys.CARTON, p.add(m.v(0.0, 0.302, 0.0)), turn + r.r(-0.2, 0.2), 0xffffff) } }
+                _ => { s.put(phys.FOOTBALL, p, turn, 0xffffff)
+                    s.put(phys.BASKET, p.mad(e, 0.36), turn, 0xffffff) }
+            }
+        }
+        left = t - len
+    }
+    lane(mut s, mut r)
+    s.keep()
+}
+
+/// Down in the lane: goods stacked where people walk, cones round the hole in the road, and what the clash has thrown about.
+priv fn lane(mut s: phys.Lot, mut r: m.Rng) {
+    let w: u32 = 0xffffff
+    // round the trench
+    let cones = [-6.4f32, -276.6, -4.0, -277.2, -1.6, -276.9, 1.5, -277.5, 4.4, -276.4, 6.9, -276.9, -5.2, -283.2, -1.0, -283.7, 2.6, -283.0, 5.2, -283.6]
+    for i in 0..10u64 { if i == 3 || i == 8 { s.lay(phys.CONE, m.v(cones[i * 2], 0.0, cones[i * 2 + 1]), r.r(0.0, 6.0), w) } else { s.put(phys.CONE, m.v(cones[i * 2], 0.0, cones[i * 2 + 1]), r.r(0.0, 6.0), w) } }
+    // crates of the vegetable man, in two stacks and one on its own, and what has rolled out
+    for i in 0..3u32 { s.put(phys.CRATE, m.v(4.9, 0.265 * i.to_f32(), -289.2), 0.2 + r.r(-0.1, 0.1), 0x3f8a58) }
+    for i in 0..2u32 { s.put(phys.CRATE, m.v(5.42, 0.265 * i.to_f32(), -289.0), -0.1 + r.r(-0.1, 0.1), 0xc8462e) }
+    s.put(phys.CRATE, m.v(4.1, 0.0, -288.4), 1.2, 0x2f62b0)
+    for i in 0..13u32 { let a = r.r(0.0, 6.28)
+        let d = 0.35 + 0.8 * r.f()
+        s.put([phys.ONION, phys.LIME, phys.FRUIT][(i % 3).to_u64()], m.v(4.3 + d * std.f32.sin(a), 0.0, -287.8 + d * std.f32.cos(a)), a, w) }
+    // coconuts
+    for i in 0..9u32 { s.put(phys.COCONUT, m.v(-5.75 + 0.20 * (i % 3).to_f32() + r.r(-0.01, 0.01), 0.0, -292.6 + 0.20 * (i / 3).to_f32()), r.r(0.0, 6.0), w) }
+    for i in 0..4u32 { s.put(phys.COCONUT, m.v(-5.65 + 0.20 * (i % 2).to_f32(), 0.145, -292.5 + 0.20 * (i / 2).to_f32()), r.r(0.0, 6.0), w) }
+    // off the bike that went down
+    s.lay(phys.WATER, m.v(-0.2, 0.0, -286.6), 0.7, w)
+    s.lay(phys.WATER, m.v(1.3, 0.0, -288.4), 2.2, w)
+    for i in 0..11u32 { let a = r.r(0.0, 6.28)
+        let d = 0.3 + 1.7 * r.f()
+        s.put(if i < 7 { phys.FRUIT } else { phys.LIME }, m.v(0.5 + d * std.f32.sin(a), 0.0, -287.4 + d * std.f32.cos(a)), a, w) }
+    s.lay(phys.BASKET, m.v(0.8, 0.0, -286.3), 0.4, w)
+    // seats outside the tea stall, buckets, tins
+    for i in 0..5u64 { s.put(phys.CHAIR, m.v([5.3f32, 5.9, 4.9, -5.6, -5.0][i], 0.0, [-273.2f32, -274.1, -274.4, -288.6, -289.4][i]), [2.6f32, -1.4, 0.7, 1.2, -0.9][i], [0xc23a34u32, 0xf2f0ea, 0x2f62b0, 0xf2f0ea, 0xc23a34][i]) }
+    s.put(phys.STOOL, m.v(6.3, 0.0, -272.6), 0.3, w)
+    s.put(phys.STOOL, m.v(-5.9, 0.0, -270.6), 0.9, w)
+    for i in 0..6u64 { s.put([phys.BUCKET, phys.BUCKET, phys.JERRY, phys.TIN, phys.CAN, phys.MUG][i], m.v([6.6f32, 6.25, -6.6, 5.4, 3.3, 6.5][i], 0.0, [-279.3f32 + 3.6, -275.3, -278.2, -271.6, -291.7, -274.9][i]), i.to_f32(), [0x2456a0u32, 0xb8322c, 0x3f7a4a, w, w, 0xd8a028][i]) }
+    for i in 0..4u32 { s.put(phys.CARTON, m.v(-6.3 + 0.5 * (i % 2).to_f32(), 0.302 * (i / 2).to_f32(), -281.9 - 2.4), 0.1 * i.to_f32(), w) }
+    for i in 0..3u64 { s.put(phys.BAG, m.v([-6.2f32, -5.75, 6.8][i], 0.0, [-300.4f32, -300.9, -294.4][i]), i.to_f32() * 2.0, w) }
+    s.put(phys.TYRE, m.v(6.4, 0.0, -296.6), 0.0, w)
+    s.put(phys.TYRE, m.v(6.43, 0.166, -296.62), 0.7, w)
+    s.put(phys.TYRE, m.v(6.38, 0.332, -296.58), 1.7, w)
+    // the children's ball, and one crate too many right where everybody runs
+    s.put(phys.FOOTBALL, m.v(3.5, 0.0, -293.0), 0.0, w)
+    for i in 0..3u32 { s.put(phys.CARTON, m.v(2.5 + 0.02 * i.to_f32(), 0.302 * i.to_f32(), -306.6), 0.3 + 0.15 * i.to_f32(), w) }
+    for i in 0..8u32 { s.put([phys.CAN, phys.GALLON, phys.COCONUT, phys.TIN][(i % 4).to_u64()], m.v(r.r(-5.0, 6.5), 0.0, r.r(-318.0, -284.0)), r.r(0.0, 6.0), w) }
+}
