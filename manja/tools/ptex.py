@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Pack prop, figure and vehicle textures into numbered layers: colour (alpha = cut-out) at 1024, normal xy + roughness (alpha = metal, or skin on people) at 512.
 People take two layers, clothes then head; there the alpha of the colour is how much of the figure's dye a solid surface takes (1 none, .6 all), and only hair is cut out by it.
-usage: ptex.py POLYHAVEN_CACHE RIG_WORK PEOPLE THINGS_WORK GARAGE_WORK LOOSE_WORK OUT"""
+usage: ptex.py POLYHAVEN_CACHE RIG_WORK PEOPLE THINGS_WORK GARAGE_WORK LOOSE_WORK OUT STRANDS   (the page of strands from locks.py)"""
 import sys, json, os, numpy as np
 from PIL import Image
 from concurrent.futures import ThreadPoolExecutor
-cache, folk, people, things, garage, loose, out = sys.argv[1:8]; os.makedirs(out+'/ptex', exist_ok=True)
+cache, folk, people, things, garage, loose, out, strands = sys.argv[1:9]; os.makedirs(out+'/ptex', exist_ok=True)
 L = ['plastic_monobloc_chair_01', 'exterior_aircon_unit', 'cement_bag', 'small_lpg_tank', 'plastic_crate_01', 'planter_pot_clay', 'brass_pot_01', 'plastic_jerrycan', 'old_tyre', 'wooden_bucket_01', 'wooden_ladder', 'utility_box_01', 'cardboard_box_01', 'wicker_basket_01', 'vintage_day_bed']
 def put(i, c, n):
     c.save(f'{out}/ptex/{i:02d}_c.webp', quality=86, method=5, exact=True); Image.merge('RGBA', [ch.resize((512, 512), Image.LANCZOS) for ch in n.convert('RGBA').split()]).save(f'{out}/ptex/{i:02d}_n.webp', quality=88, method=5, exact=True)
@@ -25,9 +25,10 @@ for f in meta['figures']:
     n = 'runner' if n == 'me' else n; d = folk if os.path.exists(f'{folk}/{n}_c.png') else things; put(len(L)+i, Image.open(f'{d}/{n}_c.png'), Image.open(f'{d}/{n}_n.png').convert('RGBA'))
 for q in (0, 1): put(len(L)+meta['arms']+q, Image.open(f'{folk}/arm{q}_c.png'), Image.open(f'{folk}/arm{q}_n.png'))
 for j in jobs: j.result()
+put(len(L)+meta['layers'], Image.open(strands), Image.fromarray(np.full((1024, 1024, 4), (128, 128, 107, 128), np.uint8)))   # all hair, last
 for x in os.listdir(out+'/ptex'):
-    if x[:2].isdigit() and int(x[:2]) >= len(L)+meta['layers']: os.remove(f'{out}/ptex/{x}')
+    if x[:2].isdigit() and int(x.split('_')[0]) > len(L)+meta['layers']: os.remove(f'{out}/ptex/{x}')
 def mean(i):   # what light picks up from it, for the bake
     a = np.asarray(Image.open(f'{out}/ptex/{i:02d}_c.webp').convert('RGBA').resize((128, 128), Image.BOX)).astype(float)/255; return [round(float(x), 4) for x in np.where(a[..., :3] <= .04045, a[..., :3]/12.92, ((a[..., :3]+.055)/1.055)**2.4).reshape(-1, 3).mean(0)]
-json.dump([mean(i) for i in range(len(L)+meta['layers'])], open(out+'/ptex/means.json', 'w'))
-print(len(L)+meta['layers'], 'layers', sum(os.path.getsize(f'{out}/ptex/{x}') for x in os.listdir(out+'/ptex'))/1e6, 'MB')
+json.dump([mean(i) for i in range(len(L)+meta['layers']+1)], open(out+'/ptex/means.json', 'w'))
+print(len(L)+meta['layers']+1, 'layers', sum(os.path.getsize(f'{out}/ptex/{x}') for x in os.listdir(out+'/ptex'))/1e6, 'MB')

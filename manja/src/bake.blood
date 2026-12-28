@@ -30,7 +30,7 @@ pub fn Scene.new() -> Scene { Scene { tris: [], nodes: [], alb: [], sky: [], sw:
     let p = me.v[i.to_u64()]
     m.v(p.x, p.y, p.z)
 }
-/// `means` holds the average linear albedo of each texture layer, rgb per layer; props follow at 32.
+/// `means` holds the average linear albedo of each texture layer, rgb per layer; props follow at 40.
 pub fn gather(mut s: Scene, me: mesh.Mesh, means: [f32]) {
     for list in 0..2u32 {
         let n = (if list == 0 { me.io.len() } else { me.ia.len() }) / 3
@@ -44,7 +44,7 @@ pub fn gather(mut s: Scene, me: mesh.Mesh, means: [f32]) {
             let a = at(me, i1).sub(p)
             let b = at(me, i2).sub(p)
             if a.cross(b).len() < 0.0000001 { continue }
-            let q = ((k.mat & 255) + (if (fl & mesh.PROP) != 0 { 32u32 } else { 0 })).to_u64() * 3
+            let q = ((k.mat & 255) + (if (fl & mesh.PROP) != 0 { 40u32 } else { 0 })).to_u64() * 3
             let tint = m.v(lin(k.col & 255), lin((k.col >> 8) & 255), lin((k.col >> 16) & 255))
             let c = m.v(tint.x * means[q], tint.y * means[q + 1], tint.z * means[q + 2]).mul(0.88)
             if (fl & mesh.GLASS) != 0 { c = m.v(0.05, 0.05, 0.05) }

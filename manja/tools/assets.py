@@ -16,7 +16,10 @@ def files(n): return json.load(open(get('https://api.polyhaven.com/files/'+n, n+
 TEX = [('painted_plaster_wall', 1), ('beige_wall_001', 1), ('white_rough_plaster', .55), ('concrete_wall_003', .45), ('wall_bricks_plaster', 0),
        ('concrete_wall_008', .7), ('white_plaster_02', .6), ('brushed_concrete_2', .6), ('cracked_concrete_02', .6), ('brick_wall_006', 0),
        ('asbestos_sheet', .5), ('rusty_metal_02', 0), ('green_metal_rust', 1), ('worn_shutter', .8), ('patterned_brick_floor_02', .15),
-       ('weathered_planks', .3), ('rough_linen', 1), ('asphalt_02', 0), ('palm_bark', 0), ('blue_plaster_weathered', 0), ('corrugated_iron_02', .3)]
+       ('weathered_planks', .3), ('rough_linen', 1), ('asphalt_02', 0), ('palm_bark', 0), ('blue_plaster_weathered', 0), ('corrugated_iron_02', .3),
+       # numbers 21 to 24 belong to plain colour, light, skin and thread: these are 25 and up in src/kit.blood
+       ('medieval_blocks_03', .45), ('square_cobblestone', .7), ('worn_plaster_wall', .5), ('damaged_plaster', .25), ('worn_mossy_plasterwall', .6), ('peeling_painted_wall', .85),
+       ('grey_plaster_02', .6), ('rough_plaster_broken', .65), ('concrete_pavers_03', .5), ('red_brick_plaster_patch_02', 0), ('cracked_concrete_wall', .5), ('sandstone_blocks_08', .6)]
 def tex():
     meta = []
     info = json.load(open(get('https://api.polyhaven.com/assets?t=textures', 'textures.json')))

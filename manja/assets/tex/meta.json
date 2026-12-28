@@ -208,5 +208,125 @@
 0.2068
 ],
 "rough": 0.521
+},
+{
+"name": "medieval_blocks_03",
+"size": 2.0,
+"mean": [
+0.3307,
+0.3086,
+0.2784
+],
+"rough": 0.938
+},
+{
+"name": "square_cobblestone",
+"size": 2.0,
+"mean": [
+0.3969,
+0.3867,
+0.3668
+],
+"rough": 0.897
+},
+{
+"name": "worn_plaster_wall",
+"size": 1.8000000715255737,
+"mean": [
+0.3432,
+0.33,
+0.3047
+],
+"rough": 0.971
+},
+{
+"name": "damaged_plaster",
+"size": 1.8500001430511475,
+"mean": [
+0.3555,
+0.303,
+0.2581
+],
+"rough": 0.907
+},
+{
+"name": "worn_mossy_plasterwall",
+"size": 1.8000000715255737,
+"mean": [
+0.3989,
+0.3916,
+0.3724
+],
+"rough": 0.854
+},
+{
+"name": "peeling_painted_wall",
+"size": 1.8000000715255737,
+"mean": [
+0.4694,
+0.45,
+0.4401
+],
+"rough": 0.838
+},
+{
+"name": "grey_plaster_02",
+"size": 1.0,
+"mean": [
+0.4135,
+0.393,
+0.3611
+],
+"rough": 0.8
+},
+{
+"name": "rough_plaster_broken",
+"size": 1.5,
+"mean": [
+0.4425,
+0.4029,
+0.3585
+],
+"rough": 0.856
+},
+{
+"name": "concrete_pavers_03",
+"size": 2.0,
+"mean": [
+0.3607,
+0.3256,
+0.2903
+],
+"rough": 0.938
+},
+{
+"name": "red_brick_plaster_patch_02",
+"size": 1.5,
+"mean": [
+0.2464,
+0.1315,
+0.0645
+],
+"rough": 0.518
+},
+{
+"name": "cracked_concrete_wall",
+"size": 1.0,
+"mean": [
+0.5108,
+0.4769,
+0.4248
+],
+"rough": 0.47
+},
+{
+"name": "sandstone_blocks_08",
+"size": 3.0,
+"mean": [
+0.454,
+0.42,
+0.3716
+],
+"rough": 0.506
 }
 ]

@@ -278,13 +278,13 @@ priv fn shop(mut w: kit.World, o: m.V3, wid: f32, deep: f32, h: f32, mut r: m.Rn
 }
 
 /// A run of shelf `len` wide filled with goods, out of the pieces in `set`.
-priv fn row(mut w: kit.World, f: mesh.Fr, len: f32, set: [u32], mut r: m.Rng) {
+pub fn row(mut w: kit.World, f: mesh.Fr, len: f32, set: [u32], mut r: m.Rng) {
     if w.folk.figs.len() == 0 { return }
     let n = (len / 0.84).round().max(1.0)
     let k = len / (n * 0.86)
     for i in 0..n.to_u32() {
         let g = f.moved((i.to_f32() + 0.5 - n * 0.5) * 0.86 * k, 0.0, 0.0)
-        w.folk.thing(mut w.me, set[r.n(set.len().to_u32()).to_u64()], g, k.min(1.12), 0xffffff, 0, 0.0, 0.0)
+        w.folk.thing(mut w.me, set[r.n(set.len().to_u32()).to_u64()], g, k.min(1.12), 0xffffff, if w.far { 2 } else { 0 }, 0.0, 0.0)
     }
 }
 
@@ -327,10 +327,8 @@ priv fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
         w.me.quad(g.at(-0.58, 2.385, 0.345), g.r.mul(1.16), g.n.mul(0.034), kit.mat(kit.EMIT, 0xf2f6ff))
         w.lamps.push(kit.Lamp { p: g.at(-0.58, 2.35, 0.40), a: g.r.mul(1.16), e: if r.chance(0.3) { m.v(2.6, 2.0, 1.25) } else { m.v(1.9, 2.05, 2.2) } })
     }
-    let board = [0xc8302au32, 0x1f4f8a, 0xe8c030, 0x2a7a4a, 0xf0ead8, 0x8a2a5a][r.n(6).to_u64()]
-    w.me.cbox(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 2.62, 3.36, 0.0, 0.14, 0.01, mesh.Mat { wear: 40, reveal: kit.RUST, ..kit.mat(kit.ENAMEL, board) })
-    let bw = (wid * 0.72).min(2.7)
-    city.sign(mut w, g.moved(-bw * 0.5, 2.99 - bw * 0.094, 0.146), bw, name)
+    let bw = (wid - 0.25).min(3.6)
+    front.board(mut w, mesh.Fr { o: g.at(-bw * 0.5, 2.66, 0.15), u: g.u.mul(0.985).mad(g.n, 0.17), n: g.n.mul(0.985).mad(g.u, -0.17), ..g }, bw, [7u32, 5, 6, 0, 3, 8, 1, 9][name.to_u64()])
     awn(mut w, g, wid, c, mut r)
     if r.chance(0.75) {
         w.me.cbox(g.moved(0.0, 0.0, 0.85), -wid * 0.38, wid * 0.38, 0.0, 0.62, -0.32, 0.32, 0.02, kit.mat(kit.PLANK, 0xb89878))
@@ -360,7 +358,7 @@ priv fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
     if r.chance(0.5) { w.prop([12u32, 4, 8, 13][r.n(4).to_u64()], g.moved(wid * 0.44, 0.0, 1.1).rot(r.r(0.0, 6.0)), 1.0, 0xffffff) }
 }
 /// Its cloth, stretched from the wall to two poles at the kerb.
-priv fn awn(mut w: kit.World, g: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
+pub fn awn(mut w: kit.World, g: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
     let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.03, ..kit.mat(kit.LINEN, c) }
     let nx: u32 = 14
     let nz: u32 = 6

@@ -4,10 +4,11 @@ const M4 = {
   view(e, x, y, z) { return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -(x[0] * e[0] + x[1] * e[1] + x[2] * e[2]), -(y[0] * e[0] + y[1] * e[1] + y[2] * e[2]), -(z[0] * e[0] + z[1] * e[1] + z[2] * e[2]), 1]); },
 };
 const NEAR = 0.05, FAR = 3200, SM = 2048;
-const TINTS = { 5: [.42, .39, .35], 6: [.36, .325, .275], 7: [.5, .46, .40], 8: [.40, .37, .32], 10: [.4, .38, .35], 12: [.3, .34, .32], 13: [.3, .3, .3], 14: [.4, .36, .3], 15: [.34, .24, .155], 20: [.4, .4, .4], 0: [.6, .56, .5], 1: [.6, .56, .5], 2: [.42, .4, .37], 16: [.5, .5, .5] };
+const TINTS = { 5: [.42, .39, .35], 6: [.36, .325, .275], 7: [.5, .46, .40], 8: [.40, .37, .32], 10: [.4, .38, .35], 12: [.3, .34, .32], 13: [.3, .3, .3], 14: [.4, .36, .3], 15: [.34, .24, .155], 20: [.4, .4, .4], 0: [.6, .56, .5], 1: [.6, .56, .5], 2: [.42, .4, .37], 16: [.5, .5, .5],
+  25: [.40, .36, .30], 26: [.30, .28, .25], 27: [.42, .39, .34], 28: [.46, .40, .35], 29: [.42, .41, .38], 30: [.45, .42, .38], 31: [.40, .37, .32], 32: [.44, .38, .29], 33: [.36, .32, .27], 35: [.52, .49, .43], 36: [.56, .50, .41] };
 
 export async function createGfx(canvas, base, progress = () => {}) {
-  const fm = await (await fetch(base + 'folk.json')).json(), np = 15 + fm.layers, who = 14 + fm.arms; // picture layers: scanned props, then things, the runner, the arms, people
+  const fm = await (await fetch(base + 'folk.json')).json(), np = 16 + fm.layers, who = 14 + fm.arms, hair = 15 + fm.layers; // picture layers: scanned props, then things, the runner, the arms, people
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!globalThis.__shots });
   if (!gl) throw new Error('This game needs WebGL 2.');
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This game needs float render targets.');
@@ -45,7 +46,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
   const meta = await (await fetch(base + 'tex/meta.json')).json(), sky = await (await fetch(base + 'sky.json')).json();
   g.sky = sky;
   const load = (dir, n, k) => Promise.all(Array.from({ length: n }, (_, i) => tick(img(`${dir}/${two(i)}_${k}.webp`))));
-  const [ac, an, pc, pn, dec, fol, skyI, envB] = await Promise.all([load('tex', 21, 'c'), load('tex', 21, 'n'), load('ptex', np, 'c'), load('ptex', np, 'n'), img('decals.webp'), img('foliage.webp'), img('sky.webp'), fetch(base + 'env.bin').then((r) => r.arrayBuffer())]);
+  const [ac, an, pc, pn, dec, fol, skyI, envB] = await Promise.all([load('tex', meta.length, 'c'), load('tex', meta.length, 'n'), load('ptex', np, 'c'), load('ptex', np, 'n'), img('decals.webp'), img('foliage.webp'), img('sky.webp'), fetch(base + 'env.bin').then((r) => r.arrayBuffer())]);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   const arr = (unit, ims, size, fmt) => { const t = gl.createTexture(); bind(unit, TA, t); gl.texStorage3D(TA, Math.log2(size) + 1, fmt, size, size, ims.length); ims.forEach((m, i) => gl.texSubImage3D(TA, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, m)); gl.generateMipmap(TA); filt(TA, gl.LINEAR, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); if (aniso) gl.texParameterf(TA, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t; };
   arr(0, ac, 1024, gl.SRGB8_ALPHA8); arr(1, an, 1024, gl.RGBA8); arr(2, pc, 1024, gl.SRGB8_ALPHA8); arr(3, pn, 512, gl.RGBA8);
@@ -59,8 +60,8 @@ export async function createGfx(canvas, base, progress = () => {}) {
   px1(6, 0, [150, 158, 170, 255]); px1(7, 0, [255, 255, 255, 255]); g.lmMax = 6;
   /** Baked light: charts (lossy) on top, one-texel vertices (lossless) in the rows below them. */
   g.setLightmap = (a, v, ap, vp, max) => { for (const [u, top, low] of [[6, a, ap], [7, v, vp]]) { const t = gl.createTexture(); bind(u, T2, t); gl.texStorage2D(T2, 1, gl.RGBA8, top.width, top.height + low.height); gl.texSubImage2D(T2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, top); gl.texSubImage2D(T2, 0, 0, top.height, gl.RGBA, gl.UNSIGNED_BYTE, low); filt(T2, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE); } g.lmMax = max; for (const p of [P.main, P.alpha, P.decal, P.glass]) { gl.useProgram(p); gl.uniform1i(p.u('uWho'), who); gl.useProgram(p); gl.uniform1f(p.u('uPt'), a.height / (a.height + ap.height)); } };
-  const gain = new Float32Array(96), rev = new Float32Array(96);
-  meta.forEach((m, i) => { const t = TINTS[i]; for (let c = 0; c < 3; c++) { gain[i * 4 + c] = t ? 1 / m.mean[c] : 1; rev[i * 4 + c] = t ? t[c] / m.mean[c] : 1; } });
+  const gain = new Float32Array(160), rev = new Float32Array(160); // layers 21 to 24 have no picture
+  meta.forEach((m, k) => { const i = k < 21 ? k : k + 4, t = TINTS[i]; for (let c = 0; c < 3; c++) { gain[i * 4 + c] = t ? 1 / m.mean[c] : 1; rev[i * 4 + c] = t ? t[c] / m.mean[c] : 1; } });
   for (const p of [P.main, P.alpha, P.decal, P.glass]) { gl.useProgram(p); gl.uniform1i(p.u('uWho'), who); gl.useProgram(p); gl.uniform4fv(p.u('uGain'), gain); gl.uniform4fv(p.u('uRev'), rev); }
 
   // ---- geometry
@@ -76,7 +77,7 @@ export async function createGfx(canvas, base, progress = () => {}) {
 
   // the cast: skins that never change, one row of numbers a figure that always does
   const cast = { va: gl.createVertexArray(), rows: gl.createTexture(), list: new Uint32Array(0) }; bind(17, T2, cast.rows); gl.texStorage2D(T2, 1, gl.RGBA32F, 1024, 64); filt(T2, gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE); gl.vertexAttribI4ui(5, 0, 0, 0, 0); gl.vertexAttribI4ui(6, 0, 0, 0, 0);
-  for (const p of [P.main, P.alpha, P.decal, P.glass, P.depth, P.deptha]) { gl.useProgram(p); gl.uniform1i(p.u('uRow'), 17); gl.uniform1i(p.u('uAt'), -1); }
+  for (const p of [P.main, P.alpha, P.decal, P.glass, P.depth, P.deptha]) { gl.useProgram(p); gl.uniform1i(p.u('uRow'), 17); gl.uniform1i(p.u('uAt'), -1); gl.uniform1i(p.u('uHair'), hair); }
   g.setCast = (F, I, meta) => {
     let n = 0; for (const f of meta.figures) for (const l of f.lods) n += l.nv; const ab = new ArrayBuffer(n * 36), f32 = new Float32Array(ab), u32 = new Uint32Array(ab), i8 = new Int8Array(ab), ix = new Uint32Array(meta.ni); let o = 0;
     for (const f of meta.figures) for (const l of f.lods) { for (let k = 0; k < l.ni + l.na; k++) ix[l.i + k] = I[l.i + k] + o; for (let k = 0, q = l.v; k < l.nv; k++, q += 12, o++) { const w = o * 9, c = o * 36 + 12; f32[w] = F[q]; f32[w + 1] = F[q + 1]; f32[w + 2] = F[q + 2]; i8[c] = Math.round(F[q + 3] * 127); i8[c + 1] = Math.round(F[q + 4] * 127); i8[c + 2] = Math.round(F[q + 5] * 127); f32[w + 4] = F[q + 6]; f32[w + 5] = F[q + 7]; u32[w + 6] = F[q + 9]; f32[w + 7] = F[q + 10]; f32[w + 8] = F[q + 11]; } }

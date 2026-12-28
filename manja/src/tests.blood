@@ -3,11 +3,12 @@ namespace tests
 
 const DT: f32 = 1.0 / 120.0
 
-/// Two flat roofs with a gap of `gap` metres between them, the second `drop` lower.
+/// Two flat roofs with a gap of `gap` metres between them, the second `drop` lower; wide enough that whoever falls comes back (`play.spawn`) on the first.
 priv fn roofs(gap: f32, drop: f32) -> Vec<kit.Col> {
     let v: Vec<kit.Col> = []
-    v.push(kit.Col { lo: m.v(-5.0, 0.0, -10.0), hi: m.v(5.0, 9.0, 10.0) })
-    v.push(kit.Col { lo: m.v(-5.0, 0.0, -40.0), hi: m.v(5.0, 9.0 - drop, -10.0 - gap) })
+    let e = play.spawn(0).x.abs() + 5.0
+    v.push(kit.Col { lo: m.v(-e, 0.0, -10.0), hi: m.v(e, 9.0, 10.0) })
+    v.push(kit.Col { lo: m.v(-e, 0.0, -40.0), hi: m.v(e, 9.0 - drop, -10.0 - gap) })
     v
 }
 priv fn at(z: f32) -> play.Body { play.Body { p: m.v(0.0, 9.0, z), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run } }
@@ -285,4 +286,36 @@ test "a football runs on, a carton does not" {
     settle(mut s, c, mut away, 360)
     assert s.b[0].p.z < -5.0
     assert s.b[1].p.z > -5.0 && s.b[1].p.z < -0.6
+}
+
+/// One 35 cm strand hanging from a point that goes sideways at `v` for a tenth of a second and stops; after `n` steps, its length and how far its tip has strayed.
+priv fn swing(n: u32, v: f32) -> [f32; 2] {
+    let far = m.v(0.0, 50.0, 0.0)
+    let bar = [far, far, far, far, far, far]
+    let d = hair.Head { who: 0, last: 0.0, p: [], q: [], r: [], b: [] }
+    let goal: Vec<m.V3> = []
+    for i in 0..hair.NN {
+        let p = m.v(0.0, 1.6 - 0.05 * i.to_f32(), 0.0)
+        d.p.push(p)
+        d.q.push(p)
+        d.r.push(p)
+        goal.push(p)
+        for c in 0..3u32 { d.b.push(0.0) }
+    }
+    for q in 0..n {
+        for i in 0..hair.NN { goal[i] = d.r[i].add(m.v(if q < 10 { v * 0.01 } else { 0.0 }, 0.0, 0.0)) }
+        hair.strand(mut d, goal, bar, 0, 1.0, 0.01, m.v(0.0, 0.0, 0.0), m.v(0.0, 0.0, 0.0), 0.35, 0.0073)
+        for i in 0..hair.NN { d.r[i] = goal[i] }
+    }
+    let l = 0.0f32
+    for i in 1..hair.NN { l += d.p[i].sub(d.p[i - 1]).len() }
+    [l, d.p[hair.NN - 1].sub(d.r[hair.NN - 1]).len()]
+}
+test "hair trails behind a head that moves, never stretches, and settles" {
+    let now = swing(10, 4.0)
+    assert (now[0] - 0.35).abs() < 0.001
+    assert now[1] > 0.05 && now[1] < 0.5
+    let later = swing(400, 4.0)
+    assert (later[0] - 0.35).abs() < 0.001
+    assert later[1] < 0.01
 }

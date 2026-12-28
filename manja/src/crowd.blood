@@ -625,7 +625,7 @@ priv fn pose(mut s: folk.Set, a: Actor, fine: bool) {
 }
 
 /// Stamp whoever can be seen from `eye`, looking along `fwd`.
-pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, clock: f32, eye: m.V3, fwd: m.V3) {
+pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, clock: f32, eye: m.V3, fwd: m.V3) {
     if s.figs.len() == 0 { return }
     let l = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
     let fx = fwd.x / l
@@ -653,7 +653,9 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, cars: Vec<traffic
         if a.role == BAT && lod < 3 { hold_bat(mut me, mut s, a, f) }
         if lod < 3 { props(mut me, s, a, f) }
         s.done(a.fig)
-        s.wear(mut me, a.fig, f, a.size, a.dress, lod)
+        let hangs = lod == 0 && s.fl[s.tress(a.fig)] > 0.0
+        s.wear(mut me, a.fig, f, a.size, a.dress, lod, hangs)
+        if hangs { hair.comb(mut heads, s, mut me, i.to_u32(), a.fig, f, a.size, clock) }
         if lod < 3 { s.tread(mut me, f, a.size, a.seat == 0) }
         if a.role == KITE && a.mate > 0 && lod < 2 && (a.mate - 1).to_u64() < fl.len() {
             let g = s.grip(a.fig, 20)

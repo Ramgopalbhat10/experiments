@@ -57,8 +57,20 @@ pub const FLAT: u32 = 21
 pub const EMIT: u32 = 22
 pub const SKIN: u32 = 23
 pub const THREAD: u32 = 24
+pub const ASHLAR: u32 = 25   // dressed granite in courses
+pub const SETTS: u32 = 26
+pub const WORNP: u32 = 27    // plaster that has come away in pieces
+pub const SCAR: u32 = 28     // down to the brick here and there
+pub const MOSS: u32 = 29     // black with forty monsoons
+pub const PEEL: u32 = 30
+pub const STAIN: u32 = 31
+pub const FLAKE: u32 = 32
+pub const PAVER: u32 = 33
+pub const OLDBRICK: u32 = 34
+pub const CRACKP: u32 = 35
+pub const CREAM: u32 = 36    // sawn sandstone
 /// 1 / tile size in metres
-pub const PER_M: [f32; 25] = [0.5, 0.35, 0.42, 0.31, 0.55, 0.37, 0.45, 0.38, 0.42, 0.36, 0.5, 0.8, 0.8, 0.73, 0.5, 0.5, 2.0, 0.33, 0.54, 0.5, 0.37, 1.0, 1.0, 1.0, 1.0]
+pub const PER_M: [f32; 37] = [0.5, 0.35, 0.42, 0.31, 0.55, 0.37, 0.45, 0.38, 0.42, 0.36, 0.5, 0.8, 0.8, 0.73, 0.5, 0.5, 2.0, 0.33, 0.54, 0.5, 0.37, 1.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.55, 0.54, 0.55, 0.55, 0.7, 0.6, 0.5, 0.6, 0.7, 0.33]
 
 pub fn mat(layer: u32, tint: u32) -> mesh.Mat { mesh.Mat { layer, tint: m.hex(tint), scale: PER_M[layer.to_u64()] } }
 pub fn metal(tint: u32) -> mesh.Mat { mesh.Mat { flags: mesh.GLOSS, wear: 60, ..mat(ENAMEL, tint) } }

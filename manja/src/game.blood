@@ -7,6 +7,7 @@ pub struct Game {
     acc: f32, clock: f32, pilot: bool
     prev: m.V3
     fl: Vec<life.Flyer>, bs: Vec<life.Bird>, dyn: mesh.Mesh, hand: hands.Model
+    heads: Vec<hair.Head>               // whose hair is seen to move
     lp: hands.Pose, rp: hands.Pose      // hands as shown, easing towards what the body is doing
     rig: runner.Rig, amp: f32, fov: f32, cut: bool, seen_deaths: u32
     kp: m.V3, kv: m.V3, kz: f32, caught: f32, burst: u32, wind: f32
@@ -16,7 +17,7 @@ pub struct Game {
 
 @export("manja_game_new")
 pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
-    let g = Game { cols: [], zips: [], spots: [], b: play.Body.new(), bot: play.Bot {}, acc: 0.0, clock: 0.0, pilot: false, prev: play.spawn(0)
+    let g = Game { cols: [], zips: [], spots: [], heads: [], b: play.Body.new(), bot: play.Bot {}, acc: 0.0, clock: 0.0, pilot: false, prev: play.spawn(0)
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false)
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
@@ -385,7 +386,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     life.sky_kites(mut g.dyn, g.fl, c.o, g.clock)
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
     let n0 = g.dyn.cast
-    crowd.show(mut g.dyn, mut g.folk, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0))
+    crowd.show(mut g.dyn, mut g.folk, mut g.heads, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0))
     let n1 = g.dyn.cast
     traffic.show(mut g.dyn, g.folk, g.cars, c.o, c.n.mul(-1.0))
     let n2 = g.dyn.cast

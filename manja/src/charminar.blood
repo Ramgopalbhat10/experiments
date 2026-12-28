@@ -311,3 +311,114 @@ pub fn arch_ring(mut me: mesh.Mesh, f: mesh.Fr, aw: f32, spring: f32, apex: f32,
         }
     }
 }
+
+/// One of the four gateways of 1592 that stand round Gulzar Houz (Char Kaman): a single pointed arch in a wall as wide as the street.
+/// `f` stands on the road in the middle of the opening, looking out of one face; the piers are `a` and `b` metres broad to its left and right.
+pub fn gateway(mut w: kit.World, f: mesh.Fr, a: f32, b: f32) {
+    let keep = w.me.dens
+    w.me.dens = 3.0
+    let k = mesh.Mat { wear: 70, reveal: kit.SCAR, g0: 0.10, g1: 0.62, ..kit.mat(kit.MOSS, 0xe8d8b8) }
+    let d = mesh.Mat { g0: 0.42, g1: 0.72, ..stone(0xd2c2a2) }
+    let deep: f32 = 4.1
+    let aw: f32 = 10.6
+    let h: f32 = 17.4
+    let spring: f32 = 7.2
+    let apex: f32 = 13.6
+    for q in 0..2u32 {
+        let g = f.turn(q * 2).moved(0.0, 0.0, deep)
+        let l = if q == 0 { a } else { b }
+        let r = if q == 0 { b } else { a }
+        let hw = aw * 0.5
+        // the arch stands forward of the wall in a panel of its own
+        w.me.arch_wall(g.moved(0.0, 0.0, 0.22), aw + 2.4, 15.3, aw, spring, apex, deep + 0.22, 44, k, k)
+        w.me.panel(g, -hw - l, 0.0, -hw - 1.2, h, 0.0, k)
+        w.me.panel(g, hw + 1.2, 0.0, hw + r, h, 0.0, k)
+        w.me.panel(g, -hw - 1.2, 15.3, hw + 1.2, h, 0.0, k)
+        for s in [-1.0f32, 1.0] { w.me.box(g, (s * (hw + 1.2)).min(s * (hw + 1.0)), (s * (hw + 1.2)).max(s * (hw + 1.0)), 0.0, 15.3, 0.0, 0.40, d, mesh.PZ | mesh.PX | mesh.NX) }
+        w.me.box(g, -hw - 1.2, hw + 1.2, 15.1, 15.3, 0.0, 0.42, d, mesh.ALL)
+        let e = g.moved(0.0, 0.0, 0.22)
+        for j in 0..4u32 { let o = 0.06 + 0.23 * j.to_f32()
+            arch_ring(mut w.me, e, aw + o * 2.0, spring, apex + o * 1.2, 0.15, 0.20 - 0.035 * j.to_f32(), 44, if j == 1 { d } else { k }) }
+        w.me.lathe(e.moved(0.0, apex + 1.0, 0.06), [0.02, -0.55, 0.16, -0.45, 0.24, -0.15, 0.20, 0.1, 0.30, 0.2, 0.28, 0.32, 0.10, 0.5, 0.001, 0.75], 12, d)
+        for s in [-1.0f32, 1.0] {
+            let c = mesh.Fr { o: e.at(s * 4.35, 13.4, 0.0), r: e.r, u: e.n, n: e.u.mul(-1.0) }
+            w.me.lathe(c, [0.66, 0.0, 0.64, 0.10, 0.54, 0.10, 0.50, 0.04, 0.24, 0.05, 0.20, 0.15, 0.10, 0.18, 0.001, 0.19], 26, d)
+        }
+        // blind niches up the piers, one over another
+        for s in 0..2u32 {
+            let x = if s == 0 { -hw - 1.2 - (l - 1.2) * 0.5 } else { hw + 1.2 + (r - 1.2) * 0.5 }
+            let wid = (if s == 0 { l } else { r }) - 1.7
+            if wid < 1.2 { continue }
+            for j in 0..3u32 {
+                let y = 4.0 + 4.1 * j.to_f32()
+                let n = g.moved(x, y, 0.03)
+                w.me.panel(n, -wid * 0.30, 0.1, wid * 0.30, 2.5, 0.0, mesh.Mat { g0: 0.9, g1: 0.9, ..kit.mat(kit.MOSS, 0x9a8c74) })
+                w.me.arch_wall(n.moved(0.0, 0.0, 0.16), wid, 3.5, wid * 0.62, 1.5, 2.7, 0.16, 16, k, k)
+                arch_ring(mut w.me, n.moved(0.0, 0.0, 0.16), wid * 0.62, 1.5, 2.7, 0.10, 0.07, 16, d)
+                w.me.box(n, -wid * 0.5 - 0.06, wid * 0.5 + 0.06, 3.5, 3.66, 0.0, 0.28, d, mesh.ALL)
+                w.me.box(n, -wid * 0.5 - 0.06, wid * 0.5 + 0.06, -0.12, 0.02, 0.0, 0.28, d, mesh.ALL)
+                for t in [-0.5f32, 0.5] { w.me.box(n, wid * t - 0.03, wid * t + 0.03, 0.0, 3.5, 0.0, 0.16, k, mesh.PX | mesh.NX) }
+            }
+        }
+        // the frieze of little arches, the cornice, and leaves standing along the top
+        let mid = (r - l) * 0.5
+        let half = (aw + l + r) * 0.5
+        let t = g.moved(mid, h, 0.0)
+        let n = (half * 2.0 / 0.94).round().to_u32()
+        let s = half * 2.0 / n.to_f32()
+        for i in 0..n {
+            let c = t.moved(-half + s * (i.to_f32() + 0.5), 0.0, 0.0)
+            w.me.panel(c, -s * 0.34, 0.0, s * 0.34, 1.0, -0.14, mesh.Mat { g0: 0.9, g1: 0.9, ..kit.mat(kit.MOSS, 0x8a7c66) })
+            w.me.arch_wall(c, s, 1.25, s * 0.62, 0.48, 0.95, 0.14, 8, k, k)
+        }
+        w.me.box(t, -half - 0.10, half + 0.10, -0.14, 0.0, -0.1, 0.22, d, mesh.ALL)
+        w.me.box(t, -half - 0.24, half + 0.24, 1.25, 1.42, -0.1, 0.40, d, mesh.ALL)
+        w.me.box(t, -half - 0.14, half + 0.14, 1.08, 1.25, -0.1, 0.22, d, mesh.ALL)
+        leaves(mut w, t.moved(0.0, 1.08, 0.22), half, 0.0, -0.24, n * 2, d)
+        w.me.box(t, -half, half, 1.42, 1.62, -0.45, 0.0, k, mesh.PZ | mesh.NZ | mesh.PY)
+        let m0 = (half * 2.0 / 0.72).round().to_u32()
+        for i in 0..m0 { 
+            let x = -half + half * 2.0 * (i.to_f32() + 0.5) / m0.to_f32()
+            w.me.cbox(t.moved(x, 1.62, -0.26), -0.27, 0.27, 0.0, 0.46, -0.11, 0.11, 0.05, k)
+            w.me.cbox(t.moved(x, 2.08, -0.26), -0.15, 0.15, 0.0, 0.26, -0.10, 0.10, 0.05, k)
+        }
+        w.solid(g, -hw - l, -hw, -0.5, h, -deep, 0.2, kit.STONE)
+        w.solid(g, hw, hw + r, -0.5, h, -deep, 0.2, kit.STONE)
+        w.solid(g, -hw, hw, apex - 1.2, h, -deep, 0.2, kit.STONE)
+    }
+    // its ends, over whatever leans on them, and the terrace on top
+    let e = mesh.Mat { wear: 120, reveal: kit.OLDBRICK, g1: 0.75, ..kit.mat(kit.SCAR, 0xc8bca4) }
+    let l = f.turn(3).moved(0.0, 0.0, aw * 0.5 + a)
+    w.me.panel(l, -deep, 0.0, deep, h + 1.4, 0.0, e)
+    let r = f.turn(1).moved(0.0, 0.0, aw * 0.5 + b)
+    w.me.panel(r, -deep, 0.0, deep, h + 1.4, 0.0, e)
+    w.me.quad(f.at(-aw * 0.5 - a, h + 1.42, deep), f.r.mul(aw + a + b), f.n.mul(-deep * 2.0), mesh.Mat { flags: mesh.FLOOR, ..kit.mat(kit.MOSS, 0xb0a48e) })
+    w.me.dens = keep
+}
+
+/// Gulzar Houz: the old eight-sided cistern the four gateways look at, with its fountain.
+pub fn houz(mut w: kit.World, c: m.V3) {
+    let k = mesh.Mat { wear: 0, g0: 0.45, g1: 0.35, ..kit.mat(kit.ASHLAR, 0xc4baa8) }
+    let d = mesh.Mat { g0: 0.4, g1: 0.5, ..stone(0xd8ccb4) }
+    let r: f32 = 4.9
+    let half = r * 0.41421
+    for i in 0..8u32 {
+        let g = mesh.Fr.yaw(c, (i.to_f32() + 0.5) * std.f32.PI / 4.0)
+        w.me.box(g, -half - 0.12, half + 0.12, 0.0, 0.22, r - 0.4, r + 0.55, k, mesh.PZ | mesh.PY)
+        w.me.box(g, -half, half, 0.22, 0.86, r - 0.45, r, k, mesh.PZ | mesh.NZ)
+        w.me.box(g, -half - 0.05, half + 0.05, 0.86, 0.98, r - 0.52, r + 0.08, d, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY)
+        // iron railing on the kerb, spear-headed
+        let iron = mesh.Mat { wear: 110, reveal: kit.RUST, dens: 0.3, ..kit.mat(kit.FLAT, 0x2e5a4a) }
+        for y in [1.12f32, 1.68] { w.me.box(g, -half, half, y, y + 0.03, r - 0.24, r - 0.20, iron, mesh.ALL) }
+        for j in 0..=22u32 { let x = -half + half * 2.0 * j.to_f32() / 22.0
+            w.me.rod(g.at(x, 0.98, r - 0.22), g.at(x, 1.80, r - 0.22), 0.009, 0.009, 4, iron)
+            w.me.rod(g.at(x, 1.80, r - 0.22), g.at(x, 1.92, r - 0.22), 0.022, 0.001, 4, iron) }
+        let q = g.at(half, 0.0, r - 0.22)
+        w.me.rod(q, q.add(m.v(0.0, 2.05, 0.0)), 0.035, 0.030, 6, iron)
+        w.me.rod(q.add(m.v(0.0, 2.05, 0.0)), q.add(m.v(0.0, 2.17, 0.0)), 0.06, 0.02, 6, iron)
+        w.me.box(g, -half * 0.94, half * 0.94, 0.60, 0.605, 0.0, r - 0.45, mesh.Mat { flags: mesh.GLASS, ..kit.mat(kit.FLAT, 0x24302a) }, mesh.PY)
+    }
+    let f = mesh.Fr.yaw(c, 0.0)
+    w.me.lathe(f, [1.1, 0.4, 1.1, 0.95, 0.86, 1.02, 0.5, 1.1, 0.34, 1.6, 0.36, 1.9, 0.62, 2.05, 1.55, 2.28, 1.62, 2.38, 1.55, 2.42, 0.5, 2.28, 0.28, 2.4, 0.22, 3.0, 0.32, 3.14, 0.86, 3.28, 0.90, 3.36, 0.3, 3.32, 0.14, 3.45, 0.10, 3.9, 0.18, 4.02, 0.08, 4.2, 0.001, 4.4], 28, d)
+    w.solid(f, -4.6, 4.6, 0.0, 1.7, -4.6, 4.6, kit.STONE)
+}

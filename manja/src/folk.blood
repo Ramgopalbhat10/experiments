@@ -150,6 +150,9 @@ pub const BATTING: u32 = 106
 pub const BOWL: u32 = 107
 pub const KEEPER: u32 = 108
 
+/// The layer a figure's picture is on, 0 when there are none.
+pub fn Set.page(s: Set, fig: u32) -> u32 { if fig.to_u64() < s.figs.len() { s.figs[fig.to_u64()].layer } else { 0 } }
+
 /// The clip as this body plays it.
 pub fn his(fig: u32, clip: u32) -> u32 { if clip < KITE { clip + sex(fig) } else { clip } }
 
@@ -499,12 +502,15 @@ pub fn Set.tread(s: Set, mut me: mesh.Mesh, f: mesh.Fr, size: f32, legs: bool) {
     me.spot(f.at(h.x * size, (h.y - 0.13) * size, h.z * size), f.r.mul(0.20 * size), 0.17 * size, 0.30, 0.02, 0.85)
 }
 
+/// Where a figure's hair is written down: how many guide strands, its colour in one number, then their nodes.
+pub fn Set.tress(s: Set, fig: u32) -> u64 { s.figs[fig.to_u64()].j.to_u64() + s.parent.len() * 7 + 28 }
+
 /// Post a figure in the pose left by `pose`; the skin is moved by the card (`pose` in web/shaders.js). `detail`: 0 near, 1 across the street, 2 far, 3 in the crowd at the end of it.
-pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: Dress, detail: u32) {
+pub fn Set.wear(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, d: Dress, detail: u32, hangs: bool) {
     let g = s.figs[fig.to_u64()]
     send(mut me, pick(g, detail))
     let j = g.j.to_u64()
-    four(mut me.rows, m.v(g.layer.to_f32(), 1.0 / (0.10 * size * size), 1.0), 0.0)
+    four(mut me.rows, m.v(g.layer.to_f32(), 1.0 / (0.10 * size * size), if hangs { 2.0 } else { 1.0 }), s.fl[s.tress(fig) + 1])
     dyed(mut me.rows, d.top)
     dyed(mut me.rows, d.low)
     dyed(mut me.rows, d.acc)
@@ -618,4 +624,4 @@ pub fn paint(fig: u32, k: u32) -> u32 {
         _ => 0xffffff,
     }
 }
-pub fn put(mut w: kit.World, fig: u32, f: mesh.Fr, size: f32, tint: u32) { w.folk.thing(mut w.me, fig, f, size, tint, if w.far { 1 } else { 0 }, 0.0, 0.0) }
+pub fn put(mut w: kit.World, fig: u32, f: mesh.Fr, size: f32, tint: u32) { w.folk.thing(mut w.me, fig, f, size, tint, if w.far { 2 } else { 0 }, 0.0, 0.0) }

@@ -6,7 +6,17 @@ pub const STOPS: u32 = 11
 pub const END_Z: f32 = -246.0
 pub const MINAR_Z: f32 = -352.0
 
+/// The roofs of the run stand in the real west row of Pathergatti Road, this far from the middle line everything else is measured from.
+pub const WEST: f32 = 15.0
+/// Where the houses of that row meet the street.
+pub const KERB: f32 = 5.0
+
 pub fn stop(i: u32) -> city.Lot {
+    let l = plan(i)
+    if i > 10 { l } else { west(l) }
+}
+priv fn west(l: city.Lot) -> city.Lot { city.Lot { x0: l.x0 + WEST, x1: l.x1 + WEST, ..l } }
+priv fn plan(i: u32) -> city.Lot {
     match i {
         0 => city.Lot { x0: -6.5, x1: 6.0, z0: -14.0, z1: 9.0, y: 10.0 },
         1 => city.Lot { x0: -7.5, x1: 5.0, z0: -33.0, z1: -18.2, y: 9.3 },
@@ -25,7 +35,7 @@ pub fn stop(i: u32) -> city.Lot {
     }
 }
 /// The tall blank wall that carries the wall run between stops 3 and 4.
-pub fn runner_wall() -> city.Lot { city.Lot { x0: -15.5, x1: -4.9, z0: -84.5, z1: -71.4, y: 14.6 } }
+pub fn runner_wall() -> city.Lot { city.Lot { x0: -10.0, x1: -4.9, z0: -84.5, z1: -71.4, y: 14.6 } }
 
 priv fn put(l: city.Lot, x: f32, z: f32) -> mesh.Fr { mesh.Fr.yaw(m.v(x, l.y, z), 0.0) }
 
@@ -54,7 +64,29 @@ priv fn steps(mut w: kit.World, f: mesh.Fr, wid: f32, n: u32, rise: f32, run: f3
     }
 }
 
+/// The whole run, laid out round its own middle line and then carried over to the west side of the street.
 pub fn route(mut w: kit.World) {
+    let v0 = w.me.v.len()
+    let h0 = w.me.charts.len()
+    let c0 = w.cols.len()
+    let z0 = w.zips.len()
+    let s0 = w.spots.len()
+    let l0 = w.lamps.len()
+    terraces(mut w)
+    for i in l0..w.lamps.len() { w.lamps[i].p.x += WEST }
+    for i in v0..w.me.v.len() { w.me.v[i].x += WEST }
+    for i in h0..w.me.charts.len() { w.me.charts[i].p.x += WEST }
+    for i in c0..w.cols.len() {
+        w.cols[i].lo.x += WEST
+        w.cols[i].hi.x += WEST
+    }
+    for i in z0..w.zips.len() {
+        w.zips[i].a.x += WEST
+        w.zips[i].b.x += WEST
+    }
+    for i in s0..w.spots.len() { w.spots[i].p.x += WEST }
+}
+priv fn terraces(mut w: kit.World) {
     let r = m.Rng { s: 90210 }
     let st: Vec<city.Style> = []
     for i in 0..STOPS { st.push(city.style(mut r)) }
@@ -65,13 +97,14 @@ pub fn route(mut w: kit.World) {
         st[q].wall = mesh.Mat { wear: 40 + (i * 37) % 70, reveal: if i % 2 == 0 { kit.DIRTY } else { kit.BRICKY }, ..kit.mat([kit.PAINT, kit.BROKEN, kit.GREY, kit.PAINT, kit.SMOOTH, kit.PAINT, kit.BROKEN, kit.PAINT, kit.GREY, kit.PAINT, kit.BROKEN][q], paints[q]) }
         let sides = [0u32, 4, 16, 0, 64, 1, 0, 0, 8, 0, 0][q]
         w.me.dens = 5.0
-        city.building(mut w, stop(i), 0, sides, st[q], false, mut r)
+        // the ones that come right up to the street have shops under them like the rest of the row
+        city.building(mut w, plan(i), 0, sides, if plan(i).x0 + WEST < KERB + 0.95 { 2 << 6 } else { 0 }, st[q], false, mut r)
     }
     w.me.dens = 9.0
     let conc = mesh.Mat { wear: 100, reveal: kit.CRACK, ..kit.mat(kit.DIRTY, 0xb9b1a3) }
 
     // 0: the kite-seller's terrace. Wide, sunny, one low parapet to get over.
-    let l = stop(0)
+    let l = plan(0)
     rim(mut w, l, st[0].wall, 1.0, 0.52, 0.95)
     city.mumty(mut w, put(l, 4.0, 6.0), 3.0, 3.4, 2.5, st[0], 3)
     w.tank_stand(put(l, 4.9, -11.8), 1.3, 0x17181a)
@@ -91,7 +124,7 @@ pub fn route(mut w: kit.World) {
     w.me.rod(m.v(-6.4, 10.0, 4.6), m.v(-6.4, 13.0, 4.6), 0.03, 0.025, 8, kit.mat(kit.PLANK, 0xcaa878))
 
     // 1: washing day. Saris to brush through, a tank platform to slide beneath.
-    l = stop(1)
+    l = plan(1)
     rim(mut w, l, st[1].wall, 0.0, 0.60, 0.9)
     w.washing(put(l, -6.8, -20.6), 5.2, 1.9, 5, 1.5)
     w.washing(put(l, -1.0, -22.4), 5.4, 1.9, 5, 1.5)
@@ -107,7 +140,7 @@ pub fn route(mut w: kit.World) {
     w.prop(14, put(l, 3.8, -25.0).rot(1.57), 1.0, 0xffffff)
 
     // 2: a storey step up, then a plank to the next lip.
-    l = stop(2)
+    l = plan(2)
     rim(mut w, l, st[2].wall, 0.0, 0.0, 0.9)
     city.mumty(mut w, put(l, 6.2, -47.0), 2.8, 3.2, 2.5, st[2], 3)
     w.tank_stand(put(l, -3.9, -38.0), 0.6, 0xe8e6de)
@@ -122,7 +155,7 @@ pub fn route(mut w: kit.World) {
     for i in 0..4u32 { w.rebar(put(l, if (i & 1) == 0 { -4.6 } else { 7.6 }, if i < 2 { -37.0 } else { -43.5 }), 1.0) }
 
     // 3: drop, roll, then the long wall on the left.
-    l = stop(3)
+    l = plan(3)
     rim(mut w, l, st[3].wall, 0.0, 0.0, 0.9)
     city.shed(mut w, put(l, 3.35, -58.2), 2.8, 4.2, 2.1, 0.35, kit.ASB)
     city.paint(mut w, m.v(-3.4, l.y, -57.0), m.v(2.8, 0.0, 0.0), m.v(0.0, 0.0, -2.8), 0.25, 0.625, 0.5, 0.875)
@@ -137,14 +170,14 @@ pub fn route(mut w: kit.World) {
     ramp(mut w, l, -7.0, -3.0, -67.4, -71.3, 0.55)
     let rw = runner_wall()
     w.me.dens = 6.0
-    city.building(mut w, rw, 0, 1 | 8 | 64, city.Style { wall: mesh.Mat { wear: 150, reveal: kit.BRICKY, ..kit.mat(kit.PAINT, 0x8fb9b4) }, ..st[5] }, true, mut r)
+    city.building(mut w, rw, 0, 1 | 8 | 64, 0, city.Style { wall: mesh.Mat { wear: 150, reveal: kit.BRICKY, ..kit.mat(kit.PAINT, 0x8fb9b4) }, ..st[5] }, true, mut r)
     // painted advertisement along the running wall
     city.paint(mut w, m.v(rw.x1, 9.3, rw.z1 - 1.2), m.v(0.0, 0.0, -10.4), m.v(0.0, 2.6, 0.0), 0.5, 0.875, 1.0, 1.0)
     w.solid(mesh.Fr.yaw(m.v(0.0, 0.0, 0.0), 0.0), rw.x0, rw.x1 + 0.02, 6.0, 13.5, rw.z0, rw.z1, kit.WALLRUN)
     w.me.dens = 9.0
 
     // 4: pigeon loft, pipes to duck, and the rope cot that throws you a floor higher.
-    l = stop(4)
+    l = plan(4)
     rim(mut w, l, st[4].wall, 0.0, 0.0, 0.9)
     loft(mut w, put(l, 6.6, -85.5).rot(-1.57))
     w.spots.push(kit.Spot { p: m.v(4.6, 8.0, -86.5), kind: 0, a: 0.0 })
@@ -159,7 +192,7 @@ pub fn route(mut w: kit.World) {
     w.prop(8, put(l, 6.0, -97.2), 1.0, 0xffffff)
 
     // 5: up the stair head to the cable over the bazaar.
-    l = stop(5)
+    l = plan(5)
     rim(mut w, l, st[7].wall, 0.0, 0.55, 0.9)
     let step = mesh.Mat { g1: 0.3, ..conc }
     // the long way up for whoever cannot face the wall
@@ -179,7 +212,7 @@ pub fn route(mut w: kit.World) {
     w.washing(put(l, -8.4, -108.6), 3.6, 1.85, 4, 1.3)
 
     // 6: landing roof with fairy lights and the biggest gathering.
-    l = stop(6)
+    l = plan(6)
     rim(mut w, l, st[6].wall, 0.0, 0.55, 0.95)
     city.shed(mut w, put(l, 4.4, -152.0), 4.2, 5.0, 2.2, 0.4, kit.TIN)
     city.paint(mut w, m.v(-3.0, l.y, -146.6), m.v(3.0, 0.0, 0.0), m.v(0.0, 0.0, -3.0), 0.0, 0.625, 0.25, 0.875)
@@ -194,7 +227,7 @@ pub fn route(mut w: kit.World) {
     w.tank_stand(put(l, -5.2, -156.6), 1.1, 0x17181a)
 
     // 7: tin roofs, stepping up.
-    l = stop(7)
+    l = plan(7)
     rim(mut w, l, st[8].wall, 0.0, 0.0, 0.9)
     city.shed(mut w, put(l, -6.8, -170.0), 4.6, 8.0, 1.9, 0.5, kit.TIN)
     steps(mut w, put(l, -1.0, -172.4), 2.6, 5, 0.30, 0.44, step)
@@ -206,7 +239,7 @@ pub fn route(mut w: kit.World) {
     vault(mut w, put(l, -1.6, -167.2), 5.0, 1.02, 0.30, conc)
 
     // 8: ledge grab, then the highest crossing with the whole old city laid out.
-    l = stop(8)
+    l = plan(8)
     rim(mut w, l, st[10].wall, 0.0, 0.0, 0.9)
     city.mumty(mut w, put(l, 7.6, -195.0), 3.0, 3.6, 2.5, st[8], 3)
     pipes(mut w, put(l, 1.0, -190.6).moved(0.0, 0.10, 0.0), 8.0)
@@ -218,7 +251,7 @@ pub fn route(mut w: kit.World) {
     w.block(put(l, 0.9, -197.6), -0.9, 0.9, 0.0, 0.30, -0.4, 0.4, brickwall(), kit.STONE)
 
     // 9: the big drop. Quilts airing on the terrace break the fall.
-    l = stop(9)
+    l = plan(9)
     rim(mut w, l, st[9].wall, 0.0, 0.0, 0.9)
     for i in 0..6u32 {
         let q = put(l, -2.6 + 1.75 * (i % 3).to_f32(), -206.6 - 2.3 * (i / 3).to_f32()).rot(w.rng.r(-0.08, 0.08))
@@ -231,26 +264,26 @@ pub fn route(mut w: kit.World) {
     w.charpai(put(l, -1.2, -219.6), 0xc8642c)
     w.charpai(put(l, -3.0, -219.6), 0x3f7d5a)
 
-    // 10: the last terrace, over the plaza.
-    l = stop(10)
+    // 10: the last terrace, over the square. The way down is by the street side, next to the old gateway.
+    l = plan(10)
     rim(mut w, l, st[1].wall, 0.0, 0.0, 0.95)
-    city.parapet(mut w, l.x0, l.z0 + 0.09, 4.3, l.z0 + 0.09, l.y, 0.95, st[1].wall)
-    city.parapet(mut w, 8.6, l.z0 + 0.09, l.x1, l.z0 + 0.09, l.y, 0.95, st[1].wall)
-    city.mumty(mut w, put(l, -4.4, -241.0), 3.6, 4.0, 2.6, st[1], 1)
-    city.paint(mut w, m.v(-6.2, l.y, -231.0), m.v(3.6, 0.0, 0.0), m.v(0.0, 0.0, -3.6), 0.25, 0.625, 0.5, 0.875)
-    w.tank_stand(put(l, -8.4, -228.0), 1.3, 0x17181a)
-    w.tank_stand(put(l, -8.4, -230.0), 1.3, 0x17181a)
-    w.bunting(m.v(-9.4, 13.0, -238.0), m.v(3.8, 13.1, -238.0), 0.55)
-    w.me.rod(m.v(-9.4, 10.4, -238.0), m.v(-9.4, 13.2, -238.0), 0.03, 0.025, 8, kit.mat(kit.PLANK, 0xcaa878))
-    w.prop(0, put(l, -7.4, -235.4).rot(1.0), 1.0, 0xffffff)
-    for i in 0..5u32 { w.plant(put(l, -9.0, -240.0 - 0.8 * i.to_f32()), 1.1) }
+    city.parapet(mut w, l.x0, l.z0 + 0.09, -9.0, l.z0 + 0.09, l.y, 0.95, st[1].wall)
+    city.parapet(mut w, -5.4, l.z0 + 0.09, l.x1, l.z0 + 0.09, l.y, 0.95, st[1].wall)
+    city.mumty(mut w, put(l, 4.4, -241.0), 3.6, 4.0, 2.6, st[1], 3)
+    city.paint(mut w, m.v(2.6, l.y, -231.0), m.v(3.6, 0.0, 0.0), m.v(0.0, 0.0, -3.6), 0.25, 0.625, 0.5, 0.875)
+    w.tank_stand(put(l, 8.4, -228.0), 1.3, 0x17181a)
+    w.tank_stand(put(l, 8.4, -230.0), 1.3, 0x17181a)
+    w.bunting(m.v(9.4, 13.0, -238.0), m.v(-3.8, 13.1, -238.0), 0.55)
+    w.me.rod(m.v(9.4, 10.4, -238.0), m.v(9.4, 13.2, -238.0), 0.03, 0.025, 8, kit.mat(kit.PLANK, 0xcaa878))
+    w.prop(0, put(l, 7.4, -235.4).rot(1.0), 1.0, 0xffffff)
+    for i in 0..5u32 { w.plant(put(l, 9.0, -240.0 - 0.8 * i.to_f32()), 1.1) }
 
-    vault(mut w, put(l, 2.2, -233.6), 6.4, 0.95, 0.24, conc)
+    vault(mut w, put(l, -2.2, -233.6), 6.4, 0.95, 0.24, conc)
 
     // the crowd: flyers and spectators, never on the running line
     let fans = [5.2f32, -4.6, 1.0, 2.4, 5.4, 0.5, 1.0, -1.4,  6.2, 6.8, 2.0, 4.0,  -6.6, 6.0, 1.0, 3.2,
         -5.4, 8.2, 1.0, 2.6,  6.0, -143.0, 2.0, 2.9,  5.0, -141.2, 1.0, 3.4,  -5.6, -143.4, 2.0, -2.6,  -5.8, -148.4, 1.0, -2.0,
-        -4.6, -149.4, 0.0, -1.0,  -7.6, -233.4, 1.0, 2.8,  -8.3, -236.4, 2.0, 2.2,  8.2, -229.6, 1.0, 3.9,  -8.0, -165.0, 0.0, 1.0]
+        -4.6, -149.4, 0.0, -1.0,  7.6, -233.4, 1.0, 3.5,  8.3, -236.4, 2.0, 4.1,  -8.2, -229.6, 1.0, 2.4,  -8.0, -165.0, 0.0, 1.0]
     let ys = [10.0f32, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 9.0, 9.0, 9.0, 10.4, 10.4, 10.4, 9.8]
     for i in 0..14u64 {
         if ys[i] == 0.0 { continue }
@@ -262,13 +295,13 @@ pub fn route(mut w: kit.World) {
     // and the rest of the family along the edges: on this evening nobody is downstairs
     let fr = m.Rng { s: 1414 }
     for i in 0..STOPS {
-        let l = stop(i)
+        let l = plan(i)
         let got: u32 = 0
         for _try in 0..60u32 {
             if got == 3 { break }
             let left = fr.chance(0.5)
             let p = m.v(if left { l.x0 + fr.r(0.8, 1.9) } else { l.x1 - fr.r(0.8, 1.9) }, l.y, fr.r(l.z0 + 1.2, l.z1 - 1.2))
-            if (p.x - life.guide_x(p.z)).abs() < 2.6 { continue }
+            if (p.x - (life.guide_x(p.z) - WEST)).abs() < 2.6 { continue }
             let clear = true
             for c in w.cols {
                 if c.hi.y > l.y + 0.05 && c.lo.y < l.y + 1.7 && p.x > c.lo.x - 0.42 && p.x < c.hi.x + 0.42 && p.z > c.lo.z - 0.42 && p.z < c.hi.z + 0.42 { clear = false }
@@ -281,7 +314,7 @@ pub fn route(mut w: kit.World) {
         }
     }
     for i in 0..STOPS {
-        let l = stop(i)
+        let l = plan(i)
         let zc = (l.z0 + l.z1) / 2.0
         let hz = (l.z1 - l.z0) / 2.0 - 0.6
         w.rubble(put(l, l.x0 + 0.42, zc), 0.20, hz, 90)
@@ -291,11 +324,11 @@ pub fn route(mut w: kit.World) {
         w.me.rod(m.v(l.x1 - 0.24, l.y + 0.16, l.z0 + 0.3), m.v(l.x1 - 0.24, l.y + 0.16, l.z1 - 0.3), 0.016, 0.016, 7, kit.plain(0x2a2c30, 0))
         for j in 0..(hz / 1.2).to_u32() { w.me.box(put(l, l.x0 + 0.24, l.z0 + 0.8 + 2.4 * j.to_f32()), -0.06, 0.06, 0.0, 0.045, -0.04, 0.04, kit.mat(kit.BRICK, 0xe8c8b8), mesh.SIDES | mesh.PY) }
     }
-    w.solar(put(stop(1), 3.4, -30.4).rot(-0.2))
-    w.aerial(put(stop(0), -5.9, 1.4), 3.4)
-    w.aerial(put(stop(6), 6.3, -157.0).rot(0.6), 3.6)
-    w.aerial(put(stop(8), -3.4, -197.4).rot(1.1), 3.2)
-    w.aerial(put(stop(10), 8.6, -243.0).rot(0.3), 3.4)
+    w.solar(put(plan(1), 3.4, -30.4).rot(-0.2))
+    w.aerial(put(plan(0), -5.9, 1.4), 3.4)
+    w.aerial(put(plan(6), 6.3, -157.0).rot(0.6), 3.6)
+    w.aerial(put(plan(8), -3.4, -197.4).rot(1.1), 3.2)
+    w.aerial(put(plan(10), 8.6, -243.6).rot(0.3), 3.4)
     w.me.dens = 4.0
 }
 
@@ -358,66 +391,98 @@ priv fn loft(mut w: kit.World, f: mesh.Fr) {
     w.me.sheet(f.at(-1.75, 2.0, 0.62), f.r.mul(3.5), f.n.mul(-1.25).mad(f.u, 0.22), 0.02, 0.10, mesh.Mat { wear: 170, reveal: kit.RUST, ..kit.mat(kit.DIRTY, 0xb0b4b2) })
 }
 
-/// True when the lot keeps clear of the route, the bazaar and the plaza (after trimming its sides).
-priv fn fit(mut l: city.Lot) -> bool {
-    for i in 0..STOPS + 1 {
-        let k = if i == STOPS { runner_wall() } else { stop(i) }
-        let g: f32 = 1.7
-        if l.x1 > k.x0 - g && l.x0 < k.x1 + g && l.z1 > k.z0 - 0.4 && l.z0 < k.z1 + 0.4 {
-            if l.x0 + l.x1 < k.x0 + k.x1 { l.x1 = k.x0 - g } else { l.x0 = k.x1 + g }
-        }
+/// The parts of `l` that lie outside `k`. A side that was cut keeps nothing to look at unless it stands taller than what it was cut for.
+priv fn carve(l: House, k: city.Lot, mut out: Vec<House>) {
+    let g: f32 = 0.05
+    if l.b.x1 <= k.x0 || l.b.x0 >= k.x1 || l.b.z1 <= k.z0 || l.b.z0 >= k.z1 { 
+        out.push(l)
+        return
     }
-    // the bazaar
-    if l.z1 > -138.8 && l.z0 < -117.4 { if l.z0 + l.z1 > -256.2 { l.z0 = -117.4 } else { l.z1 = -138.8 } }
-    if l.x1 - l.x0 < 4.2 || l.z1 - l.z0 < 4.2 { return false }
-    // plaza around the monument, and its road
-    let dx = (l.x0.max(-l.x1)).max(0.0)
-    let dz = ((l.z0 - MINAR_Z).max(MINAR_Z - l.z1)).max(0.0)
-    if dx * dx + dz * dz < 52.0 * 52.0 { return false }
-    if l.x1 > -9.0 && l.x0 < 9.0 && l.z1 < -240.0 {
-        // houses line the lane to the plaza
-        if l.x0 + l.x1 < 0.0 { l.x1 = -9.0 } else { l.x0 = 9.0 }
-        if l.x1 - l.x0 < 4.2 { return false }
-    }
-    true
+    let bare: u32 = if l.b.y > k.y + 0.4 { if k.y < 0.5 { 0 } else { 2 } } else { 3 }
+    if l.b.x0 < k.x0 { out.push(House { b: city.Lot { x1: k.x0 - g, ..l.b }, sides: faced(l.sides, 1, bare), front: l.front & 13 }) }
+    if l.b.x1 > k.x1 { out.push(House { b: city.Lot { x0: k.x1 + g, ..l.b }, sides: faced(l.sides, 3, bare), front: l.front & 7 }) }
+    let a = city.Lot { x0: l.b.x0.max(k.x0), x1: l.b.x1.min(k.x1), ..l.b }
+    if a.x1 - a.x0 < 0.3 { return }
+    if l.b.z1 > k.z1 { out.push(House { b: city.Lot { z0: k.z1 + g, ..a }, sides: faced(l.sides, 2, bare), front: l.front & 11 }) }
+    if l.b.z0 < k.z0 { out.push(House { b: city.Lot { z1: k.z0 - g, ..a }, sides: faced(l.sides, 0, bare), front: l.front & 14 }) }
 }
+priv fn faced(c: u32, q: u32, k: u32) -> u32 { (c & (255 ^ (3 << (q * 2)))) | (k << (q * 2)) }
+@derive(Copy)
+priv struct House { b: city.Lot, sides: u32, front: u32 }
 
-pub fn neighbours(mut w: kit.World) {
+/// The two gateways the run passes, across the street. Each is as wide as the street and its pavements.
+const GATES: [f32; 2] = [-241.5, -24.0]
+priv fn gate(i: u64) -> city.Lot { city.Lot { x0: -15.4, x1: 5.3, z0: GATES[i] - 4.1, z1: GATES[i] + 4.1, y: 18.8 } }
+
+/// Every house of the real blocks (see tools/map.py), cut back where the run needs the room.
+pub fn houses(mut w: kit.World) {
     let r = m.Rng { s: 1591 }
-    let z = 52.0f32
-    while z > -420.0 {
-        let deep = r.r(11.0, 16.5)
-        let x = -118.0 + r.r(0.0, 6.0)
-        while x < 118.0 {
-            let wid = r.r(7.5, 14.5)
-            let far = (x + wid * 0.5).abs() 
-            let h = if r.chance(0.12) { r.r(12.5, 16.5) } else { r.r(6.2, 11.6) }
-            // keep the horizon open near the running line, let it climb further out
-            if far < 24.0 && h > 11.0 { h = r.r(7.0, 9.6) }
-            let l = city.Lot { x0: x, x1: x + wid, z0: z - deep, z1: z, y: h }
-            x += wid + (if r.chance(0.55) { 0.0 } else { r.r(1.2, 3.0) })
-            if !fit(mut l) { continue }
-            let sides = [0u32, 4, 64, 68, 2, 32, 8, 0][r.n(8).to_u64()]
-            let edge = (l.x0.max(-l.x1)).max(0.0)
-            let lod: u32 = if edge < 13.0 && l.z0 > -262.0 && l.z1 < 24.0 { 0 } else if edge < 34.0 { 1 } else { 2 }
-            let s = city.style(mut r)
-            city.building(mut w, l, lod, sides, s, true, mut r)
-            if lod < 2 && r.chance(0.72) {
-                let p = m.v((l.x0 + l.x1) / 2.0 + r.r(-2.0, 2.0), l.y, (l.z0 + l.z1) / 2.0 + r.r(-2.0, 2.0))
-                let a = r.r(0.0, 6.28)
-                folk.still(mut w, mesh.Fr.yaw(p, a), crowd.KITE)
-                w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a })
-                if r.chance(0.8) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), crowd.POINT) }
-                if r.chance(0.5) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(-1.9, -0.8), 0.0, r.r(-1.2, 1.2))), a + r.r(-1.2, 1.2)), crowd.WAIT) }
-            }
-        }
-        z -= deep + (if r.chance(0.5) { r.r(2.4, 3.6) } else { 0.6 })
+    let all: Vec<House> = []
+    for i in 0..atlas.LOTS.len() / 7 {
+        let q = i * 7
+        all.push(House { b: city.Lot { x0: atlas.LOTS[q], x1: atlas.LOTS[q + 1], z0: atlas.LOTS[q + 2], z1: atlas.LOTS[q + 3], y: atlas.LOTS[q + 4].max(3.0) }, sides: atlas.LOTS[q + 5].to_u32(), front: atlas.LOTS[q + 6].to_u32() })
     }
-    for i in 0..150u32 {
-        let side = if (i & 1) == 0 { -1.0f32 } else { 1.0 }
-        let a = m.v(side * r.r(9.0, 34.0), r.r(9.0, 12.5), 20.0 - 1.85 * i.to_f32() + r.r(-3.0, 3.0))
-        let b = a.add(m.v(side * r.r(9.0, 22.0), r.r(-1.5, 1.5), r.r(-14.0, 14.0)))
-        for q in 0..2 + r.n(3) { w.me.wire(a.add(m.v(0.0, 0.14 * q.to_f32(), 0.05 * q.to_f32())), b.add(m.v(0.0, 0.10 * q.to_f32(), 0.0)), r.r(0.35, 1.1), 0.011, 12, kit.plain(0x1d1c1b, 0)) }
+    let cuts: Vec<city.Lot> = []
+    for i in 0..STOPS { cuts.push(stop(i)) }
+    cuts.push(west(runner_wall()))
+    for i in 0..2u64 { cuts.push(gate(i)) }
+    cuts.push(city.Lot { x0: -9.3, x1: 9.3, z0: -300.0, z1: END_Z, y: 0.0 })
+    // what lies between two roofs of the run: a yard or a lane of low sheds, out of reach
+    let low: Vec<House> = []
+    for i in 0..STOPS - 1 {
+        if i == 5 { continue }
+        let a = stop(i)
+        let b = stop(i + 1)
+        let l = city.Lot { x0: a.x0.max(b.x0), x1: a.x1.min(b.x1), z0: b.z1, z1: a.z0, y: a.y.min(b.y) - 4.9 }
+        cuts.push(l)
+        low.push(House { b: l, sides: 255, front: 0 })
+    }
+    for k in cuts {
+        let left: Vec<House> = []
+        for l in all { carve(l, k, mut left) }
+        all = left
+    }
+    for l in low { all.push(l) }
+    for h in all {
+        let l = h.b
+        let shop = l.x0 < KERB + 0.1 && l.x0 > KERB - 0.1
+        if l.x1 - l.x0 < (if shop { 0.9 } else { 2.2 }) || l.z1 - l.z0 < 2.2 { continue }
+        // nothing right beside the running line stands in the way of the view, least of all towards the street
+        for i in 0..STOPS {
+            let k = stop(i)
+            if l.z1 < k.z0 - 1.0 || l.z0 > k.z1 + 1.0 { continue }
+            if l.x1 < k.x0 + 0.1 && l.x1 > 0.0 { l.y = l.y.min(k.y - 0.9) }
+            if l.x0 > k.x1 - 0.1 && l.x0 < k.x1 + 3.0 { l.y = l.y.min(k.y + 2.4) }
+        }
+        if l.x1 - l.x0 < 2.0 { l.y = l.y.min(3.5) }
+        // how near does anybody ever get to it?
+        let dx = (l.x0 - 26.0).max(5.0 - l.x1).max(0.0)
+        let d = if l.z1 < END_Z { (l.x0 - 12.0).max(-12.0 - l.x1).max(0.0) + (MINAR_Z - 20.0 - l.z1).max(0.0) } else { dx }
+        d = d.max(l.z0 - 12.0)
+        let lod: u32 = if d < 1.0 { 0 } else if d < 34.0 { 1 } else { 2 }
+        let s = city.style_of(mut r, if l.x0 < 12.0 && l.x1 > -28.0 { 0.62 } else { 0.40 })
+        let street = 0u32
+        for q in 0..4u32 { if ((h.front >> q) & 1) == 1 {
+            // Pathergatti proper runs between the two gateways and a little beyond
+            let main = l.z1 < 60.0 && l.z0 > END_Z - 2.0 && (q == 3 && shop || q == 1 && l.x1 < -12.0 && l.x1 > -21.0)
+            street = street | ((if main && r.chance(0.82) { 2u32 } else { 1 }) << (q * 2))
+        } }
+        city.building(mut w, l, lod, h.sides, street, s, l.y > 4.6 || lod > 0, mut r)
+        if d < 60.0 && l.y > 5.5 && l.x1 - l.x0 > 6.0 && l.z1 - l.z0 > 6.0 && r.chance(0.6) {
+            let p = m.v((l.x0 + l.x1) / 2.0 + r.r(-1.5, 1.5), l.y, (l.z0 + l.z1) / 2.0 + r.r(-1.5, 1.5))
+            let a = r.r(0.0, 6.28)
+            folk.still(mut w, mesh.Fr.yaw(p, a), crowd.KITE)
+            w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a })
+            if r.chance(0.8) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), crowd.POINT) }
+            if r.chance(0.5) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(-1.9, -0.8), 0.0, r.r(-1.2, 1.2))), a + r.r(-1.2, 1.2)), crowd.WAIT) }
+        }
+    }
+    // service lines slung over the street from house to house
+    for i in 0..80u32 {
+        let z = 30.0 - 3.5 * i.to_f32() + r.r(-3.0, 3.0)
+        let a = m.v(KERB, r.r(5.0, 9.0), z)
+        let b = m.v(r.r(-18.5, -15.5), r.r(5.0, 9.0), z + r.r(-14.0, 14.0))
+        for q in 0..1 + r.n(3) { w.me.wire(a.add(m.v(0.0, 0.14 * q.to_f32(), 0.05 * q.to_f32())), b.add(m.v(0.0, 0.10 * q.to_f32(), 0.0)), r.r(0.35, 1.3), 0.011, 8, kit.plain(0x1d1c1b, 0)) }
     }
 }
 
@@ -430,7 +495,7 @@ pub fn outskirts(mut w: kit.World) {
         for ix in 0..64u32 {
             let x = (ix.to_f32() - 32.0) * 24.0 + r.r(-5.0, 5.0)
             let z = (iz.to_f32() - 32.0) * 24.0 - 180.0 + r.r(-5.0, 5.0)
-            let inner = x.abs() < 134.0 && z < 62.0 && z > -428.0
+            let inner = x.abs() < 156.0 && z < 136.0 && z > -458.0
             let d = (x * x + (z + 180.0) * (z + 180.0)).sqrt()
             if inner || d > 760.0 || r.chance(0.10) { continue }
             let wx = r.r(8.0, 17.0)
@@ -449,14 +514,13 @@ pub fn outskirts(mut w: kit.World) {
                 let g = f.turn(q).moved(-wide / 2.0, 0.0, (if (q & 1) == 0 { wz } else { wx }) / 2.0 + 0.04)
                 let nb = (wide / 2.9).to_u32()
                 let near = d < 470.0
-                let trim = kit.plain([0xe4ded0u32, 0x3f7a70, 0x6f4a34, 0xcfc8b8][r.n(4).to_u64()], 0)
                 for i in 0..(h / 3.1).to_u32() {
                     // a concrete band and a sunshade at every floor
                     if near { w.me.box(g, 0.0, wide, i.to_f32() * 3.1 + 2.62, i.to_f32() * 3.1 + 2.74, 0.0, 0.42, kit.mat(kit.DIRTY, 0xc4bcae), mesh.PZ | mesh.PY | mesh.NY) }
                     for b in 0..nb {
                         if r.chance(0.2) { continue }
                         let bx = (b.to_f32() + 0.5) * wide / nb.to_f32()
-                        w.me.pane(g, bx - 0.66, i.to_f32() * 3.1 + 0.95, bx + 0.66, i.to_f32() * 3.1 + 2.4, 0.0, trim)
+                        front.card(mut w, g.moved(bx - 0.66, i.to_f32() * 3.1 + 0.95, 0.0), s.win, 1.32, 1.45, s.shut, false)
                     }
                 }
             }
@@ -573,95 +637,188 @@ pub fn handcart(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
     }
 }
 
+/// Ground tiles between two corners, cut about every 20 m so the bake keeps its resolution.
+priv fn ground(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, k: mesh.Mat) {
+    let nx = ((x1 - x0) / 20.0).ceil().max(1.0)
+    let nz = ((z1 - z0) / 20.0).ceil().max(1.0)
+    let a = (x1 - x0) / nx
+    let b = (z1 - z0) / nz
+    for i in 0..nx.to_u32() { for j in 0..nz.to_u32() { w.me.quad(m.v(x0 + a * i.to_f32(), y, z1 - b * j.to_f32()), m.v(a, 0.0, 0.0), m.v(0.0, 0.0, -b), k) } }
+}
+/// Raised strip of pavement with its kerb painted black and white.
+priv fn pavement(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, kerb: f32) {
+    let k = mesh.Mat { flags: mesh.FLOOR, wear: 60, reveal: kit.CRACK, g0: 0.2, g1: 0.2, ..kit.mat(kit.PAVER, 0xb8a894) }
+    ground(mut w, x0, x1, z0, z1, 0.17, k)
+    let f = if kerb > 0.0 { mesh.Fr.yaw(m.v(x1, 0.0, z1), 1.5707963) } else { mesh.Fr.yaw(m.v(x0, 0.0, z0), -1.5707963) }
+    let n = ((z1 - z0) / 0.75).to_u32()
+    for i in 0..n { let a = i.to_f32() * 0.75
+        w.me.box(f, a, a + 0.75, 0.0, 0.18, -0.16, 0.0, mesh.Mat { wear: 170, reveal: kit.DIRTY, dens: 0.6, g0: 0.5, ..kit.mat(kit.CONC, if (i & 1) == 0 { 0x3a3834 } else { 0xd8cfbe }) }, mesh.PZ | mesh.PY) }
+    w.cols.push(kit.Col { lo: m.v(x0, -0.5, z0), hi: m.v(x1, 0.17, z1), kind: kit.STONE })
+}
+/// One pitch of the street market: cloth on poles, a plank table, goods, the one who sells them, and some who might buy.
+priv fn pitch(mut w: kit.World, f: mesh.Fr, wid: f32, near: bool, mut r: m.Rng) {
+    let c = [0x2a62a8u32, 0xc8462e, 0xe0b040, 0x3c8a62, 0xe8e2d4, 0xd8742c, 0x3f7fb0, 0x8a5a9a][r.n(8).to_u64()]
+    street.awn(mut w, f, wid, c, mut r)
+    let g = f.moved(0.0, 0.0, 1.15)
+    let goods = r.n(5)
+    if goods < 3 {
+        w.me.cbox(g, -wid * 0.42, wid * 0.42, 0.0, 0.72, -0.42, 0.42, 0.02, kit.mat(kit.PLANK, 0xb89878))
+        for i in 0..5u32 { heap(mut w, g.moved((i.to_f32() - 2.0) * wid * 0.165, 0.72, 0.0), goods, near, mut r) }
+    } else {
+        w.me.cbox(g, -wid * 0.42, wid * 0.42, 0.0, 0.66, -0.36, 0.36, 0.02, kit.mat(kit.PLANK, 0xb89878))
+        let t: [u32] = if goods == 3 { [folk.BANGLES, folk.PEARLS] } else { [folk.FOLDED, folk.STEEL] }
+        street.row(mut w, g.moved(0.0, 0.66, 0.1), wid * 0.8, t, mut r)
+    }
+    folk.still(mut w, f.moved(r.r(-0.3, 0.3) * wid, 0.0, 0.42), if r.chance(0.7) { crowd.VEND } else { crowd.CALL })
+    if near && r.chance(0.7) { folk.still(mut w, f.moved(r.r(-0.3, 0.3) * wid, 0.0, 2.35).turn(2), crowd.AUDIENCE) }
+}
+/// A vehicle at rest in the street, with the room it takes.
+priv fn parked(mut w: kit.World, id: u32, x: f32, z: f32, yaw: f32, n: u32) { w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(x, 0.0, z), yaw), 1.0, folk.paint(id, n), if id == folk.CAR || id == folk.HATCH { 1 } else { 2 }, 0.0, 0.0) }   // never seen from nearer than a roof
+
 pub fn streets(mut w: kit.World) {
     let keep = w.me.dens
     let r = m.Rng { s: 33 }
     w.me.dens = 1.2
     let road = mesh.Mat { wear: 0, reveal: kit.CRACK, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xf4ead8) }
-    for i in 0..12u32 { for j in 0..24u32 { 
-        let x = -132.0 + 22.0 * i.to_f32()
-        let z = 62.0 - 21.0 * j.to_f32()
-        if (i == 5 || i == 6) && j == 16 {
-            // here the water board has dug it up
-            let a = street.TRENCH_A + 0.02
-            let b = street.TRENCH_B - 0.02
-            w.me.quad(m.v(x, 0.0, z), m.v(22.0, 0.0, 0.0), m.v(0.0, 0.0, a - z), road)
-            w.me.quad(m.v(x, 0.0, b), m.v(22.0, 0.0, 0.0), m.v(0.0, 0.0, z - 21.0 - b), road)
-            w.me.quad(m.v(if i == 5 { x } else { 9.0 }, 0.0, a), m.v(13.0, 0.0, 0.0), m.v(0.0, 0.0, b - a), road)
-            continue
-        }
-        w.me.quad(m.v(x, 0.0, z), m.v(22.0, 0.0, 0.0), m.v(0.0, 0.0, -21.0), road)
-    } }
+    let setts = mesh.Mat { wear: 0, flags: mesh.FLOOR, ..kit.mat(kit.SETTS, 0xa89e90) }
+    ground(mut w, -154.0, 154.0, END_Z, 136.0, 0.0, road)
+    // the lane, where the water board has dug it up
+    let a = street.TRENCH_A + 0.02
+    let b = street.TRENCH_B - 0.02
+    for e in [-1.0f32, 1.0] { ground(mut w, (9.0 * e).min(154.0 * e), (9.0 * e).max(154.0 * e), -300.0, END_Z, 0.0, road) }
+    ground(mut w, -9.0, 9.0, a, END_Z, 0.0, setts)
+    ground(mut w, -9.0, 9.0, -300.0, b, 0.0, setts)
+    // the square round the monument has been laid with granite since the traffic was taken out of it
+    ground(mut w, -154.0, -56.0, -456.0, -300.0, 0.0, road)
+    ground(mut w, 56.0, 154.0, -456.0, -300.0, 0.0, road)
+    ground(mut w, -56.0, 56.0, -402.0, -300.0, 0.0, setts)
+    ground(mut w, -56.0, 56.0, -456.0, -402.0, 0.0, road)
     w.me.dens = 0.05
     for i in 0..10u32 { for j in 0..10u32 { w.me.quad(m.v(-2000.0 + 400.0 * i.to_f32(), -1.4, 1800.0 - 400.0 * j.to_f32()), m.v(400.0, 0.0, 0.0), m.v(0.0, 0.0, -400.0), kit.mat(kit.DIRTY, 0xa8987c)) } }
     w.me.dens = 2.4
-    // the bazaar: awnings along both kerbs, autos and shoppers between them
-    for q in 0..2u32 {
-        let x = -96.0f32
-        while x < 96.0 {
-            let wid = r.r(2.4, 4.2)
-            let z = if q == 0 { -118.6f32 } else { -137.6 }
-            let s = if q == 0 { -1.0f32 } else { 1.0 }
-            let c = [0x2a62a8u32, 0xc8462e, 0xe0b040, 0x3c8a62, 0xe8e2d4, 0xd8742c][r.n(6).to_u64()]
-            awning(mut w, m.v(x, 3.0, z), wid, 2.3 * s, c, r.n(3), r.r(0.10, 0.30))
-            let f = mesh.Fr.yaw(m.v(x + wid * 0.5, 0.0, z + 1.4 * s), 0.0)
-            w.me.cbox(f, -wid * 0.42, wid * 0.42, 0.0, 0.85, -0.45, 0.45, 0.02, kit.mat(kit.PLANK, 0xc8a884))
-            let fine = (x + wid * 0.5).abs() < 24.0
-            let goods = r.n(3)
-            for i in 0..5u32 { heap(mut w, f.moved((i.to_f32() - 2.0) * wid * 0.165, 0.85, 0.0), goods, fine, mut r) }
-            if fine && r.chance(0.6) { w.me.cbox(f.moved(r.r(-0.8, 0.8), 0.0, 0.85 * s), -0.28, 0.28, 0.0, 0.34, -0.2, 0.2, 0.015, kit.mat(kit.PLANK, 0xd8bc90)) }
-            if (x + wid * 0.5).abs() < 48.0 {
-                folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.4, 2.0), 0.0, z + 0.4 * s), if q == 0 { 3.14 } else { 0.0 }), crowd.VEND)
-                for i in 0..2u32 { if r.chance(0.75) { folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.0, 3.0), 0.0, z + r.r(2.6, 6.4) * s), r.r(0.0, 6.28)), if r.chance(0.7) { crowd.STROLL } else { crowd.CALL }) } }
-            }
-            x += wid + r.r(0.1, 1.4)
+
+    // Pathergatti Road: pavements, a divider, and everything that stops along it
+    let runs = [130.0f32, -19.6, -28.4, -122.6, -139.6, -237.2]
+    for i in 0..3u64 {
+        pavement(mut w, 2.7, KERB, runs[i * 2 + 1], runs[i * 2], -1.0)
+        pavement(mut w, -18.5, -14.4, runs[i * 2 + 1], runs[i * 2], 1.0)
+        let z = runs[i * 2] - 4.0
+        while z > runs[i * 2 + 1] + 4.0 { 
+            // the divider: a low concrete wall with railings and a few dead plants
+            w.me.cbox(mesh.Fr.yaw(m.v(-5.6, 0.0, z), 0.0), -0.16, 0.16, 0.0, 0.42, -1.45, 1.45, 0.03, mesh.Mat { wear: 160, reveal: kit.CRACK, g0: 0.6, g1: 0.4, ..kit.mat(kit.CONC, 0xb8b0a2) })
+            for q in 0..9u32 { w.me.rod(m.v(-5.6, 0.42, z - 1.4 + 0.35 * q.to_f32()), m.v(-5.6, 1.12, z - 1.4 + 0.35 * q.to_f32()), 0.012, 0.012, 4, kit.metal(0x3f6a58)) }
+            w.me.box(mesh.Fr.yaw(m.v(-5.6, 0.0, z), 0.0), -0.02, 0.02, 1.06, 1.10, -1.45, 1.45, kit.metal(0x3f6a58), mesh.ALL)
+            z -= 3.1
         }
     }
-    for i in 0..13u32 {
-        let f = mesh.Fr.yaw(m.v(-48.0 + 8.0 * i.to_f32() + r.r(-2.0, 2.0), 0.0, if (i & 1) == 0 { -126.2 } else { -130.4 }), (if (i & 1) == 0 { 1.57f32 } else { -1.57 }) + r.r(-0.2, 0.2))
-        folk.put(mut w, [folk.AUTO, folk.GOODS, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.SPORT][(i % 7).to_u64()], f, 1.0, folk.paint([folk.AUTO, folk.GOODS, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.SPORT][(i % 7).to_u64()], i / 3))
+    let kinds = [folk.SCOOTER, folk.SPORT, folk.BIKE, folk.SCOOTER, folk.BIKE, folk.CYCLE, folk.AUTO, folk.CAR, folk.GOODS, folk.SPORT]
+    let n: u32 = 0
+    for side in 0..2u32 {
+        let z = 118.0f32
+        while z > -236.0 {
+            if z < -8.0 && z > -40.0 || z < -116.0 && z > -146.0 { 
+                z -= 4.0
+                continue
+            }
+            let id = kinds[r.n(10).to_u64()]
+            let two = id == folk.SCOOTER || id == folk.SPORT || id == folk.BIKE || id == folk.CYCLE
+            n += 1
+            // two-wheelers in rows, nose to the kerb; the rest along it
+            if two { for q in 0..2 + r.n(5) { parked(mut w, [folk.SCOOTER, folk.BIKE, folk.SPORT][r.n(3).to_u64()], if side == 0 { 1.5 } else { -13.2 }, z - 0.72 * q.to_f32(), (if side == 0 { 1.1f32 } else { -1.1 }) + r.r(-0.12, 0.12), n + q) }
+                z -= 5.6
+            } else { parked(mut w, id, if side == 0 { 1.4 } else { -13.1 }, z - 1.6, (if side == 0 { 0.0f32 } else { 3.1416 }) + r.r(-0.08, 0.08), n)
+                z -= 6.0 }
+            if r.chance(0.4) { z -= r.r(1.0, 5.0) }
+        }
+        // what is moving, or would like to be
+        for i in 0..26u32 {
+            let z = 112.0 - 13.0 * i.to_f32() + r.r(-3.0, 3.0)
+            if z < -232.0 && z > -252.0 || z < -122.0 && z > -146.0 { continue }
+            let id = [folk.AUTO, folk.CAR, folk.AUTO, folk.GOODS, folk.AUTO, folk.CAR, folk.CYCLE][r.n(7).to_u64()]
+            let x = if side == 0 { r.r(-3.9, -1.2) } else { r.r(-10.6, -7.4) }
+            parked(mut w, id, x, z, (if side == 0 { 3.1416f32 } else { 0.0 }) + r.r(-0.07, 0.07), i + side * 7)
+        }
+        // people on the pavement and between the cars; hawkers with their backs to the road
+        for i in 0..70u32 {
+            let z = r.r(-234.0, 90.0)
+            if z < -19.0 && z > -29.0 || z < -122.0 && z > -141.0 { continue }
+            let x = if side == 0 { r.r(2.9, 4.8) } else { r.r(-17.2, -14.6) }
+            if r.chance(0.22) { 
+                let f = mesh.Fr.yaw(m.v(if side == 0 { 2.2 } else { -13.9 }, 0.0, z), if side == 0 { 1.5708 } else { -1.5708 })
+                if r.chance(0.5) { handcart(mut w, f, mut r) } else { w.folk.thing(mut w.me, if r.chance(0.6) { folk.FRUIT } else { folk.PANI }, f.turn(1), 0.95, 0xffffff, 2, 0.0, 0.0) }
+                folk.still(mut w, f.moved(0.0, 0.0, -0.9), crowd.VEND)
+                continue
+            }
+            folk.still(mut w, mesh.Fr.yaw(m.v(x, 0.17, z), r.r(0.0, 6.28)), [crowd.STROLL, crowd.STROLL, crowd.CALL, crowd.CHAT, crowd.TEXT, crowd.WAIT][r.n(6).to_u64()])
+        }
     }
-    for i in 0..9u32 { w.bulbs(m.v(-60.0 + 14.0 * i.to_f32(), 7.2, -117.3), m.v(-56.0 + 14.0 * i.to_f32(), 7.0, -138.9), 1.0, 26) }
+    charminar.gateway(mut w, mesh.Fr.yaw(m.v(-5.0, 0.0, GATES[0]), 0.0), 5.1, 5.0)
+    charminar.gateway(mut w, mesh.Fr.yaw(m.v(-5.0, 0.0, GATES[1]), 0.0), 5.1, 5.0)
+
+    // the crossing at Gulzar Houz, and the market down both arms of the side street
+    charminar.houz(mut w, m.v(-10.5, 0.0, -134.0))
+    for arm in 0..2u32 { for q in 0..2u32 {
+        let x = if arm == 0 { 6.5f32 } else { -21.5 }
+        let end = if arm == 0 { 118.0f32 } else { 122.0 }
+        while x.abs() < end {
+            let wid = r.r(2.4, 3.8)
+            let c = if arm == 0 { x + wid * 0.5 } else { x - wid * 0.5 }
+            let z = if q == 0 { -124.4f32 } else { -138.4 }
+            pitch(mut w, mesh.Fr.yaw(m.v(c, 0.0, z), if q == 0 { 3.1416 } else { 0.0 }), wid, x.abs() < 30.0, mut r)
+            for _i in 0..2u32 { if x.abs() < 60.0 && r.chance(0.75) { folk.still(mut w, mesh.Fr.yaw(m.v(c + r.r(-1.5, 1.5), 0.0, z + r.r(2.8, 6.0) * (if q == 0 { -1.0f32 } else { 1.0 })), r.r(0.0, 6.28)), if r.chance(0.7) { crowd.STROLL } else { crowd.CALL }) } }
+            x += (wid + r.r(0.1, 1.4)) * (if arm == 0 { 1.0f32 } else { -1.0 })
+        }
+    } }
+    for i in 0..15u32 {
+        let id = [folk.AUTO, folk.GOODS, folk.SCOOTER, folk.CAR, folk.AUTO, folk.COW, folk.SPORT][(i % 7).to_u64()]
+        let x = -62.0 + 8.4 * i.to_f32() + r.r(-2.0, 2.0)
+        if x > -18.0 && x < 6.0 { continue }
+        parked(mut w, id, x, if (i & 1) == 0 { -129.6 } else { -133.2 }, (if (i & 1) == 0 { 1.57f32 } else { -1.57 }) + r.r(-0.2, 0.2), i / 3)
+    }
+    for i in 0..9u32 { w.bulbs(m.v(6.0 + 9.0 * i.to_f32(), 7.2, -123.6), m.v(9.0 + 9.0 * i.to_f32(), 7.0, -139.0), 1.0, 26) }
     street.build(mut w)
-    // overhead service lines that cross the lanes beside the route
-    for i in 0..26u32 {
-        let z = 20.0 - 11.0 * i.to_f32()
-        let y = r.r(6.0, 7.4)
-        w.me.wire(m.v(-15.0, y, z), m.v(15.0, y + r.r(-0.8, 0.8), z + r.r(-3.0, 3.0)), r.r(0.4, 0.9), 0.012, 10, kit.plain(0x1a1918, 0))
-    }
     w.me.dens = keep
 }
 
-/// The nearest spot to (x, z) where a trunk does not come up through somebody's roof.
+/// The nearest spot to (x, z) where a trunk does not come up through somebody's roof or in the middle of the road. High in the air when there is none.
 priv fn open_ground(w: kit.World, x: f32, z: f32) -> m.V3 {
     for ring in 0..9u32 {
         for q in 0..8u32 {
             let a = q.to_f32() * std.f32.PI / 4.0
             let d = ring.to_f32() * 1.1
             let p = m.v(x + std.f32.cos(a) * d, 0.0, z + std.f32.sin(a) * d)
-            let free = true
+            let free = !(p.x > -19.5 && p.x < 5.5 && p.z > END_Z || p.x.abs() < 9.6 && p.z < END_Z || p.z > -141.0 && p.z < -122.0)
             for c in w.cols {
                 if c.hi.y > 2.0 && p.x > c.lo.x - 0.6 && p.x < c.hi.x + 0.6 && p.z > c.lo.z - 0.6 && p.z < c.hi.z + 0.6 { free = false }
             }
             if free { return p }
         }
     }
-    m.v(x, 0.0, z)
+    m.v(x, 99.0, z)
 }
 pub fn greenery(mut w: kit.World) {
     // (x, z, height, spread, kind) in the lanes and courtyards that the generator left open
     let t = [-12.4f32, 1.0, 14.5, 4.0, 0.0,  10.4, -20.0, 13.5, 3.8, 1.0,  -11.8, -44.0, 15.5, 4.4, 0.0,  12.0, -62.0, 15.0, 4.2, 0.0,
         14.2, -92.0, 14.0, 4.0, 1.0,  -13.0, -110.0, 17.0, 4.6, 0.0,  12.6, -150.0, 14.5, 4.2, 0.0,  -14.0, -171.0, 14.0, 4.0, 1.0,
         15.5, -192.0, 16.0, 4.6, 0.0,  -13.6, -212.0, 14.0, 4.2, 0.0,  16.0, -232.0, 15.0, 4.6, 1.0,  -15.0, -246.0, 15.0, 4.6, 0.0]
-    for i in 0..12u64 { w.tree(open_ground(w, t[i * 5], t[i * 5 + 1]), t[i * 5 + 2], t[i * 5 + 3], if t[i * 5 + 4] == 0.0 { 0 } else { 4 }, 0) }
+    for i in 0..12u64 {
+        let q = open_ground(w, t[i * 5] + 15.0, t[i * 5 + 1])
+        if q.y > 1.0 { continue }
+        w.tree(q, t[i * 5 + 2], t[i * 5 + 3], if t[i * 5 + 4] == 0.0 { 0 } else { 4 }, 0)
+    }
     let p = [9.8f32, -4.0, 15.5,  -11.0, -26.0, 17.0,  13.5, -76.0, 16.5,  -13.8, -92.0, 18.0,  -12.0, -156.0, 16.0,  9.0, -168.0, 17.5,  -10.6, -190.0, 18.5,  12.0, -214.0, 16.5]
-    for i in 0..8u64 { w.palm(open_ground(w, p[i * 3], p[i * 3 + 1]), p[i * 3 + 2]) }
+    for i in 0..8u64 {
+        let q = open_ground(w, p[i * 3] + 15.0, p[i * 3 + 1])
+        if q.y < 1.0 { w.palm(q, p[i * 3 + 2]) }
+    }
     let r = m.Rng { s: 5 }
     for i in 0..70u32 {
         let x = (if (i & 1) == 0 { -1.0f32 } else { 1.0 }) * r.r(24.0, 118.0)
         let z = r.r(-400.0, 40.0)
         if z > -140.0 && z < -116.0 { continue }
-        w.tree(m.v(x, 0.0, z), r.r(11.0, 17.0), r.r(3.8, 5.6), if r.chance(0.6) { 0 } else { 4 }, 1)
+        let q = open_ground(w, x, z)
+        if q.y > 1.0 { continue }
+        w.tree(q, r.r(11.0, 17.0), r.r(3.8, 5.6), if r.chance(0.6) { 0 } else { 4 }, 1)
     }
     for i in 0..9u32 { w.tree(m.v(-46.0 + 11.5 * i.to_f32(), 0.0, MINAR_Z - 44.0 + r.r(-4.0, 4.0)), r.r(9.0, 12.0), 4.0, 0, 0) }
     for i in 0..130u32 {
@@ -674,7 +831,7 @@ pub fn greenery(mut w: kit.World) {
 pub fn build(mut w: kit.World) {
     route(mut w)
     w.far = true
-    neighbours(mut w)
+    houses(mut w)
     outskirts(mut w)
     streets(mut w)
     w.far = false

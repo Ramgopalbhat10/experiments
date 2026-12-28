@@ -9,6 +9,7 @@ const CAST = ['m_shirt', 'm_polo', 'm_tee', 'm_kurta', 'm_old', 'w_sari', 'w_sar
 // what can be kicked about, in the order src/phys.blood numbers it
 const LOOSE = ['l_chair', 'l_crate', 'l_pot', 'l_brass', 'l_jerry', 'l_tyre', 'l_box', 'l_basket', 'l_football', 'l_tin', 'l_gallon', 'l_stool', 'l_jug', 'l_can', 'l_lime', 'l_onion', 'l_apple', 'l_bag', 'l_bucket', 'l_water', 'l_cone', 'l_mug', 'l_coco', 'l_thali']
 const SHELF = ['s_pack1', 's_pack2', 's_jar1', 's_jar2', 's_bottle', 's_attar', 's_string', 's_steel', 's_cloth', 's_bangle', 's_kite', 's_reel', 's_pearl', 's_litter1', 's_litter2']   // what the shops sell, from goods.py
+const OPEN = JSON.parse(fs.readFileSync(lwork + '/list.json'))   // windows, doors, shutters, and the sheets their pictures and the shop boards are on, from openings.py
 // thin foliage by dropping whole cards and growing the ones that stay
 function thin(ix, pos, want, V) {
   const par = new Map(), key = (x) => `${pos[x * 3].toFixed(4)},${pos[x * 3 + 1].toFixed(4)},${pos[x * 3 + 2].toFixed(4)}`, id = new Map(), up = (a) => { while (par.get(a) !== a) { par.set(a, par.get(par.get(a))); a = par.get(a) } return a }
@@ -30,12 +31,18 @@ function tucked(j, V, F) {
 }
 function pack(dir, name) { // -> its four models, each { v, a (solid triangles), b (cut-out triangles) }
   extra = []
-  const j = JSON.parse(fs.readFileSync(`${dir}/${name}.json`)), rd = (e, T) => { const b = fs.readFileSync(`${dir}/${name}.${e}`); return new T(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }; const V = rd('v', Float32Array), F = rd('f', Uint32Array), nv = V.length / st
+  const j = JSON.parse(fs.readFileSync(`${dir}/${name}.json`)), rd = (e, T) => { const b = fs.readFileSync(`${dir}/${name}.${e}`); return new T(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }; const V = rd('v', Float32Array), F = rd('f', Uint32Array), nv = V.length / st, hid = fs.existsSync(`${dir}/${name}.hid`) ? new Uint8Array(fs.readFileSync(`${dir}/${name}.hid`)) : null
   if (dir === work) tucked(j, V, F)
-  if (dir === pwork) { const n = j.parts.reduce((s, p) => s + (p.kind === 'lock' ? 0 : p.nf), 0); Object.assign(j, { near: n, mid: Math.round(n * (n > 10000 ? .32 : .46)), far: 1500 }) } // people come light enough to be shown whole up close
+  if (dir === pwork) { const n = j.parts.reduce((s, p) => s + (p.kind === 'lock' || p.kind === 'cap' ? 0 : p.nf), 0); Object.assign(j, { near: n, mid: Math.round(n * (n > 10000 ? .32 : .46)), far: 1500 }) } // people come light enough to be shown whole up close
   base = nv; const pos = new Float32Array(nv * 3), at = new Float32Array(nv * 5); for (let i = 0; i < nv; i++) { pos.set(V.subarray(i * st, i * st + 3), i * 3); at.set(V.subarray(i * st + 3, i * st + 8), i * 5) }
   const lods = [];  for (const goal of [j.near || NEAR, j.mid || (j.near || NEAR) * .30 | 0, j.far || FAR, j.tiny || TINY]) {
-    const tiny = goal === (j.tiny || TINY), far = tiny || goal === (j.far || FAR), small = (p) => far && p.kind === 'trinket' || p.kind === 'lock', _ = (extra = []), tot = j.parts.reduce((s, p) => s + (small(p) ? 0 : Math.sqrt(p.nf) * p.imp), 0), sol = [], cut = []
+    const tiny = goal === (j.tiny || TINY), far = tiny || goal === (j.far || FAR), small = (p) => far && p.kind === 'trinket' || p.kind === 'lock' || !far && p.kind === 'cap' || far && p.kind === 'knot', _ = (extra = []), tot = j.parts.reduce((s, p) => s + (small(p) ? 0 : Math.sqrt(p.nf) * p.imp), 0), sol = [], cut = []
+    if (hid && goal !== j.near) { // a vehicle further off: most of the budget on what can be seen of it, whose paint keeps its seams, and little on the inside
+      const vis = j.parts.map((p) => { let k = 0; for (let t = p.f0; t < p.f0 + p.nf; t++) k += !hid[t]; return k }), all = vis.reduce((s, k) => s + Math.sqrt(k), 0)
+      j.parts.forEach((p, i) => { for (const h of [0, 1]) { const ix = []; for (let t = p.f0; t < p.f0 + p.nf; t++) if (hid[t] === h) ix.push(F[t * 3], F[t * 3 + 1], F[t * 3 + 2]); if (!ix.length || h && far) continue
+        const want = Math.round(goal * (h ? .10 / j.parts.length : .90 * Math.sqrt(vis[i]) / all)), src = Uint32Array.from(ix); if (src.length <= want * 3) { (p.alpha ? cut : sol).push(...src); continue }
+        let r = S.simplifyWithAttributes(src, pos, 3, at, 5, [.5, .5, .5, .8, .8], null, want * 3, far ? .05 : .012, h ? ['Permissive', 'Prune'] : ['Prune'])[0]; if (r.length > want * 3 * 1.5) r = S.simplifyWithAttributes(src, pos, 3, at, 5, [.5, .5, .5, .8, .8], null, want * 3, far ? .2 : .04, ['Permissive', 'Prune'])[0]
+        if (r.length > want * 3 * 2 && (h || far)) r = S.simplifySloppy(src, pos, 3, null, want * 3, .1)[0]; (p.alpha ? cut : sol).push(...r) } }) } else
     for (const p of j.parts) { if (p.kind === 'lock' && !far) cut.push(...F.slice(p.f0 * 3, (p.f0 + Math.round(p.nf * (goal === j.near ? 1 : .42))) * 3)); /* ribbons of hair: fewer of them further off, then none */ if (small(p)) continue; const want = goal === j.near && dir === pwork ? p.nf : Math.max(12, Math.round(goal * Math.sqrt(p.nf) * p.imp / tot)); let ix = F.slice(p.f0 * 3, (p.f0 + p.nf) * 3)
       if (p.kind === 'leaf' && p.nf > want) { ix = thin(ix, pos, want, V) } else if (p.nf > want) { let r = S.simplifyWithAttributes(ix, pos, 3, at, 5, [.25, .25, .25, .6, .6], null, want * 3, far ? .2 : goal < (j.near || NEAR) ? .09 : .04, j.scan ? ['Prune'] : p.alpha ? ['Permissive'] : ['Permissive', 'Prune'])[0]; if (r.length > want * 3 * 1.35 && !(j.scan && !far)) { const q = S.simplifySloppy(ix, pos, 3, null, want * 3, far ? .3 : .02)[0]; if (q.length > want * 3 * .3) r = q } ix = r }
       (p.alpha ? cut : sol).push(...ix) }
@@ -43,10 +50,11 @@ function pack(dir, name) { // -> its four models, each { v, a (solid triangles),
     lods.push({ v: Float32Array.from(v), ix: Uint32Array.from([...a, ...b]), ni: a.length, na: b.length })
   }
   // joints at rest, what turns the shared stance into this one's own, and the trunk as a tube
-  const g = j.joints.flat(), h = fix[name] || { q: Array.from({ length: NB }, () => [0, 0, 0, 1]).flat(), tube: Array(28).fill(0) }; while (g.length < NB * 3) g.push(0); return { name, pages: j.pages || 1, sheet: j.sheet, prop: j.prop, lods, joints: [...g, ...h.q, ...h.tube] }
+  const g = j.joints.flat(), h = fix[name] || { q: Array.from({ length: NB }, () => [0, 0, 0, 1]).flat(), tube: Array(28).fill(0) }; while (g.length < NB * 3) g.push(0); const t8 = (j.tint || [.02, .015, .012]).map((c) => Math.round(Math.sqrt(c) * 255)), tr = j.guides || []   // then hair: guide strands, its colour in one number, the strands' nodes
+  return { name, pages: j.pages || 1, sheet: j.sheet, prop: j.prop, lods, joints: [...g, ...h.q, ...h.tube, tr.length / 8, t8[0] * 65536 + t8[1] * 256 + t8[2], ...tr.flat()] }
 }
 if (!isMainThread) { parentPort.on('message', ([dir, name]) => parentPort.postMessage(pack(dir, name))) } else {
-const jobs = [...CAST.map((n) => [pwork, n]), ...things.map((n) => [GARAGE.has(n) ? gwork : twork, n]), [work, 'me'], ...MORE.map((n) => [pwork, n]), ...[...LOOSE, ...SHELF].map((n) => [lwork, n])], done = []; let next = 0
+const jobs = [...CAST.map((n) => [pwork, n]), ...things.map((n) => [GARAGE.has(n) ? gwork : twork, n]), [work, 'me'], ...MORE.map((n) => [pwork, n]), ...[...LOOSE, ...SHELF, ...OPEN].map((n) => [lwork, n])], done = []; let next = 0
 await Promise.all(Array.from({ length: Math.min(os.cpus().length, 6) }, () => new Promise((ok, no) => { const w = new Worker(fileURLToPath(import.meta.url), { workerData: [work, pwork, twork, gwork, lwork, mwork, out, nm] }); let k; const go = () => { k = next++; if (k < jobs.length) w.postMessage(jobs[k]); else { w.terminate(); ok() } }; w.on('message', (m) => { done[k] = m; go() }); w.on('error', no); go() })))
 for (const { name, pages, sheet, prop, lods, joints } of done) {
   meta.figures.push({ name, pages, sheet, prop, layer: 0, lods: lods.map((l) => ({ v: putV(l.v), nv: l.v.length / st, i: putI(l.ix), ni: l.ni, na: l.na })), joints: putF(joints) }); console.log(name, lods.map((l) => `${l.v.length / st}v ${l.ni / 3}+${l.na / 3}t`).join('  '))

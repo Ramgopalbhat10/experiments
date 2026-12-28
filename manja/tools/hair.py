@@ -78,10 +78,11 @@ def front(G, f, gap, reach=.024):   # roots with bare skin upstream of them: not
     def w(p, n): d = f(p, n); d = norm(d-n*(d*n).sum(1)[:, None]); return G.h[G.t.query(p-d*reach)[1]] < .35
     w2 = lambda p, n: (p[:, 2] > G.c[2]+.02) & (n[:, 1] > .1)   # and the tuft over the brow
     return np.r_[G.roots(gap, .30, w), G.roots(gap*.95, .5, w2)]
-def wear(G, style, long=.05, sides=.025, body=.006, gap=.0085, wide=.013, wave=0., part=.034, knot=None, back=None):
+def wear(G, style, long=.05, sides=.025, body=.006, gap=.0085, wide=.013, wave=0., part=.034, knot=None, back=None, only=False):
     """Cover the scalp. long: on top, sides: over the ears and nape; body: how far it stands off. Returns v, n, uv, f and which faces are solid."""
     f = flow(style if knot is None else ('knot', knot), G.c, part); rg = G.rg; low = G.p[G.h > .5][:, 1].min()
-    if knot is None:
+    if only: pass
+    elif knot is None:
         for i in G.roots(gap*(.80 if long < .09 else .92)):
             n, p, e = G.n[i], G.p[i], G.rim[i]; t = sm(n[1], .05, .65)
             if style == 'fall' and p[1] < G.eye[0]-.07 and p[2] > G.c[2]-.02 and abs(p[0]) < .06: continue   # the throat
