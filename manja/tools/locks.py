@@ -188,7 +188,7 @@ def grow(name, sk, G, back, knot, glbs):
     import hair as H; rg = np.random.default_rng(sum(map(ord, name))); solid, first = None, []
     if name in MEN: d = dict(MEN[name]); f = H.flow(d.pop('style'), sk.c, d.pop('part', .034)); C = prune(clear(short(sk, f, rg=rg, **d), sk, .0006), sk, 11000)
     elif name in SETS:
-        f, d = SETS[name]; C = clear(fit(load(f'{glbs}/{f}.glb', A), sk, **d), sk); at = np.array([c.mid.mean(0) for c in C]); L = np.array([c.long for c in C]); ear = (np.abs(at[:, 0]) > .040) & (at[:, 1] < sk.eye[1]+.006) & (at[:, 1] > sk.eye[1]-.085) & (at[:, 2] > sk.c[2]-.034) & (L < .16) & (f == 'hairpony'); C = prune([c for c, e in zip(C, ear) if not e], sk, 9000)
+        f, d = SETS[name]; C = clear(fit(load(f'{glbs}/{f}.glb', A), sk, **d), sk); over = lambda q: (np.abs(q[:, 0]) > .040) & (q[:, 1] < sk.eye[1]+.002) & (q[:, 1] > sk.eye[1]-.090) & (q[:, 2] > sk.c[2]-.016); ear = [f == 'hairpony' and over(c.P.reshape(-1, 3)).mean() > .12 for c in C]; C = prune([c for c, e in zip(C, ear) if not e], sk, 9000)
     else:
         K = G.c+[0, knot-.042, -.10]; _, j = G.t.query(K); n = norm(G.n[j]*[0, 1, 1]); K = np.array([0, K[1], G.p[j][2]]); C = prune(clear(drawn(sk, K+n*.004, rg), sk, .0005), sk, 8000)
         if back: solid = tie(G, back, knot, H.wear); first = [back['path'](K, n)] if 'path' in back else []
@@ -202,9 +202,17 @@ def page(A_png, B_png, solid):
         I = np.asarray(Image.open(p).convert('RGBA')).astype(np.float32)/255.; q = I[:, int(x0*1024)-3:int(x1*1024)+3]; l, a = q[..., 0], q[..., 3]; k = a > .5; med = np.median(l[k]); sd = max(np.quantile(l[k], .9)-np.quantile(l[k], .1), 1e-3); l = np.clip(1+(l-med)/sd*.9, .45, 2.1); i = distance_transform_edt(~k, return_distances=False, return_indices=True); l = l[i[0], i[1]]; f = lambda z: np.asarray(Image.fromarray(z).resize((w, 1024), Image.LANCZOS)); return np.clip(f(l)/2.2, 0, 1), np.clip(f(a)*1.12, 0, 1)
     S_ = [cut(A_png, a, b, w) for (a, b), w in zip(A, WIDE)]+[cut(B_png, a, b, w) for (a, b), w in zip(B, WIDE[6:])]; two = lambda p, r, q, t: (lambda u, v: tuple(np.concatenate([x, y[:, ::-1]], 1) for x, y in zip(u, v)))(cut(p, *r, 48), cut(q, *t, 48)); S_ += [two(A_png, A[0], B_png, B[0]), two(A_png, A[1], A_png, A[4])]
     rg = np.random.default_rng(11); from scipy.ndimage import gaussian_filter1d as g1
-    def clumps(l, a):   # hair goes in clumps: some lighter, some darker, each ending where it likes
-        w = l.shape[1]; n = lambda q: (lambda z: (z-z.mean())/z.std())(g1(rg.normal(size=w+40), q)[20:-20]); m = np.clip(1+.26*n(1.1)+.24*n(3.5), .35, 1.9); u = np.linspace(0, 1, 1024)[:, None]; drift = 1+.18*np.sin(u*rg.uniform(3, 7)+n(5)*2.); end = np.clip(.05+.13*n(1.6)+.09*n(4.), 0, .5); gap = np.clip(.9-.55*sm(.42-u, 0, .42)*(n(1.8) > .35), 0, 1)/.9; return np.clip(l*m*drift, .05, 1), a*sm(u, end, end+.10)*gap
-    S_ = [clumps(l, a) if i not in (HAIRS, B4, WISP) else (l, a) for i, (l, a) in enumerate(S_)]
+    def clumps(l, a, k):   # hair goes in clumps: some lighter, some darker, each ending where it likes
+        w = l.shape[1]; n = lambda q: (lambda z: (z-z.mean())/z.std())(g1(rg.normal(size=w+40), q)[20:-20]); m = np.clip(1+.26*n(1.1)+.24*n(3.5), .35, 1.9); u = np.linspace(0, 1, 1024)[:, None]; drift = 1+.18*np.sin(u*rg.uniform(3, 7)+n(5)*2.); end = np.clip(.05+k*(.13*n(1.6)+.09*n(4.)), 0, .5); gap = np.clip(.9-.55*k*sm(.42-u, 0, .42)*(n(1.8) > .35), 0, 1)/.9; return np.clip(l*m*drift, .05, 1), a*sm(u, end, end+.10)*gap
+    S_ = [clumps(l, a, 1. if i in (FINE, FINE2) else .35) if i not in (HAIRS, B4, WISP) else (l, a) for i, (l, a) in enumerate(S_)]
     top = int(1024*FOOT); L, Al = np.zeros((top, 1024), np.float32), np.zeros((top, 1024), np.float32)
     for (l, a), (v0, v1) in zip(S_, STRIP): y = int(round(v0*1024)); L[y:y+l.shape[1]] = l.T; Al[y:y+l.shape[1]] = a.T
     n = 1024-top; q = np.asarray(Image.fromarray((solid*255).astype(np.uint8)).resize((1024, n), Image.LANCZOS)); out = np.zeros((1024, 1024, 4), np.uint8); out[:len(L), :, :3] = (L**(1/2.2)*255).astype(np.uint8)[..., None]; out[:len(L), :, 3] = (Al*255).astype(np.uint8); out[len(L):, :, :3] = q; out[len(L):, :, 3] = 255; return out
+
+if __name__ == '__main__':   # the page of strands every head shares: locks.py HAIR_GLB_DIR OUT.png
+    import sys, io, hair
+    def pic(name):
+        b = open(f'{sys.argv[1]}/{name}.glb', 'rb').read(); m = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20+m]); D = b[28+m:]; v = j['bufferViews'][j['images'][0]['bufferView']]; o = v.get('byteOffset', 0); return io.BytesIO(D[o:o+v['byteLength']])
+    from PIL import Image
+    solid = hair.strip(np.array([.4, .4, .4]), 192, 1024, False)[0][96:]
+    Image.fromarray(page(pic('hairlong'), pic('hairosiris'), np.clip(solid, 0, 1)**(1/2.2))).save(sys.argv[2])

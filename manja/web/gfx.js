@@ -7,7 +7,7 @@ const NEAR = 0.05, FAR = 3200, SM = 2048;
 const TINTS = { 5: [.42, .39, .35], 6: [.36, .325, .275], 7: [.5, .46, .40], 8: [.40, .37, .32], 10: [.4, .38, .35], 12: [.3, .34, .32], 13: [.3, .3, .3], 14: [.4, .36, .3], 15: [.34, .24, .155], 20: [.4, .4, .4], 0: [.6, .56, .5], 1: [.6, .56, .5], 2: [.42, .4, .37], 16: [.5, .5, .5],
   25: [.40, .36, .30], 26: [.30, .28, .25], 27: [.42, .39, .34], 28: [.46, .40, .35], 29: [.42, .41, .38], 30: [.45, .42, .38], 31: [.40, .37, .32], 32: [.44, .38, .29], 33: [.36, .32, .27], 35: [.52, .49, .43], 36: [.56, .50, .41] };
 
-export async function createGfx(canvas, base, progress = () => {}) {
+export async function createGfx(canvas, base, progress = () => {}, half = false) {
   const fm = await (await fetch(base + 'folk.json')).json(), np = 16 + fm.layers, who = 14 + fm.arms, hair = 15 + fm.layers; // picture layers: scanned props, then things, the runner, the arms, people
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!globalThis.__shots });
   if (!gl) throw new Error('This game needs WebGL 2.');
@@ -45,11 +45,13 @@ export async function createGfx(canvas, base, progress = () => {}) {
   let done = 0; const tick = (p) => p.then((r) => { progress(++done); return r; });
   const meta = await (await fetch(base + 'tex/meta.json')).json(), sky = await (await fetch(base + 'sky.json')).json();
   g.sky = sky;
-  const load = (dir, n, k) => Promise.all(Array.from({ length: n }, (_, i) => tick(img(`${dir}/${two(i)}_${k}.webp`))));
+  const px = half ? 2 : 1;   // half-size pictures take a quarter of the video memory
+  const small = async (m) => { const r = await createImageBitmap(m, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: m.width >> 1, resizeHeight: m.height >> 1, resizeQuality: 'medium' }); m.close(); return r; };
+  const load = (dir, n, k) => Promise.all(Array.from({ length: n }, (_, i) => tick(img(`${dir}/${two(i)}_${k}.webp`).then((m) => half ? small(m) : m))));
   const [ac, an, pc, pn, dec, fol, skyI, envB] = await Promise.all([load('tex', meta.length, 'c'), load('tex', meta.length, 'n'), load('ptex', np, 'c'), load('ptex', np, 'n'), img('decals.webp'), img('foliage.webp'), img('sky.webp'), fetch(base + 'env.bin').then((r) => r.arrayBuffer())]);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   const arr = (unit, ims, size, fmt) => { const t = gl.createTexture(); bind(unit, TA, t); gl.texStorage3D(TA, Math.log2(size) + 1, fmt, size, size, ims.length); ims.forEach((m, i) => gl.texSubImage3D(TA, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, m)); gl.generateMipmap(TA); filt(TA, gl.LINEAR, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); if (aniso) gl.texParameterf(TA, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t; };
-  arr(0, ac, 1024, gl.SRGB8_ALPHA8); arr(1, an, 1024, gl.RGBA8); arr(2, pc, 1024, gl.SRGB8_ALPHA8); arr(3, pn, 512, gl.RGBA8);
+  arr(0, ac, 1024 / px, gl.SRGB8_ALPHA8); arr(1, an, 1024 / px, gl.RGBA8); arr(2, pc, 1024 / px, gl.SRGB8_ALPHA8); arr(3, pn, 512 / px, gl.RGBA8);
   const flat = (unit, m, fmt, wrap = gl.CLAMP_TO_EDGE, mip = true) => { const t = gl.createTexture(); bind(unit, T2, t); const l = mip ? Math.floor(Math.log2(Math.max(m.width, m.height))) + 1 : 1; gl.texStorage2D(T2, l, fmt, m.width, m.height); gl.texSubImage2D(T2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, m); if (mip) gl.generateMipmap(T2); filt(T2, gl.LINEAR, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, wrap); if (aniso && mip) gl.texParameterf(T2, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t; };
   flat(4, dec, gl.SRGB8_ALPHA8); flat(5, fol, gl.SRGB8_ALPHA8);
   flat(11, skyI, gl.RGBA8); gl.texParameteri(T2, gl.TEXTURE_WRAP_S, gl.REPEAT);

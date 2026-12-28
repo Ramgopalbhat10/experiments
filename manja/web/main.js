@@ -11,7 +11,8 @@ const keys = new Set(), touch = { mx: 0, mz: 0, jump: false, duck: false }, set 
 async function boot() {
   const step = (p, t) => { $('lb').style.width = p + '%'; if (t) $('lt').textContent = t; };
   let n = 0; const wasm = await ab('web/manja.wasm'); step(6);
-  gfx = await createGfx(canvas, A, () => step(6 + ++n)); step(80, 'Laying out the terraces'); await new Promise((r) => setTimeout(r, 30));
+  const half = !shots && (set.qual === 'low' || set.qual === 'auto' && (navigator.deviceMemory ?? 8) < 8);
+  gfx = await createGfx(canvas, A, () => step(6 + ++n), half); step(80, 'Laying out the terraces'); await new Promise((r) => setTimeout(r, 30));
   let city = await load(wasm); const np = city.alloc(512 * 512 * 4); city.x.manja_noise(np, 512 * 512 * 4, 512); gfx.setNoise(city.u8(np, 512 * 512 * 4), 512);
   const fj = await js(A + 'folk.json'), fb = await ab(A + 'folk.bin'); const w = buildCity(city, await js(A + 'props.json'), await ab(A + 'props.bin'), fj, fb); gfx.setWorld(w); const lev = w.level; step(90, 'Lighting the evening');
   const lm = await js(A + 'lm.json'); if (lm.w === w.lw && lm.h === w.lh && lm.nv === w.nv) gfx.setLightmap(await img('lm.webp'), await img('lmv.webp'), await img('lmp.webp'), await img('lmpv.webp'), lm.max); else console.warn('lightmap does not match this build of the city; run tools/bake.mjs');

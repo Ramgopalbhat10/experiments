@@ -543,32 +543,6 @@ pub fn outskirts(mut w: kit.World) {
     w.me.dens = keep
 }
 
-/// Market cloth on two poles: sagging between its ropes, striped or patched, with a scalloped front edge.
-pub fn awning(mut w: kit.World, p: m.V3, wid: f32, deep: f32, c: u32, style: u32, sag: f32) {
-    let base = w.me.v.len().to_u32()
-    let nx: u32 = 16
-    let nz: u32 = 6
-    let k0 = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.03, ..kit.mat(kit.LINEN, c) }
-    for j in 0..=nz { for i in 0..=nx {
-        let u = i.to_f32() / nx.to_f32()
-        let v = (j.to_f32() / 5.0).min(1.0)
-        let drop = if j == nz { 0.20 + 0.05 * std.f32.cos(u * std.f32.TAU * 4.0) } else { 0.0 }
-        let y = -0.55 * v - sag * 4.0 * u * (1.0 - u) * (0.35 + 0.65 * v) - drop + 0.025 * std.f32.sin(u * 17.0 + v * 4.0 + p.x)
-        let dyx = -sag * 4.0 * (1.0 - 2.0 * u) * (0.35 + 0.65 * v) / wid + 0.42 / wid * std.f32.cos(u * 17.0 + v * 4.0 + p.x)
-        let n = if j == nz { m.v(0.0, 0.25, if deep > 0.0 { 1.0 } else { -1.0 }).norm() } else { m.v(-dyx, 1.0, 0.24 * (if deep > 0.0 { 1.0 } else { -1.0 })).norm() }
-        let t = match style { 0 => c, 1 => if (i / 2) % 2 == 0 { c } else { 0xe9e2d2 }, _ => if j >= 5 { 0xe9e2d2 } else { c } }
-        w.me.vl(p.add(m.v(u * wid, y, v * deep)), n, u * wid, v * 2.3, mesh.Mat { tint: kit.shade(m.hex(t), 0.86 + 0.14 * std.f32.sin(p.x * 3.7 + u * 6.0 + v * 3.0)), wind: 0.04 * v, ..k0 }, 0.0)
-    } }
-    for j in 0..nz { for i in 0..nx {
-        let a = base + j * (nx + 1) + i
-        w.me.tri(a, a + 1, a + nx + 2, k0)
-        w.me.tri(a, a + nx + 2, a + nx + 1, k0)
-    } }
-    for i in 0..2u32 {
-        let x = p.x + 0.04 + (wid - 0.08) * i.to_f32()
-        w.me.rod(m.v(x, 0.0, p.z + deep * 0.98), m.v(x, 2.50, p.z + deep * 0.98), 0.022, 0.018, 6, kit.plain(0x9a7a4c, 0))
-    }
-}
 /// Goods piled on a stall: fruit one by one where you can see it, a mound elsewhere.
 pub fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng) {
     let c = match goods {
@@ -582,14 +556,27 @@ pub fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng) 
     }
     // a shallow basket, then fruit in three courses
     w.me.lathe(f, [0.18, 0.0, 0.25, 0.09, 0.235, 0.09, 0.17, 0.03, 0.001, 0.03], 14, kit.plain(0xa88350, 0))
-    let q = 0.052f32
+    // scanned fruit: apples, sweet limes, onions
+    let kind = (if goods > 2 { 2u32 } else { goods }).to_u64()
+    let id = phys.FIRST + [phys.FRUIT, phys.LIME, phys.ONION][kind]
+    let k = [0.80f32, 1.25, 1.0][kind]
+    let q = [0.044f32, 0.038, 0.035][kind]
     for lay in 0..3u32 {
-        let n = [9u32, 5, 1][lay.to_u64()]
-        let rad = [0.165f32, 0.085, 0.0][lay.to_u64()]
-        for i in 0..n {
-            let a = (i.to_f32() + lay.to_f32() * 0.5 + r.r(-0.1, 0.1)) / n.to_f32() * std.f32.TAU
-            let g = f.moved(std.f32.cos(a) * rad, 0.055 + lay.to_f32() * 0.068, std.f32.sin(a) * rad)
-            w.me.lathe(g, [0.001, 0.0, q * 0.80, q * 0.35, q, q, q * 0.75, q * 1.65, 0.001, q * 1.95], 8, mesh.Mat { tint: kit.shade(m.hex(c), r.r(0.72, 1.0)), ..kit.plain(c, mesh.GLOSS) })
+        let rad = (0.178 - lay.to_f32() * 0.062).max(0.0)
+        let ring = rad
+        while ring > -q {
+            let far = ring.max(0.0)
+            let n = if far < q { 1u32 } else { (std.f32.TAU * far / (q * 2.06)).floor().to_u32() }
+            // only what can be seen: the outermost ring of each course, and the whole top
+            if lay == 2 || ring == rad { for i in 0..n {
+                let a = (i.to_f32() + lay.to_f32() * 0.5 + r.r(-0.1, 0.1)) / n.to_f32() * std.f32.TAU
+                let g = f.moved(std.f32.cos(a) * far, 0.045 + q * 0.9 + lay.to_f32() * q * 1.45, std.f32.sin(a) * far).rot(r.r(0.0, 6.0))
+                let c1 = std.f32.cos(1.1 * std.f32.sin(a * 3.0 + lay.to_f32()))
+                let s1 = (1.0 - c1 * c1).max(0.0).sqrt()
+                let t = mesh.Fr { u: g.u.mul(c1).mad(g.n, s1), n: g.n.mul(c1).mad(g.u, -s1), ..g }
+                w.folk.thing(mut w.me, id, t.moved(0.0, -[0.052f32, 0.037, 0.033][kind] * k, 0.0), k * r.r(0.92, 1.06), [0xffffffu32, 0xf0ece4, 0xe2ddd4][r.n(3).to_u64()], 1, 0.0, 0.0)
+            } }
+            ring -= q * 2.0
         }
     }
 }
@@ -673,7 +660,7 @@ priv fn pitch(mut w: kit.World, f: mesh.Fr, wid: f32, near: bool, mut r: m.Rng) 
     if near && r.chance(0.7) { folk.still(mut w, f.moved(r.r(-0.3, 0.3) * wid, 0.0, 2.35).turn(2), crowd.AUDIENCE) }
 }
 /// A vehicle at rest in the street, with the room it takes.
-priv fn parked(mut w: kit.World, id: u32, x: f32, z: f32, yaw: f32, n: u32) { w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(x, 0.0, z), yaw), 1.0, folk.paint(id, n), if id == folk.CAR || id == folk.HATCH { 1 } else { 2 }, 0.0, 0.0) }   // never seen from nearer than a roof
+priv fn parked(mut w: kit.World, id: u32, x: f32, z: f32, yaw: f32, n: u32) { w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(x, 0.0, z), yaw), 1.0, folk.paint(id, n), if id == folk.CAR || id == folk.HATCH || id == folk.AUTO || id == folk.GOODS { 1 } else { 2 }, 0.0, 0.0) }   // never seen from nearer than a roof
 
 pub fn streets(mut w: kit.World) {
     let keep = w.me.dens

@@ -28,20 +28,36 @@ Jumps are a runner's, not a superhero's: how far one carries depends on the spee
 
 Touch: left half moves, right half looks, two buttons for jump and slide. *Watch a run* plays the route with the built-in bot.
 
+## The place
+
+The street is a real one: Pathergatti Road in Hyderabad, from Machli Kaman past the fountain at Gulzar Houz and the Char Kaman arch to the Charminar. The plan is built from open map data by `tools/map.py`. The outline of every building within about 150 m of the road (1,367 of them) comes from OpenStreetMap and Overture Maps, its height from Google's Open Buildings 2.5D (measured from satellite in 2023), and the lanes, crossing and square stand where the map has them. The run goes over the row of houses on the west side of the road.
+
+What is not a copy:
+
+- **Fronts.** No openly licensed street photographs of these exact houses were to be had, so doors, windows, balconies and shops follow the kinds found there, not each house as it is.
+- **Straightening.** The road is turned to run due north and evened out by a few metres. The last hundred metres before the monument are about an eighth longer than on the map, and the gateways and the fountain sit a few metres from their surveyed spots.
+- **Roofs.** Walls, stairs, scaffolds and what stands on the terraces are arranged for the run.
+- **Names.** Shop names are invented, and the townspeople are nobody in particular. The monuments follow their published dimensions with simplified ornament.
+
 ## How it is made
 
-`src/*.blood` is the game: city, Charminar and street as geometry, the townspeople's skinning and traffic, lightmap layout, a BVH and the path tracer that bakes the light, the runner's physics, the bot, hands, kites, birds, and every sound including the music. `web/` is the host: WebGL2 renderer, shaders, audio graph, input, menus.
+`src/*.blood` is the game: city, Charminar and street as geometry, the townspeople's motion and hair, traffic, loose objects with weight, lightmap layout, a BVH and the path tracer that bakes the light, the runner's physics, the bot, hands, kites, birds, and every sound including the music. `web/` is the host: WebGL2 renderer, shaders, audio graph, input, menus.
 
 | File | What it holds |
 |---|---|
 | `mesh.blood`, `kit.blood` | mesh builder, lightmap charts, building parts and roof clutter |
-| `city.blood`, `town.blood`, `charminar.blood` | façades, the route and its neighbours, the monument |
-| `folk.blood`, `street.blood` | rigged people and things, their motion, and what goes on in the street |
+| `atlas.blood` | the map: footprints, heights and lanes, written by `tools/map.py` |
+| `city.blood`, `front.blood`, `joinery.blood` | houses raised on those footprints, what fills the holes in their walls, the shops underneath |
+| `town.blood`, `charminar.blood`, `street.blood` | the route, the monument with its gateways and fountain, and what goes on in the street |
+| `folk.blood`, `crowd.blood`, `hair.blood` | rigged people and things, how people move and react, hair that hangs and swings |
+| `traffic.blood`, `phys.blood`, `clutter.blood` | vehicles on their suspension, loose things that can be knocked about, where they lie |
 | `bake.blood` | BVH, path tracer, chart and vertex baking |
 | `play.blood` | movement: vaults, climbs, rolls, wall runs, cables, checkpoints; the bot |
 | `runner.blood`, `moves.blood` | the runner's own body: captured running, jumping and rolling blended with posed climbs and vaults, a head on a sprung neck that the camera rides, legs placed on the ground |
 | `game.blood`, `hands.blood`, `life.blood` | camera, first-person hands, kites, string, pigeons |
 | `synth.blood` | footsteps, wind, wings, city bed, voices, horns, engines, strings and drums |
+
+**Hair.** Each head carries up to 11,000 triangles of strand cards: strips of a picture of real strands, laid along the lie of the hair. Women and girls with loose hair or a ponytail wear card sets made by hair artists, refitted to their skulls. Short hair, plaits and buns are laid by `tools/locks.py`. Every card rides on two of up to twelve guide strands. The guides are simulated in `hair.blood` a hundred times a second for whoever is within about eleven metres, with gravity, wind, the swing of the head, a fixed length, and contact with neck, shoulders and back. The method is the one [TressFX](https://github.com/GPUOpen-Effects/TressFX) made common; the code is our own. The shader lights hair as threads, with a pale streak off the surface, a warmer one from light that has been through, and a glow against the sun.
 
 ## Build
 
@@ -73,15 +89,20 @@ node tools/bake.mjs 48
 
 | Tool | What it makes |
 |---|---|
-| `assets.py`, `sky.py`, `props.mjs`, `foliage.py`, `decals.*` | surface scans, sky light, small props, leaves, signs |
+| `map.py` | `atlas.blood`, from map extracts (see its header for the files it reads) |
+| `openings.py` | windows, doors, shutters, gates and shop insides, built joint by joint in Blender from scanned wood and paint |
+| `signs.html`, `goods.html`, `sheet.cjs`, `goods.py`, `decals.*` | shop boards, packets and labels, all with invented names |
+| `assets.py`, `sky.py`, `props.mjs`, `foliage.py` | surface scans, sky light, small props, leaves |
 | `rocketbox_dump.py` | reads the avatars the townspeople are cast from (runs in a Python with `bpy`) |
 | `drapes.py` | takes the shape of a sari, a salwar suit or a lungi from a model of one, fits it to a body, and marks what hangs from the hips so the game can drape it over both legs as people walk |
-| `people.py`, `simplify.mjs` | the twenty townspeople: whose head on whose clothes, complexion, hair, moustache, bindi, bangles, cloth woven and printed afresh, two texture pages each (`NODE_MODULES` must hold `meshoptimizer`) |
+| `people.py`, `simplify.mjs` | the twenty townspeople: whose head on whose clothes, complexion, moustache, bindi, bangles, cloth woven and printed afresh, two texture pages each (`NODE_MODULES` must hold `meshoptimizer`, `HAIR` the folder of hair sets) |
+| `locks.py`, `hair.py` | strand cards and their guides; plaits, buns, flowers and ribbons. Run on its own, `locks.py` makes the page of strands all heads share |
 | `folk.py`, `attire.py`, `drape.py`, `drape_sim.py`, `skirt.py` | the runner's arms and clothes, the skeleton everybody shares, and the cloth and raster helpers the tools above use |
-| `mocap.py` | fits captured motion to their skeleton and cuts loops |
+| `mocap.py`, `motion.py`, `motion_dump.py` | fit captured motion to their skeleton and cut it into clips |
 | `moves.py` | captured running, leaping, ducking and rolling, reduced to `moves.blood` |
 | `runner_body.py` | the runner's trousers, shirt and shoes, rounded out for a camera inside them |
-| `things.py` | vehicles, carts, animals, trees, heaps |
+| `garage.py`, `hidden.py` | vehicles: the auto-rickshaw is modelled here, the rest are taken apart into body, bars and wheels, weathered and baked; and which of their triangles can never be seen |
+| `things.py`, `loose.py` | carts, animals, trees, heaps; small things that can be kicked about |
 | `folk_pack.mjs`, `ptex.py` | levels of detail, packing, texture layers |
 | `bake.mjs`, `denoise.py` | the light |
 
@@ -89,23 +110,32 @@ node tools/bake.mjs 48
 
 | | |
 |---|---|
-| Surface scans, props, leaves, skies (`qwantani_late_afternoon_puresky`, `rocky_ridge_puresky`) | [Poly Haven](https://polyhaven.com/), CC0 |
+| Street plan and building outlines | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and [Overture Maps Foundation](https://overturemaps.org/), [ODbL](https://opendatacommons.org/licenses/odbl/). `src/atlas.blood` is a derived database under the same licence |
+| Building heights | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), CC BY 4.0 |
+| Surface scans, props, loose things, wood and paint of doors and windows, leaves, skies (`qwantani_late_afternoon_puresky`, `rocky_ridge_puresky`) | [Poly Haven](https://polyhaven.com/), CC0 |
 | Townspeople: bodies, faces, clothes and their photographs | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT, Copyright (c) 2020 Microsoft ([licence](assets/LICENSE-rocketbox.md)); recombined, recoloured and re-dressed by `tools/people.py` |
-| Shape of the saris, salwar suit, lungi | [mint.gg](https://mint.gg/) (*Woman in Traditional Sari*, *Indian Old Woman in Sari*, *Indian Woman in Salwar Kameez*, *Bangladeshi Man in Lungi*), CC0; cloth only, refitted and rewoven by `tools/drapes.py` |
+| Shape of the saris, salwar suit, lungi | [mint.gg](https://mint.gg/) (*Woman in Traditional Sari*, *Indian Woman in Salwar Kameez*, *Bangladeshi Man in Lungi*), CC0; cloth only, refitted and rewoven by `tools/drapes.py` |
 | The runner's body, the shared rig, skin photographs | [MakeHuman / MPFB2](https://static.makehumancommunity.org/), CC0; reshaped and dressed by `tools/folk.py` |
 | The runner's trousers | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
 | The runner's shoes | punkduck, MakeHuman community, CC BY 3.0 (changed) |
 | Motion | The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. |
-| Rozha One, Rajdhani, Noto Sans Telugu | SIL Open Font License |
+| Rozha One, Rajdhani, Baloo Tamma 2, Noto Sans Telugu, Noto Nastaliq Urdu, Anton, Lobster, Abril Fatface, Oswald, Alfa Slab One, Playfair Display, Yatra One, Ramabhadra | SIL Open Font License |
 
-Street models, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced, recoloured or otherwise changed:
+Street models and hair, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced, recoloured or otherwise changed:
 
 | In the game | Model | Author |
 |---|---|---|
 | bike | [125cc Naked Motorcycle](https://sketchfab.com/3d-models/c8c2a4c00c464c99969b1fc7503b14d2) | drydoctoregg |
 | scooter | [Vespa px125](https://sketchfab.com/3d-models/d8d0022e70d048b4a87f7248655f73bf) | alban |
-| auto | [Autorickshaw1](https://sketchfab.com/3d-models/51e82b5a013e4eb182a5ba69cef13b5a) | IanWhittaker |
-| ambassador | [Hindustan Ambassador](https://sketchfab.com/3d-models/a84ef7126b2b43adb7b4b28a4d42e5fb) | rSquare |
+| sports bike | [pulsar 135 ls](https://sketchfab.com/3d-models/36d04d99171e4d59b540c25d8650dbd5) | e-restrepo1114 |
+| hatchback | [Maruti suzuki wagon r](https://sketchfab.com/3d-models/e6a63979813c4ee8953a740f05aa3d9e) | Gouravsuthar |
+| small car | [Tata Nano](https://sketchfab.com/3d-models/b40695a12723449dbdc5976700c8f1b6) | BumpkinCZ |
+| goods carrier | [Tuktuk](https://sketchfab.com/3d-models/16c27d91f19641d4b6a317d08a34c6e9) | a.hiru60 |
+| panipuri cart | [Panipuri Cart (indian appetizers)](https://sketchfab.com/3d-models/b037fdaefe0546f6b485c16253e9429a) | Bongblender |
+| loose long hair | [Long Black Hair for Character](https://sketchfab.com/3d-models/6c06611cf3454b978c01bb98368198b2) | Marc Sawyer |
+| ponytail | [Ponytail Hair for Character](https://sketchfab.com/3d-models/8ddc5c1c6cda49bc80c9f3a675b0a6c4) | Marc Sawyer |
+| mid-length hair | [Mid-length Hair for Character](https://sketchfab.com/3d-models/fee6362e5f164241b7c8839182be8da4) | Marc Sawyer |
+| picture of strands | [Hair For Ray II Demo](https://sketchfab.com/3d-models/aaa7d92979eb439fa2bd83ddebd290e6) | ChamberSu1996 |
 | zebu | [Boi Zebu/ bull Zebu](https://sketchfab.com/3d-models/edcd0d2bd8ba4294b49cb9092c21a30e) | plinioranhel |
 | cycle | [Vintage Bicycle](https://sketchfab.com/3d-models/1795f6e907634afda88fdaf45f67b279) | VladNeko |
 | fruit | [Fruit Stand](https://sketchfab.com/3d-models/b51a0d71217c400eb147d966249320ba) | vijoyanto |
@@ -124,5 +154,3 @@ Street models, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), re
 | banyan | [Chinese Banyan (Ficus Microcarpa)](https://sketchfab.com/3d-models/2a0dbcdf8f5d48f5ad79987c7a8170ce) | Valery.Li |
 | rubble | [pile of rubble](https://sketchfab.com/3d-models/15a2c91d9bd843419df32d67cc99b267) | iwan14 |
 | sand | [A pile of sand](https://sketchfab.com/3d-models/107f6a1f6aa74449bcd32ef136311d86) | 3dhdscan |
-
-Shop names and signs are invented, and the townspeople are nobody in particular. The Charminar follows its published dimensions with simplified ornament; the streets around it are imagined.

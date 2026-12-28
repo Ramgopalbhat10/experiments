@@ -416,7 +416,10 @@ pub fn houz(mut w: kit.World, c: m.V3) {
         let q = g.at(half, 0.0, r - 0.22)
         w.me.rod(q, q.add(m.v(0.0, 2.05, 0.0)), 0.035, 0.030, 6, iron)
         w.me.rod(q.add(m.v(0.0, 2.05, 0.0)), q.add(m.v(0.0, 2.17, 0.0)), 0.06, 0.02, 6, iron)
-        w.me.box(g, -half * 0.94, half * 0.94, 0.60, 0.605, 0.0, r - 0.45, mesh.Mat { flags: mesh.GLASS, ..kit.mat(kit.FLAT, 0x24302a) }, mesh.PY)
+        let pool = mesh.Mat { flags: mesh.FLOOR | mesh.METAL, wear: 0, ..kit.mat(kit.FLAT, 0x2c3826) }
+        let v0 = w.me.v.len().to_u32()
+        for a in [m.v(c.x, 0.60, c.z), g.at(-half, 0.60, r - 0.45), g.at(half, 0.60, r - 0.45)] { w.me.vl(a, m.v(0.0, 1.0, 0.0), a.x, a.z, pool, 0.0) }
+        w.me.tri(v0, v0 + 1, v0 + 2, pool)
     }
     let f = mesh.Fr.yaw(c, 0.0)
     w.me.lathe(f, [1.1, 0.4, 1.1, 0.95, 0.86, 1.02, 0.5, 1.1, 0.34, 1.6, 0.36, 1.9, 0.62, 2.05, 1.55, 2.28, 1.62, 2.38, 1.55, 2.42, 0.5, 2.28, 0.28, 2.4, 0.22, 3.0, 0.32, 3.14, 0.86, 3.28, 0.90, 3.36, 0.3, 3.32, 0.14, 3.45, 0.10, 3.9, 0.18, 4.02, 0.08, 4.2, 0.001, 4.4], 28, d)
