@@ -175,16 +175,17 @@ fn far(u: vec2f) -> f32 { return lin(textureSampleLevel(tDepth, sP, u, 0.).r); }
 fn seen(u: vec2f) -> vec3f { return textureSampleLevel(tPrev, sL, u, 0.).rgb; }
 fn noise(u: vec2f) -> vec4f { return textureSample(tNoise, sN, u); }
 // what a mirror at p sees in the previous frame: even steps across the screen, each tested with the depth the ray covers in it, so nothing falls between two of them.
-// A ray that slips behind something, or out of the picture, takes the soft colour of the place where it was last seen: a torn hole is what gives such water away.
+// A ray that slips behind something, or out of the picture, takes the soft colour of the place where it was last seen, and what lies close to the border fades into that: a torn hole is what gives such water away.
+// The runner's own hands are left out: the picture only has the backs of them, and a mirror on the floor would see the palms.
 fn soft(u: vec2f) -> vec3f { var c = vec3f(0.); for(var i=0;i<6;i++){ let a = f32(i)*2.4; c += min(seen(clamp(u+vec2f(cos(a),sin(a)*1.6)*(.004+.0035*f32(i)),vec2f(.002),vec2f(.998))),vec3f(12.)); } return c/6.; }
 fn ssr(p: vec3f, r: vec3f, jit: f32) -> vec4f { let A = F.prevVP*vec4f(p+r*.04,1.); var B = F.prevVP*vec4f(p+r*90.,1.); if(A.w < .1){ return vec4f(0.); } if(B.w < .2){ B = mix(A,B,(A.w-.2)/(A.w-B.w)); }
   let pa = vec4f(A.w-A.x,A.w+A.x,A.w-A.y,A.w+A.y); let pb = vec4f(B.w-B.x,B.w+B.x,B.w-B.y,B.w+B.y); let k = select(vec4f(1.), pa/max(pa-pb,vec4f(1e-5)), pb < vec4f(0.)); B = mix(A,B,clamp(min(min(k.x,k.y),min(k.z,k.w)),0.,1.));
-  let a = vec3f(A.xy/A.w*.5+.5,1./A.w); let b = vec3f(B.xy/B.w*.5+.5,1./B.w); var fp = 0.; var wp = A.w;
+  let a = vec3f(A.xy/A.w*.5+.5,1./A.w); let b = vec3f(B.xy/B.w*.5+.5,1./B.w); var fp = 0.; var wp = A.w; let lost = .92*ss(.7,2.2,B.w);
   for(var i=0;i<32;i++){ let f = pow((f32(i)+jit)/32.,1.25); let q = mix(a,b,f); let w = 1./q.z; let d = far(q.xy);
-    if(w > d+.02 && min(w,wp) < d+.30+.05*d && d < 900.){ var lo = fp; var hi = f; for(var j=0;j<5;j++){ let m = (lo+hi)*.5; let h = mix(a,b,m); if(1./h.z > far(h.xy)){ hi = m; } else { lo = m; } }
-      let h = mix(a,b,hi); if(1./h.z-far(h.xy) < .25+.03*d){ return vec4f(min(seen(h.xy),vec3f(30.)), 1.); } }
+    if(w > d+.02 && min(w,wp) < d+.30+.05*d && d > .8 && d < 900.){ var lo = fp; var hi = f; for(var j=0;j<5;j++){ let m = (lo+hi)*.5; let h = mix(a,b,m); if(1./h.z > far(h.xy)){ hi = m; } else { lo = m; } }
+      let h = mix(a,b,hi); if(1./h.z-far(h.xy) < .25+.03*d){ let e = min(h.xy,1.-h.xy); let k = ss(0.,.07,min(e.x,e.y)); let c = min(seen(h.xy),vec3f(30.)); if(k > .99){ return vec4f(c,1.); } return vec4f(mix(soft(b.xy),c,k), mix(lost,1.,k)); } }
     fp = f; wp = w; }
-  return vec4f(soft(b.xy), select(0., .92, B.w > 1.)); }
+  return vec4f(soft(b.xy), lost); }
 // the ground darkens under what stands on it, and so do the undersides that face it
 fn under(p: vec3f, n: vec3f, moves: bool) -> f32 { let q = (p.xz-F.spot.xy)*F.spot.z; let e = abs(q-.5); let m = max(e.x,e.y); if(m > .499){ return 1.; } let r = textureSampleLevel(tSpots,sL,q,0.).r; if(r > .996){ return 1.; } let gap = textureLoad(tSpots,vec2i(q*vec2f(textureDimensions(tSpots))),0).a+F.eye.y-p.y;
   var w = ss(.15,.7,n.y)*ss(-.10,-.03,gap)*(1.-ss(.015,.45,gap)); if(moves){ w = ss(.25,-.7,n.y)*ss(-.55,-.02,gap)*.8; } return 1.-(1.-r)*w*ss(.499,.44,m); }

@@ -118,16 +118,17 @@ in vec3 vP; centroid in vec3 vN; centroid in vec2 vUv; centroid in vec2 vLm; cen
 uniform highp sampler2D uDepth; uniform sampler2D uPrevC; const float FAR = 3200.;
 float lin(float z){ float n = uZ.w; return n*FAR/(FAR - z*(FAR-n)); }
 // what a mirror at p sees in the previous frame: even steps across the screen, each tested with the depth the ray covers in it, so nothing falls between two of them.
-// A ray that slips behind something, or out of the picture, takes the soft colour of the place where it was last seen: a torn hole is what gives such water away.
+// A ray that slips behind something, or out of the picture, takes the soft colour of the place where it was last seen, and what lies close to the border fades into that: a torn hole is what gives such water away.
+// The runner's own hands are left out: the picture only has the backs of them, and a mirror on the floor would see the palms.
 vec3 soft(vec2 u){ vec3 c = vec3(0.); for(int i=0;i<6;i++){ float a = float(i)*2.4; c += min(textureLod(uPrevC,clamp(u+vec2(cos(a),sin(a)*1.6)*(.004+.0035*float(i)),vec2(.002),vec2(.998)),0.).rgb,vec3(12.)); } return c/6.; }
 vec4 ssr(vec3 p, vec3 r, float jit){ vec4 A = uPrevVP*vec4(p+r*.04,1.), B = uPrevVP*vec4(p+r*90.,1.); if(A.w < .1) return vec4(0.); if(B.w < .2) B = mix(A,B,(A.w-.2)/(A.w-B.w));
   vec4 pa = vec4(A.w-A.x,A.w+A.x,A.w-A.y,A.w+A.y), pb = vec4(B.w-B.x,B.w+B.x,B.w-B.y,B.w+B.y), k = mix(vec4(1.), pa/max(pa-pb,vec4(1e-5)), lessThan(pb,vec4(0.))); B = mix(A,B,clamp(min(min(k.x,k.y),min(k.z,k.w)),0.,1.));
-  vec3 a = vec3(A.xy/A.w*.5+.5,1./A.w), b = vec3(B.xy/B.w*.5+.5,1./B.w), q; float fp = 0., wp = A.w;
+  vec3 a = vec3(A.xy/A.w*.5+.5,1./A.w), b = vec3(B.xy/B.w*.5+.5,1./B.w), q; float fp = 0., wp = A.w, lost = .92*smoothstep(.7,2.2,B.w);
   for(int i=0;i<32;i++){ float f = pow((float(i)+jit)/32.,1.25); q = mix(a,b,f); float w = 1./q.z, d = lin(textureLod(uDepth,q.xy,0.).r);
-    if(w > d+.02 && min(w,wp) < d+.30+.05*d && d < 900.){ float lo = fp, hi = f; for(int j=0;j<5;j++){ float m = (lo+hi)*.5; vec3 h = mix(a,b,m); if(1./h.z > lin(textureLod(uDepth,h.xy,0.).r)) hi = m; else lo = m; }
-      vec3 h = mix(a,b,hi); if(1./h.z-lin(textureLod(uDepth,h.xy,0.).r) < .25+.03*d) return vec4(min(textureLod(uPrevC,h.xy,0.).rgb,vec3(30.)), 1.); }
+    if(w > d+.02 && min(w,wp) < d+.30+.05*d && d > .8 && d < 900.){ float lo = fp, hi = f; for(int j=0;j<5;j++){ float m = (lo+hi)*.5; vec3 h = mix(a,b,m); if(1./h.z > lin(textureLod(uDepth,h.xy,0.).r)) hi = m; else lo = m; }
+      vec3 h = mix(a,b,hi); if(1./h.z-lin(textureLod(uDepth,h.xy,0.).r) < .25+.03*d) { vec2 e = min(h.xy,1.-h.xy); float k = smoothstep(0.,.07,min(e.x,e.y)); vec3 c = min(textureLod(uPrevC,h.xy,0.).rgb,vec3(30.)); if(k > .99) return vec4(c,1.); return vec4(mix(soft(b.xy),c,k), mix(lost,1.,k)); } }
     fp = f; wp = w; }
-  return vec4(soft(b.xy), B.w > 1. ? .92 : 0.); }
+  return vec4(soft(b.xy), lost); }
 uniform sampler2DArray uAlb, uNrm, uPAlb, uPNrm; uniform sampler2D uDecal, uFol, uLM, uLV, uNoise; uniform vec4 uGain[40]; uniform vec4 uRev[40]; uniform int uWho; uniform int uHair;
 uniform sampler2D uSpots; uniform vec4 uSpot;
 // the ground darkens under what stands on it, and so do the undersides that face it

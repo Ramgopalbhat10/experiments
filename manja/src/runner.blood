@@ -28,6 +28,7 @@ pub struct Rig {
     lean: f32 = 0.0, push: f32 = 0.0, sp: f32 = 0.0, ly: f32 = 0.0, by: f32 = 0.0, heat: f32 = 0.0
     sw: f32 = 0.0, swv: f32 = 0.0, sx: f32 = 0.0, sxv: f32 = 0.0        // hanging: fore and aft, side to side
     steps: u32 = 0, jumps: u32 = 0, lands: u32 = 0, hard: u32 = 0, mark: u32 = 0
+    turn: [f32; 2] = [0.0; 2]                  // how far each knee is turned out to get by a wall
 }
 
 @inline priv fn Post.at(p: Post, i: u64) -> m.V3 { m.v(p.v[i], p.v[i + 1], p.v[i + 2]) }
@@ -174,12 +175,74 @@ priv fn climb(b: play.Body, clock: f32) -> Post {
             let hip = m.v(play.track([0.0, 0.0, 0.40, 0.03, 0.60, -0.03, 0.80, -0.08, 1.05, 0.0], q), y0 + hy, l.z + hu)
             let al = m.v(-0.13, y0 + play.track([0.0, -1.55, 0.14, -1.62, 0.40, -1.40, 0.56, -1.10, 0.70, -0.66, 0.84, 0.10, 0.98, 0.20, 1.14, 0.09, 1.36, 0.09], q), l.z + play.track([0.0, 0.30, 0.14, 0.10, 0.40, 0.10, 0.56, 0.14, 0.70, 0.26, 0.84, 0.10, 1.0, -0.18, 1.16, -0.78, 1.36, -0.72], q))
             let ar = m.v(0.13, y0 + play.track([0.0, -1.40, 0.17, -1.42, 0.30, -1.18, 0.44, -1.22, 0.56, -0.78, 0.67, -0.08, 0.77, 0.10, 0.90, 0.09, 1.36, 0.09], q), l.z + play.track([0.0, 0.35, 0.17, 0.10, 0.44, 0.10, 0.56, 0.16, 0.67, 0.10, 0.78, -0.24, 1.10, -0.26, 1.36, -0.50], q))
-            let toe = m.v(0.0, play.track([0.0, 0.8, 0.5, 0.85, 0.72, -0.2, 0.9, -0.2], q), -0.6).norm()
+            // toes up against the face until the foot is over the edge
+            let tl = m.v(0.0, play.track([0.0, 0.8, 0.62, 0.85, 0.80, 0.55, 0.94, -0.2, 1.1, -0.2], q), -0.6).norm()
+            let tr = m.v(0.0, play.track([0.0, 0.8, 0.50, 0.85, 0.67, 0.55, 0.82, -0.2, 1.0, -0.2], q), -0.6).norm()
             keyed(m.v(play.track([0.0, 0.0, 0.18, 0.03, 0.34, -0.03, 0.50, 0.05, 0.70, 0.07, 0.95, 0.0], q), EYE, 0.0), play.track([0.0, 0.0, 0.2, 0.03, 0.42, -0.04, 0.6, 0.06, 0.8, 0.02, 1.1, 0.0], q),
                 play.track([0.0, 0.16, 0.11, 0.34, 0.26, 0.24, 0.40, 0.12, 0.54, -0.46, 0.68, -0.78, 0.84, -0.60, 1.02, -0.28, 1.36, -0.06], q),
-                -play.track([0.0, 0.0, 0.11, 0.05, 0.22, -0.06, 0.34, 0.05, 0.50, -0.10, 0.66, -0.15, 0.84, 0.08, 1.0, 0.03, 1.30, 0.0], q), hip, al, ar, toe, toe)
+                -play.track([0.0, 0.0, 0.11, 0.05, 0.22, -0.06, 0.34, 0.05, 0.50, -0.10, 0.66, -0.15, 0.84, 0.08, 1.0, 0.03, 1.30, 0.0], q), hip, al, ar, tl, tr)
         }
     }
+}
+
+/// How deep a ball at `p` is in the wall being climbed, or in the course along its top. `e` is the edge: its height, the face of the wall, and how far the course stands out.
+priv fn sunk(p: m.V3, rad: f32, e: m.V3) -> f32 {
+    let u = p.y - e.x
+    let wall = (rad - u).min(rad - (p.z - e.y))
+    let brow = (rad - u - 0.02).min(rad - (p.z - e.y - e.z)).min(rad + u + 0.30)
+    wall.max(if e.z > 0.0 { brow } else { 0.0 }).max(0.0)
+}
+/// Hips and feet stay in front of the wall until they are over the top of it, and a knee that would go into it turns out to the side.
+priv fn Post.outside(mut p: Post, b: play.Body, was: [f32; 2]) -> [f32; 2] {
+    let turn = was
+    let e = m.v(b.lip.y - b.p.y, -(b.lip.sub(b.p).dot(b.dir)), b.brow)
+    for i in [HIP, HIP + 3, ANK, ANK + 3, TOE, TOE + 3] {
+        let rad = if i >= ANK { 0.055f32 } else { 0.12 }
+        let u = p.v[i + 1] - e.x
+        // a foot swings back a little to get round the corner
+        let back = if i >= ANK && i < TOE { 0.12 * std.f32.smoothstep(-0.62, -0.40, u) } else { 0.0 }
+        let need = e.y + rad + back + e.z * std.f32.smoothstep(-0.62, -0.46, u)
+        // toes follow the ankle over
+        let over = std.f32.smoothstep(rad * 0.4, rad + 0.06, if i >= TOE { u.max(p.v[i - TOE + ANK + 1] - e.x) } else { u })
+        if p.v[i + 2] < need { p.v[i + 2] = need + (p.v[i + 2] - need) * over }
+    }
+    // where a leg cannot fold any further the hips give way, not the foot
+    for q in 0..2u64 {
+        let d = p.at(HIP + q * 3).sub(p.at(ANK + q * 3))
+        let l = d.len()
+        if l < FOLD + 0.02 {
+            let g = d.add(m.v(0.0, 0.02, 0.05)).norm().mul(FOLD + 0.02 - l)
+            p.set(HIP, p.at(HIP).add(g))
+            p.set(HIP + 3, p.at(HIP + 3).add(g))
+        }
+    }
+    for q in 0..2u64 {
+        let h = p.at(HIP + q * 3)
+        let a = p.at(ANK + q * 3)
+        let l = a.sub(h).len().clamp(FOLD, 0.81)
+        let dn = a.sub(h).norm()
+        let mid = h.mad(dn, l * 0.5)
+        let r = (0.41 * 0.41 - l * l * 0.25).max(0.0).sqrt()
+        let x = m.v(if q == 0 { -1.0 } else { 1.0 }, 0.0, 0.0)
+        let s = x.mad(dn, -dn.x * x.x).norm()
+        let f = m.v(1.0, 0.0, 0.0).cross(dn).norm().mad(s, 0.12).norm()
+        // every way the knee could point, weighed by how much wall is in it
+        let sum = 0.0f32
+        let all = 0.0f32
+        for i in 0..15u32 {
+            let t = i.to_f32() * 0.14
+            let k = mid.mad(f.mul(std.f32.cos(t)).mad(s, std.f32.sin(t)), r)
+            let x = sunk(k, 0.07, e) + sunk(h.lerp(k, 0.6), 0.075, e) + sunk(k.lerp(a, 0.45), 0.06, e)
+            let w = std.f32.exp(-(x * 45.0) - t * 1.2) + 1e-12
+            sum += t * w
+            all += w
+        }
+        // and it takes a moment to turn
+        turn[q] = was[q] + (sum / all - was[q]).clamp(-0.11, 0.11)
+        let d = f.mul(std.f32.cos(turn[q])).mad(s, std.f32.sin(turn[q]))
+        p.set(KNEE + q * 3, mid.mad(d, r.max(0.05)))
+    }
+    turn
 }
 
 /// What the body is doing now, as points.
@@ -305,6 +368,10 @@ pub fn Rig.update(mut r: Rig, mut b: play.Body, clock: f32, amp: f32, dt: f32) {
         r.ly = b.yaw
     }
     r.cur = if first || k >= 1.0 { t } else { blend(r.old, t, k) }
+    if b.st == play.Move.Climb && b.kind >= play.MANTLE {
+        let turn = r.cur.outside(b, r.turn)
+        r.turn = turn
+    } else { r.turn = [0.0; 2] }
 
     // hanging from the cable: two pendulums
     r.swv += (-r.sw * 11.0 - r.swv * 1.1 - (b.zv * 0.04)) * dt
@@ -440,6 +507,46 @@ pub const FIG: u32 = folk.RUNNER
 
 /// A point as figures have it: facing +z, their left at +x.
 priv fn Post.fig(p: Post, i: u64) -> m.V3 { m.v(-p.v[i], p.v[i + 1], -p.v[i + 2]) }
+@derive(Copy)
+pub struct Leg { pub h: m.V3, pub k: m.V3, pub a: m.V3, pub toe: m.V3, pub hinge: m.V3 }
+/// One leg from the hip `h` to where the posture has the ankle, thigh `l1` and shin `l2`.
+priv fn Post.leg(c: Post, q: u64, h: m.V3, l1: f32, l2: f32, side: m.V3, right: m.V3) -> Leg {
+    let d = c.fig(ANK + q * 3).sub(h)
+    let l = d.len().clamp(FOLD, (l1 + l2) * 0.998)
+    let dn = d.norm()
+    let a = h.mad(dn, l)
+    // the knee: as far out as the bones say, on the side the pose says
+    let out = c.fig(KNEE + q * 3).sub(h)
+    let po = out.mad(dn, -out.dot(dn))
+    let fw = side.cross(dn)
+    if po.dot(fw) < 0.0 && po.len() < 0.10 { po = fw.mul(0.1) }
+    po = po.mad(fw, 0.02).norm()
+    let along = (l1 * l1 - l2 * l2 + l * l) / (2.0 * l)
+    let k = h.mad(dn, along).mad(po, (l1 * l1 - along * along).max(0.0).sqrt())
+    let hinge = dn.cross(po).norm()
+    if hinge.dot(right) < -0.6 { hinge = hinge.mul(-1.0) }
+    Leg { h, k, a, toe: c.fig(TOE + q * 3).sub(c.fig(ANK + q * 3)), hinge }
+}
+/// Calf against thigh, hip and ankle are still this far apart.
+const FOLD: f32 = 0.31
+/// Hip, knee, ankle and toe of one leg in the world, as they are drawn.
+pub fn Rig.limb(r: Rig, b: play.Body, s: folk.Set, q: u64) -> [m.V3; 4] {
+    let c = r.cur
+    let hl = c.fig(HIP)
+    let hr = c.fig(HIP + 3)
+    let mid = hl.lerp(hr, 0.5)
+    let right = hr.sub(hl).norm()
+    let x0 = m.v(-1.0, 0.0, 0.0)
+    let up = c.fig(NECK).sub(mid)
+    let pel = carry(s.rest(FIG, 2).lerp(s.rest(FIG, 6), 0.5), basis(m.v(0.0, 1.0, 0.0), x0), mid, basis(up.norm().mad(m.v(0.0, 1.0, 0.0), 0.25), right))
+    let j = 2 + q * 4
+    let h0 = s.rest(FIG, j)
+    let k0 = s.rest(FIG, j + 1)
+    let g = c.leg(q, pel.at(h0.x, h0.y, h0.z), k0.sub(h0).len(), s.rest(FIG, j + 2).sub(k0).len(), basis(up, right).x, right)
+    let f = mesh.Fr.yaw(m.v(b.p.x, r.by, b.p.z), std.f32.PI - r.head)
+    let t = g.a.mad(g.toe.norm(), 0.17)
+    [f.at(g.h.x, g.h.y, g.h.z), f.at(g.k.x, g.k.y, g.k.z), f.at(g.a.x, g.a.y, g.a.z), f.at(t.x, t.y, t.z)]
+}
 /// Dress the points in a figure's lower body and trunk. Its head and arms fold away inside the chest: the hands have a model of their own.
 pub fn Rig.wear(r: Rig, b: play.Body, cam: mesh.Fr, mut me: mesh.Mesh, mut s: folk.Set) {
     if s.figs.len() == 0 { return }
@@ -478,29 +585,18 @@ pub fn Rig.wear(r: Rig, b: play.Body, cam: mesh.Fr, mut me: mesh.Mesh, mut s: fo
         let k0 = s.rest(FIG, j + 1)
         let a0 = s.rest(FIG, j + 2)
         let t0 = s.rest(FIG, j + 3)
-        let l1 = k0.sub(h0).len()
-        let l2 = a0.sub(k0).len()
-        let h = s.bone[1].at(h0.x, h0.y, h0.z)
-        let a = c.fig(ANK + q * 3)
-        let d = a.sub(h)
-        let l = d.len().clamp(0.18, (l1 + l2) * 0.998)
-        let dn = d.norm()
-        a = h.mad(dn, l)
-        // the knee: as far out as the bones say, on the side the pose says
-        let out = c.fig(KNEE + q * 3).sub(h)
-        let po = out.mad(dn, -out.dot(dn))
-        let fw = trunk.x.cross(dn)
-        if po.dot(fw) < 0.0 && po.len() < 0.10 { po = fw.mul(0.1) }
-        po = po.mad(fw, 0.02).norm()
-        let along = (l1 * l1 - l2 * l2 + l * l) / (2.0 * l)
-        let k = h.mad(dn, along).mad(po, (l1 * l1 - along * along).max(0.0).sqrt())
-        let hinge = dn.cross(po).norm()
-        if hinge.dot(right) < 0.0 { hinge = hinge.mul(-1.0) }
-        let toe = c.fig(TOE + q * 3).sub(c.fig(ANK + q * 3))
+        let g = c.leg(q, s.bone[1].at(h0.x, h0.y, h0.z), k0.sub(h0).len(), a0.sub(k0).len(), trunk.x, right)
+        let h = g.h
+        let k = g.k
+        let a = g.a
+        let hinge = g.hinge
+        let toe = g.toe
         s.bone[j] = carry(h0, basis(k0.sub(h0), x0), h, basis(k.sub(h), hinge))
         s.bone[j + 1] = carry(k0, basis(a0.sub(k0), x0), k, basis(a.sub(k), hinge))
-        s.bone[j + 2] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
-        s.bone[j + 3] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
+        // the foot keeps its own way up when the knee turns out
+        let flat = basis(toe, hinge.lerp(right, 0.8))
+        s.bone[j + 2] = carry(a0, basis(t0.sub(a0), x0), a, flat)
+        s.bone[j + 3] = carry(a0, basis(t0.sub(a0), x0), a, flat)
     }
     s.wear(mut me, FIG, f, 1.0, folk.Dress { top: 0xd9a645, low: 0x8f939c, acc: 0xffffff }, 0, false)
     s.tread(mut me, f, 1.0, true)

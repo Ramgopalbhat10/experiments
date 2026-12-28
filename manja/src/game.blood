@@ -496,3 +496,20 @@ pub fn read_arms(h: u64, mut out: [f32]) {
         for k in 0..13u64 { out[i * 13 + k] = r[k] }
     }
 }
+/// For tools/arms.mjs too. Each leg: hip, knee, ankle, toe; then the edge being climbed, the way over it, how far it stands out, whether and how it is climbed, and how far along.
+@export("manja_game_legs")
+pub fn read_legs(h: u64, mut out: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    for q in 0..2u64 {
+        let p = g.rig.limb(g.b, g.folk, q)
+        for k in 0..4u64 {
+            out[q * 12 + k * 3] = p[k].x
+            out[q * 12 + k * 3 + 1] = p[k].y
+            out[q * 12 + k * 3 + 2] = p[k].z
+        }
+    }
+    let b = g.b
+    let r = [b.lip.x, b.lip.y, b.lip.z, b.dir.x, b.dir.y, b.dir.z, b.brow, if b.st == play.Move.Climb { b.kind.to_f32() } else { -1.0 }, runner.grip(b)]
+    for k in 0..9u64 { out[24 + k] = r[k] }
+}
