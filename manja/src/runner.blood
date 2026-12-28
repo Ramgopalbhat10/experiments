@@ -441,7 +441,7 @@ pub const FIG: u32 = folk.RUNNER
 /// A point as figures have it: facing +z, their left at +x.
 priv fn Post.fig(p: Post, i: u64) -> m.V3 { m.v(-p.v[i], p.v[i + 1], -p.v[i + 2]) }
 /// Dress the points in a figure's lower body and trunk. Its head and arms fold away inside the chest: the hands have a model of their own.
-pub fn Rig.wear(r: Rig, b: play.Body, mut me: mesh.Mesh, mut s: folk.Set) {
+pub fn Rig.wear(r: Rig, b: play.Body, cam: mesh.Fr, mut me: mesh.Mesh, mut s: folk.Set) {
     if s.figs.len() == 0 { return }
     // figures face +z with their left at +x
     let c = r.cur
@@ -450,13 +450,21 @@ pub fn Rig.wear(r: Rig, b: play.Body, mut me: mesh.Mesh, mut s: folk.Set) {
     let mid = hl.lerp(hr, 0.5)
     let nk = c.fig(NECK)
     let right = hr.sub(hl).norm()
+    let f = mesh.Fr.yaw(m.v(b.p.x, r.by, b.p.z), std.f32.PI - r.head)
+    // curled up in a roll the eyes come down between the shoulders: the trunk slides out of their way rather than being cut open by the lens
+    let to = cam.o.sub(f.o)
+    let eye = m.v(to.dot(f.r), to.dot(f.u), to.dot(f.n)).sub(nk)
+    let up = nk.sub(mid).norm()
+    let along = eye.dot(up)
+    let aside = eye.dot(eye) - along * along
+    let slip = ((0.0900 - aside).max(0.0).sqrt() - along).clamp(0.0, 0.42)
     let x0 = m.v(-1.0, 0.0, 0.0)
     let trunk0 = basis(s.rest(FIG, 21).sub(s.rest(FIG, 1)), x0)
     let trunk = basis(nk.sub(mid), right)
     let pel0 = basis(m.v(0.0, 1.0, 0.0), x0)
     let pel = basis(nk.sub(mid).norm().mad(m.v(0.0, 1.0, 0.0), 0.25), right)
     let hip0 = s.rest(FIG, 2).lerp(s.rest(FIG, 6), 0.5)
-    let chest = carry(hip0, trunk0, mid, trunk)
+    let chest = carry(hip0, trunk0, mid.mad(up, -slip), trunk)
     for i in 0..s.parent.len() { s.bone[i] = chest }
     s.bone[1] = carry(hip0, pel0, mid, pel)
     // folded away
@@ -494,7 +502,6 @@ pub fn Rig.wear(r: Rig, b: play.Body, mut me: mesh.Mesh, mut s: folk.Set) {
         s.bone[j + 2] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
         s.bone[j + 3] = carry(a0, basis(t0.sub(a0), x0), a, basis(toe, hinge))
     }
-    let f = mesh.Fr.yaw(m.v(b.p.x, r.by, b.p.z), std.f32.PI - r.head)
     s.wear(mut me, FIG, f, 1.0, folk.Dress { top: 0xd9a645, low: 0x8f939c, acc: 0xffffff }, 0, false)
     s.tread(mut me, f, 1.0, true)
 }

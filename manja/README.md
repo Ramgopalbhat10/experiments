@@ -36,7 +36,7 @@ What is not a copy:
 
 - **Fronts.** No openly licensed street photographs of these exact houses were to be had, so doors, windows, balconies and shops follow the kinds found there, not each house as it is.
 - **Straightening.** The road is turned to run due north and evened out by a few metres. The last hundred metres before the monument are about an eighth longer than on the map, and the gateways and the fountain sit a few metres from their surveyed spots.
-- **Roofs.** Walls, stairs, scaffolds and what stands on the terraces are arranged for the run.
+- **Roofs.** The eleven roofs of the run have heights a runner can manage, and the two houses under the cable stand lower than measured so that it hangs free. Walls, stairs, scaffolds and what stands on the terraces are arranged for the run.
 - **Names.** Shop names are invented, and the townspeople are nobody in particular. The monuments follow their published dimensions with simplified ornament.
 
 ## How it is made
@@ -77,6 +77,7 @@ blood check && blood test
 
 ```bash
 node tools/run_bot.mjs
+node tools/clear_path.mjs   # nothing drawn stands where the runner's eyes go
 ```
 
 After any change to the city's geometry the light has to be baked again (the argument is samples per point):

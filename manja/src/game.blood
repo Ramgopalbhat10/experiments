@@ -374,7 +374,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     defer { std.hot.box_put<Game>(h, move g) }
     let c = frame(g)
     g.dyn.reset()
-    if g.b.on || g.b.st == play.Move.Won { g.rig.wear(g.b, mut g.dyn, mut g.folk) }
+    if g.b.on || g.b.st == play.Move.Won { g.rig.wear(g.b, c, mut g.dyn, mut g.folk) }
     let l = hands.reach(g.hand, g.lp, shoulder(g, c, -1.0))
     let r = hands.reach(g.hand, g.rp, shoulder(g, c, 1.0))
     if g.hand.v.len() > 0 {

@@ -11,6 +11,10 @@ pub const WEST: f32 = 15.0
 /// Where the houses of that row meet the street.
 pub const KERB: f32 = 5.0
 
+/// Between these the cable hangs over the side street.
+const CABLE_A: f32 = -114.0
+const CABLE_B: f32 = -139.0
+
 pub fn stop(i: u32) -> city.Lot {
     let l = plan(i)
     if i > 10 { l } else { west(l) }
@@ -466,6 +470,9 @@ pub fn houses(mut w: kit.World) {
             if l.x0 > k.x1 - 0.1 && l.x0 < k.x1 + 3.0 { l.y = l.y.min(k.y + 2.4) }
         }
         if l.x1 - l.x0 < 2.0 { l.y = l.y.min(3.5) }
+        // the cable leads over the two houses in front of it, not through them
+        let under = l.z0 > CABLE_B && l.z1 < CABLE_A && l.x0 < 17.0 && l.x1 > 10.6
+        if under { l.y = if l.x0 > 11.0 { 8.6 } else { 7.4 } }
         // how near does anybody ever get to it?
         let dx = (l.x0 - 26.0).max(5.0 - l.x1).max(0.0)
         let d = if l.z1 < END_Z { (l.x0 - 12.0).max(-12.0 - l.x1).max(0.0) + (MINAR_Z - 20.0 - l.z1).max(0.0) } else { dx }
@@ -478,7 +485,15 @@ pub fn houses(mut w: kit.World) {
             let main = l.z1 < 60.0 && l.z0 > END_Z - 2.0 && (q == 3 && shop || q == 1 && l.x1 < -12.0 && l.x1 > -21.0)
             street = street | ((if main && r.chance(0.82) { 2u32 } else { 1 }) << (q * 2))
         } }
-        city.building(mut w, l, lod, h.sides, street, s, l.y > 4.6 || lod > 0, mut r)
+        if under {
+            // lower than surveyed, so they throw their own dice; as many as at full height are thrown away, and the city beyond stays as it was
+            let own = w.rng
+            let mine = r
+            city.building(mut w, l, lod, h.sides, street, s, true, mut mine)
+            w.rng = own
+            for _ in 0..if l.x0 > 11.0 { 136u32 } else { 162 } { let _x = r.f() }
+            for _ in 0..if l.x0 > 11.0 { 117u32 } else { 1247 } { let _x = w.rng.f() }
+        } else { city.building(mut w, l, lod, h.sides, street, s, l.y > 4.6 || lod > 0, mut r) }
         if d < 60.0 && l.y > 5.5 && l.x1 - l.x0 > 6.0 && l.z1 - l.z0 > 6.0 && r.chance(0.6) {
             let p = m.v((l.x0 + l.x1) / 2.0 + r.r(-1.5, 1.5), l.y, (l.z0 + l.z1) / 2.0 + r.r(-1.5, 1.5))
             let a = r.r(0.0, 6.28)
