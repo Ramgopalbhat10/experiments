@@ -103,7 +103,8 @@ void pose(){
 `;
 
 export const MAIN_VS = COMMON + WIND + CAST + `
-out vec3 vP; centroid out vec3 vN; centroid out vec2 vUv; out vec2 vLm; out vec4 vCol; flat out uint vMat; flat out float vDyn; out vec4 vE; flat out float vPt;
+// what is sampled inside the covered part of a pixel cannot overshoot on things thinner than one: baked light would run below zero and sparkle violet
+out vec3 vP; centroid out vec3 vN; centroid out vec2 vUv; centroid out vec2 vLm; centroid out vec4 vCol; flat out uint vMat; flat out float vDyn; centroid out vec4 vE; flat out float vPt;
 uniform sampler2D uLM, uLV; uniform float uPt;
 void main(){ pose(); uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat); vP = p; vN = aN.xyz; vUv = aUv; vLm = aLm; vDyn = (aLm.x > .99999 && aLm.y > .99999) ? 1. : 0.;
   vCol = vec4(pow(aCol.rgb, vec3(2.2)), aCol.a); vMat = aMat; gl_Position = uVP*vec4(p,1.);
@@ -113,7 +114,7 @@ void main(){ pose(); uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.x
   vPt = vDyn < .5 && aLm.y > uPt ? 1. : 0.; vE = vec4(0.); if(vPt > .5){ ivec2 q = ivec2(aLm*vec2(textureSize(uLM,0))); vE = vec4(pow(texelFetch(uLM,q,0).rgb, vec3(2.6)), texelFetch(uLV,q,0).r); } }`;
 
 export const MAIN_FS = (alpha) => COMMON + ENV + SHADOW + `
-in vec3 vP; centroid in vec3 vN; centroid in vec2 vUv; in vec2 vLm; in vec4 vCol; flat in uint vMat; flat in float vDyn; in vec4 vE; flat in float vPt;
+in vec3 vP; centroid in vec3 vN; centroid in vec2 vUv; centroid in vec2 vLm; centroid in vec4 vCol; flat in uint vMat; flat in float vDyn; centroid in vec4 vE; flat in float vPt;
 uniform highp sampler2D uDepth; uniform sampler2D uPrevC; const float FAR = 3200.;
 float lin(float z){ float n = uZ.w; return n*FAR/(FAR - z*(FAR-n)); }
 // what a mirror at p sees in the previous frame: even steps across the screen, each tested with the depth the ray covers in it, so nothing falls between two of them.
@@ -305,11 +306,12 @@ export const COMBINE_FS = COMMON + DEPTHU + `in vec2 vUv; uniform sampler2D uC, 
 void main(){ vec4 s = texture(uC, vUv); vec3 c = s.rgb/max(1.-lum(s.rgb), 1e-4); float d = lin(texture(uDepth, vUv).r);
   vec2 h = vec2(uX.w,uY.w)*2.; float ao = 0., w = 0.; vec3 vol = vec3(0.);
   for(int i=0;i<4;i++){ vec2 u = vUv+(vec2(i&1,i>>1)-.5)*h; vec2 q = texture(uAo,u).rg; float g = exp(-abs(q.y-d)/(d*.03+.03))+1e-3; ao += q.x*g; vol += texture(uVol,u).rgb*g; w += g; } ao /= w; vol /= w;
-  float l = lum(c); c *= mix(1., ao, mix(.9,.35,smoothstep(.25,1.2,l))); o = vec4(min(c+vol, vec3(800.)), d < 1.4 ? s.a : 1.); }`;
+  float l = lum(c); c *= mix(1., ao, mix(.9,.35,smoothstep(.25,1.2,l))); vec2 e = h*.5; float n = min(texture(uDepth,vUv).r, min(min(texture(uDepth,vUv+vec2(e.x,0.)).r, texture(uDepth,vUv-vec2(e.x,0.)).r), min(texture(uDepth,vUv+vec2(0.,e.y)).r, texture(uDepth,vUv-vec2(0.,e.y)).r)));   // the rim of a hand is part hand: ask the neighbours too
+  o = vec4(min(c+vol, vec3(800.)), lin(n) < 1.4 ? s.a : 1.); }`;
 
 export const MB_FS = COMMON + DEPTHU + `in vec2 vUv; uniform sampler2D uC; uniform float uAmt; layout(location=0) out vec4 o;
-void main(){ float d = lin(texture(uDepth,vUv).r); vec4 c4 = texture(uC,vUv); vec3 c = c4.rgb; if(c4.a < .5 || uAmt <= 0.){ o = vec4(c,1.); return; } vec4 q = uPrevVP*vec4(uEye.xyz+ray(vUv)*d,1.); vec2 v = (vUv-(q.xy/q.w*.5+.5))*uAmt; float l = length(v/vec2(uX.w,uY.w)); v *= min(1., 34./max(l,.001)); if(l < .7){ o = vec4(c,1.); return; }
-  float j = ign(gl_FragCoord.xy,uMisc.y)-.5; float w = 1.; for(int i=0;i<8;i++){ float t = (float(i)+j+.5)/8.-.5; vec2 u = vUv+v*t; vec4 k = texture(uC,u); if(k.a < .5) continue; c += min(k.rgb, 60.); w += 1.; } o = vec4(c/w,1.); }`;
+void main(){ float d = lin(texture(uDepth,vUv).r); vec4 c4 = texture(uC,vUv); vec3 c = c4.rgb; if(c4.a < .02 || uAmt <= 0.){ o = vec4(c,1.); return; } vec4 q = uPrevVP*vec4(uEye.xyz+ray(vUv)*d,1.); vec2 v = (vUv-(q.xy/q.w*.5+.5))*uAmt; float l = length(v/vec2(uX.w,uY.w)); v *= min(1., 34./max(l,.001)); if(l < .7){ o = vec4(c,1.); return; }
+  float j = ign(gl_FragCoord.xy,uMisc.y)-.5; float w = 1.; for(int i=0;i<16;i++){ float t = (float(i)+j+.5)/16.-.5; vec4 k = texture(uC,vUv+v*t); float h = k.a*k.a; c += min(k.rgb, 60.)*h; w += h; } o = vec4(mix(c4.rgb, c/w, smoothstep(.02,1.,c4.a)),1.); }`;
 
 export const DOWN_FS = COMMON + `in vec2 vUv; uniform sampler2D uC; uniform vec4 uP; layout(location=0) out vec4 o;
 vec3 s(vec2 d){ vec3 c = texture(uC, vUv+d*uP.xy).rgb; if(uP.z > 0.){ c = min(c, vec3(90.)); c *= 1./(1.+lum(c)*.06); } return c; }

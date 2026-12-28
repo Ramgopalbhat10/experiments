@@ -1,4 +1,4 @@
-import { load, buildCity, makeGame } from './blood.js'; import { createGfx } from './gfx.js'; import { createAudio, renderSounds } from './audio.js';
+import { load, buildCity, makeGame } from './blood.js'; import { createGfx } from './gfx.js'; import { createGpu, findGpu } from './gpu.js'; import { createAudio, renderSounds } from './audio.js';
 const $ = (id) => document.getElementById(id), A = 'assets/', canvas = $('c'), Q = new URLSearchParams(location.search), shots = Q.has('shots'); globalThis.__shots = shots;
 const ab = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`Could not load ${u}`); return r.arrayBuffer(); }, js = async (u) => (await fetch(u)).json();
 const img = async (n) => createImageBitmap(await (await fetch(A + n)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -12,7 +12,8 @@ async function boot() {
   const step = (p, t) => { $('lb').style.width = p + '%'; if (t) $('lt').textContent = t; };
   let n = 0; const wasm = await ab('web/manja.wasm'); step(6);
   const half = !shots && (set.qual === 'low' || set.qual === 'auto' && (navigator.deviceMemory ?? 8) < 8);
-  gfx = await createGfx(canvas, A, () => step(6 + ++n), half); step(80, 'Laying out the terraces'); await new Promise((r) => setTimeout(r, 30));
+  const pick = Q.get('gpu') || set.gpu || 'auto', adapter = pick === 'webgl' ? null : await findGpu(); if (pick === 'webgpu' && !adapter) console.warn('WebGPU is not available here; using WebGL 2'); // one canvas can only ever speak to one of them
+  gfx = await (adapter ? createGpu : createGfx)(canvas, A, () => step(6 + ++n), half, adapter, +Q.get('shadow') || (set.qual === 'high' ? 4096 : 2048)); step(80, 'Laying out the terraces'); await new Promise((r) => setTimeout(r, 30));
   let city = await load(wasm); const np = city.alloc(512 * 512 * 4); city.x.manja_noise(np, 512 * 512 * 4, 512); gfx.setNoise(city.u8(np, 512 * 512 * 4), 512);
   const fj = await js(A + 'folk.json'), fb = await ab(A + 'folk.bin'); const w = buildCity(city, await js(A + 'props.json'), await ab(A + 'props.bin'), fj, fb); gfx.setWorld(w); const lev = w.level; step(90, 'Lighting the evening');
   const lm = await js(A + 'lm.json'); if (lm.w === w.lw && lm.h === w.lh && lm.nv === w.nv) gfx.setLightmap(await img('lm.webp'), await img('lmv.webp'), await img('lmp.webp'), await img('lmpv.webp'), lm.max); else console.warn('lightmap does not match this build of the city; run tools/bake.mjs');
@@ -21,7 +22,7 @@ async function boot() {
   apply(); show('load', false); setMode('menu'); if (!shots) requestAnimationFrame(loop);
 }
 
-function apply() { store.set('settings', set); $('sens').value = set.sens; $('vol').value = set.vol; $('qual').value = set.qual; $('bobc').checked = set.bob; audio?.volume(set.vol); if (set.qual !== 'auto') scale = set.qual === 'high' ? 1 : .6; gfx.q.msaa = set.qual === 'low' ? 2 : 4; }
+function apply() { store.set('settings', set); $('sens').value = set.sens; $('vol').value = set.vol; $('qual').value = set.qual; $('gpu').value = set.gpu === 'webgl' ? 'webgl' : 'auto'; $('bobc').checked = set.bob; audio?.volume(set.vol); if (set.qual !== 'auto') scale = set.qual === 'high' ? 1 : .6; gfx.q.msaa = set.qual === 'low' ? 2 : 4; }
 function setMode(m) {
   const was = mode; mode = m; show('menu', m === 'menu'); show('hud', m === 'run' || m === 'watch'); show('pause', m === 'pause'); show('end', m === 'end'); show('touch', m === 'run' && matchMedia('(pointer:coarse)').matches);
   if (m === 'menu') { game.reset(); menuT = 0; const b = store.get('best', 0); $('best').textContent = b ? `Best ${fmt(b)}` : ''; if (document.pointerLockElement) document.exitPointerLock(); }
@@ -73,7 +74,7 @@ let lockT = 0; addEventListener('mousemove', (e) => { if (document.pointerLockEl
 document.addEventListener('pointerlockchange', () => { lockT = performance.now(); if (!document.pointerLockElement && mode === 'run') pause(); });
 $('run').onclick = $('e1').onclick = () => { audio.start(); setMode('run'); lock(); }; $('watch').onclick = () => { audio.start(); setMode('watch'); }; $('e2').onclick = $('quit').onclick = () => setMode('menu');
 $('opts').onclick = () => { fromMenu = true; setMode('pause'); $('ph').textContent = 'Settings'; $('resume').textContent = 'Run'; $('again').style.display = 'none'; }; $('resume').onclick = () => { audio.start(); if (fromMenu) mode = 'menu'; fromMenu = false; setMode('run'); lock(); }; $('again').onclick = () => { audio.start(); mode = 'menu'; setMode('run'); lock(); };
-$('sens').oninput = (e) => { set.sens = +e.target.value; apply(); }; $('vol').oninput = (e) => { set.vol = +e.target.value; apply(); }; $('qual').onchange = (e) => { set.qual = e.target.value; apply(); }; $('bobc').onchange = (e) => { set.bob = e.target.checked; apply(); };
+$('sens').oninput = (e) => { set.sens = +e.target.value; apply(); }; $('vol').oninput = (e) => { set.vol = +e.target.value; apply(); }; $('qual').onchange = (e) => { set.qual = e.target.value; apply(); }; $('gpu').onchange = (e) => { set.gpu = e.target.value; apply(); location.reload(); }; $('bobc').onchange = (e) => { set.bob = e.target.checked; apply(); };
 // browsers refuse to recapture the mouse for a second after Escape; a click asks again
 canvas.addEventListener('click', () => { if (mode === 'run' && !document.pointerLockElement) lock(); });
 // touch: left half steers the feet, right half the eyes

@@ -527,8 +527,16 @@ pub fn Mesh.pack(mut me: Mesh) {
 
 const CELL: f32 = 40.0
 const NC: u32 = 48
+const HEAVY: u32 = 4000
 
-/// Reorder one index list by ground cell so that whole blocks can be culled.
+fn Mesh.mid(me: Mesh, a: u32, b: u32, c: u32) -> [f32; 3] {
+    let p = me.v[a.to_u64()]
+    let q = me.v[b.to_u64()]
+    let r = me.v[c.to_u64()]
+    [(p.x + q.x + r.x) / 3.0, (p.y + q.y + r.y) / 3.0, (p.z + q.z + r.z) / 3.0]
+}
+
+/// Reorder one index list by ground cell, and heavy cells by smaller and smaller boxes, so that whole blocks can be culled.
 pub fn Mesh.chunk(mut me: Mesh, list: u32) {
     let src: Vec<u32> = []
     let dst: Vec<u32> = []
@@ -557,20 +565,62 @@ pub fn Mesh.chunk(mut me: Mesh, list: u32) {
         dst[o + 1] = src[t * 3 + 1]
         dst[o + 2] = src[t * 3 + 2]
     }
+    let st: Vec<u32> = Vec.filled<u32>(128, 0)      // first triangle and one past the last of each piece still to do
     for c in 0..cells {
-        let n = count[c + 1] - count[c]
-        if n == 0 { continue }
-        let k = Chunk { list, first: count[c] * 3, count: n * 3, x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 }
-        for i in 0..n * 3 {
-            let p = me.v[dst[(k.first + i).to_u64()].to_u64()]
-            k.x0 = k.x0.min(p.x)
-            k.y0 = k.y0.min(p.y)
-            k.z0 = k.z0.min(p.z)
-            k.x1 = k.x1.max(p.x)
-            k.y1 = k.y1.max(p.y)
-            k.z1 = k.z1.max(p.z)
+        let sp: u64 = 2
+        st[0] = count[c]
+        st[1] = count[c + 1]
+        while sp > 0 {
+            sp -= 2
+            let a = st[sp]
+            let b = st[sp + 1]
+            if b == a { continue }
+            // a heavy piece is halved across its longest side, so that what stands behind a house can be left out by itself
+            let lo = [1e9f32, 1e9, 1e9]
+            let hi = [-1e9f32, -1e9, -1e9]
+            for t in a..b {
+                let q = me.mid(dst[(t * 3).to_u64()], dst[(t * 3 + 1).to_u64()], dst[(t * 3 + 2).to_u64()])
+                for x in 0..3u64 {
+                    lo[x] = lo[x].min(q[x])
+                    hi[x] = hi[x].max(q[x])
+                }
+            }
+            let ax: u64 = if hi[0] - lo[0] >= hi[1] - lo[1] && hi[0] - lo[0] >= hi[2] - lo[2] { 0 } else if hi[2] - lo[2] >= hi[1] - lo[1] { 2 } else { 1 }
+            if b - a > HEAVY && hi[ax] - lo[ax] > 1.0 && sp + 4 <= 128 {
+                let half = (lo[ax] + hi[ax]) * 0.5
+                let i = a
+                let j = b
+                while i < j {
+                    let q = me.mid(dst[(i * 3).to_u64()], dst[(i * 3 + 1).to_u64()], dst[(i * 3 + 2).to_u64()])
+                    if q[ax] < half { i += 1; continue }
+                    j -= 1
+                    for x in 0..3u32 {
+                        let w = dst[(i * 3 + x).to_u64()]
+                        dst[(i * 3 + x).to_u64()] = dst[(j * 3 + x).to_u64()]
+                        dst[(j * 3 + x).to_u64()] = w
+                    }
+                }
+                if i > a && i < b {
+                    st[sp] = i
+                    st[sp + 1] = b
+                    st[sp + 2] = a
+                    st[sp + 3] = i
+                    sp += 4
+                    continue
+                }
+            }
+            let k = Chunk { list, first: a * 3, count: (b - a) * 3, x0: 1e9, y0: 1e9, z0: 1e9, x1: -1e9, y1: -1e9, z1: -1e9 }
+            for i in a * 3..b * 3 {
+                let p = me.v[dst[i.to_u64()].to_u64()]
+                k.x0 = k.x0.min(p.x)
+                k.y0 = k.y0.min(p.y)
+                k.z0 = k.z0.min(p.z)
+                k.x1 = k.x1.max(p.x)
+                k.y1 = k.y1.max(p.y)
+                k.z1 = k.z1.max(p.z)
+            }
+            me.chunks.push(k)
         }
-        me.chunks.push(k)
     }
     if list == 0 { for i in 0..dst.len() { me.io[i] = dst[i] } } else if list == 1 { for i in 0..dst.len() { me.ia[i] = dst[i] } } else { for i in 0..dst.len() { me.id[i] = dst[i] } }
 }

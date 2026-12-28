@@ -12,7 +12,7 @@ Serve the repository root and open `/manja/`:
 python3 -m http.server 8000
 ```
 
-Needs a browser with WebGL2 and a real GPU. Everything is prebuilt; nothing is fetched from elsewhere.
+Needs a browser with WebGPU or WebGL2 and a real GPU. Everything is prebuilt; nothing is fetched from elsewhere.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
@@ -41,7 +41,13 @@ What is not a copy:
 
 ## How it is made
 
-`src/*.blood` is the game: city, Charminar and street as geometry, the townspeople's motion and hair, traffic, loose objects with weight, lightmap layout, a BVH and the path tracer that bakes the light, the runner's physics, the bot, hands, kites, birds, and every sound including the music. `web/` is the host: WebGL2 renderer, shaders, audio graph, input, menus.
+`src/*.blood` is the game: city, Charminar and street as geometry, the townspeople's motion and hair, traffic, loose objects with weight, lightmap layout, a BVH and the path tracer that bakes the light, the runner's physics, the bot, hands, kites, birds, and every sound including the music. `web/` is the host: renderers, shaders, audio graph, input, menus.
+
+There are two renderers behind the same calls. `gpu.js` with `wgsl.js` runs on WebGPU and is used wherever the browser offers an adapter that takes a 300 MB buffer. `gfx.js` with `shaders.js` runs on WebGL2 everywhere else. *Drawn with* in the settings, or `?gpu=webgl`, picks the second one. They draw the same picture; `node tools/twins.cjs` renders the same moments of the run through both and prints how far apart they are. WebGPU adds three things:
+
+- **Depth counted from the far end**, so windows and trim hundreds of metres off no longer sink into their walls.
+- **Hidden houses are left out.** What was in sight a frame ago is drawn first. A compute pass then tests every other block of the city against its depth, and whatever passes is drawn in the same frame, so nothing pops up late.
+- **Depth first, then light**, so each pixel of the street is lit once.
 
 | File | What it holds |
 |---|---|
@@ -78,6 +84,7 @@ blood check && blood test
 ```bash
 node tools/run_bot.mjs
 node tools/clear_path.mjs   # nothing drawn stands where the runner's eyes go
+node tools/twins.cjs        # both renderers draw the same picture (needs Playwright and a browser with WebGPU)
 ```
 
 After any change to the city's geometry the light has to be baked again (the argument is samples per point):
