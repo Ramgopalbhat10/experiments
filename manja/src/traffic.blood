@@ -1,0 +1,178 @@
+/// Wheels in the street: steered from the front, braked for whoever is in the way, rocking on their springs.
+namespace traffic
+
+pub const PARKED: u32 = 0
+pub const LANE: u32 = 1         // down one side of the lane, round, and back up the other
+pub const RING: u32 = 2         // clockwise round the monument, as one does here
+pub const DOWN: u32 = 4         // on its side in the road
+pub const COW: u32 = 6
+
+@derive(Copy)
+pub struct Car {
+    pub fig: u32, pub how: u32, pub now: m.V3, pub face: f32
+    pub r: f32 = 0.95, pub half: f32 = 0.55     // two circles this far fore and aft make up its shape
+    pub v: f32 = 0.0, pub top: f32 = 0.0, pub acc: f32 = 0.0, pub steer: f32 = 0.0, pub spin: f32 = 0.0, pub at: u32 = 0, pub ring: f32 = 22.0
+    pub t: f32 = 0.0, pub hit: f32 = 0.0, pub wait: f32 = 0.0
+    pub roll: f32 = 0.0, pub rv: f32 = 0.0, pub pitch: f32 = 0.0, pub pv: f32 = 0.0, pub heave: f32 = 0.0, pub hv: f32 = 0.0
+}
+/// Where people go on it, seen from the ground under its middle: hips, grips and pegs (mirrored left and right), and the steering head.
+@derive(Copy)
+pub struct Saddle { pub hip: m.V3, pub hip2: m.V3, pub bar: m.V3, pub peg: m.V3, pub peg2: m.V3, pub head: f32, pub base: f32, pub wheel: f32 }
+
+pub fn two(fig: u32) -> bool { match fig { folk.BIKE | folk.BIKE_RED | folk.BIKE_BLACK | folk.SCOOTER | folk.SCOOTER_GREY | folk.CYCLE => true, _ => false } }
+pub fn saddle(fig: u32) -> Saddle {
+    match fig {
+        folk.AUTO => Saddle { hip: m.v(0.0, 0.80, 0.30), hip2: m.v(0.26, 0.83, -0.52), bar: m.v(0.30, 1.00, 0.70), peg: m.v(0.17, 0.42, 0.66), peg2: m.v(0.14, 0.42, 0.02), head: 0.80, base: 2.0, wheel: 0.205 },
+        folk.CAR | folk.CAR_WHITE => Saddle { hip: m.v(-0.36, 0.60, 0.05), hip2: m.v(0.36, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.4, wheel: 0.29 },
+        folk.SCOOTER | folk.SCOOTER_GREY => Saddle { hip: m.v(0.0, 0.88, -0.22), hip2: m.v(0.0, 0.92, -0.62), bar: m.v(0.31, 1.00, 0.34), peg: m.v(0.13, 0.42, 0.22), peg2: m.v(0.22, 0.42, -0.30), head: 0.42, base: 1.24, wheel: 0.22 },
+        _ => Saddle { hip: m.v(0.0, 0.90, -0.14), hip2: m.v(0.0, 0.96, -0.54), bar: m.v(0.33, 1.03, 0.38), peg: m.v(0.17, 0.42, 0.06), peg2: m.v(0.18, 0.50, -0.42), head: 0.46, base: 1.28, wheel: 0.30 },
+    }
+}
+
+pub fn put(mut v: Vec<Car>, fig: u32, how: u32, x: f32, z: f32, face: f32, top: f32) -> u32 {
+    let big = match fig { folk.AUTO => 0.72f32, folk.CAR | folk.CAR_WHITE => 0.95, folk.COW => 0.50, _ => 0.42 }
+    v.push(Car { fig, how, now: m.v(x, 0.0, z), face, top, v: top, r: big, half: match fig { folk.CAR | folk.CAR_WHITE => 1.10, folk.AUTO => 0.70, _ => 0.55 }, t: x * 3.7 + z })
+    v.len().to_u32()
+}
+
+/// Down the left, round by the square, up the other left.
+const LANES: [f32; 24] = [-7.2, -258.5, -8.3, -268.0, -8.3, -300.0, -8.0, -322.0, -4.5, -331.5, 3.0, -332.5, 8.0, -326.0, 8.5, -310.0, 8.4, -290.0, 8.3, -270.0, 6.4, -258.6, 0.0, -256.0]
+
+/// The body of it on its wheels, as it leans, dips and bounces.
+pub fn frame(c: Car) -> mesh.Fr {
+    let f = mesh.Fr.yaw(c.now, c.face)
+    if c.how == DOWN { return mesh.Fr { o: f.at(0.0, 0.24, 0.0), r: f.r.mul(0.17).mad(f.u, 0.985), u: f.u.mul(0.17).mad(f.r, -0.985), n: f.n } }
+    // positive roll leans to its left
+    let sr = std.f32.sin(c.roll)
+    let cr = std.f32.cos(c.roll)
+    let u = f.u.mul(cr).mad(f.r, sr)
+    let r = f.r.mul(cr).mad(f.u, -sr)
+    let sp = std.f32.sin(c.pitch)
+    let cp = std.f32.cos(c.pitch)
+    mesh.Fr { o: f.o.mad(f.u, c.heave), r, u: u.mul(cp).mad(f.n, sp), n: f.n.mul(cp).mad(u, -sp) }
+}
+
+/// Road left before `p`, if the way this wheel is turned leads there.
+priv fn gap(c: Car, base: f32, p: m.V3, extra: f32) -> f32 {
+    let f = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+    let e = p.sub(c.now)
+    let x = e.dot(f)
+    let y = e.dot(m.v(f.z, 0.0, -f.x)) - c.steer * x * x * 0.5 / base
+    if x > 0.0 && x < 14.0 && y.abs() < c.r + 0.42 + extra { x - c.half - c.r - 0.7 } else { 30.0 }
+}
+
+/// One physics step. Returns 1 when the runner has gone into something, 2 when somebody leans on a horn.
+pub fn drive(mut v: Vec<Car>, who: Vec<crowd.Actor>, mut b: play.Body, dt: f32) -> u32 {
+    let what: u32 = 0
+    let near = b.p.z < town.END_Z + 14.0
+    if b.p.z > -150.0 { return 0 }
+    for i in 0..v.len() {
+        let c = v[i]
+        let k = saddle(c.fig)
+        c.t += dt
+        c.hit = (c.hit - dt).max(0.0)
+        let v0 = c.v
+        let w = 0.0f32
+        if c.how == LANE || c.how == RING {
+            let to = m.v(0.0, 0.0, 0.0)
+            if c.how == RING {
+                // a little ahead of where it is on the circle, clockwise from above
+                let a = std.f32.atan2(c.now.x, c.now.z - town.MINAR_Z) - 4.0 / c.ring
+                to = m.v(std.f32.sin(a) * c.ring, 0.0, town.MINAR_Z + std.f32.cos(a) * c.ring)
+            } else {
+                let q = c.at.to_u64()
+                to = m.v(LANES[q * 2], 0.0, LANES[q * 2 + 1])
+                if to.sub(c.now).len() < 3.0 { c.at = (c.at + 1) % 12 }
+            }
+            let f = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+            let l = m.v(f.z, 0.0, -f.x)
+            let a = m.wrap(std.f32.atan2(to.x - c.now.x, to.z - c.now.z) - c.face)
+            let want = std.f32.atan(2.0 * k.base * std.f32.sin(a) / to.sub(c.now).len().max(1.5)).clamp(-0.62, 0.62)
+            c.steer += (want - c.steer).clamp(-1.6 * dt, 1.6 * dt)
+            // how far the road is free
+            let free = 30.0f32
+            for o in who { if o.seat == 0 && o.now.y < 1.0 && o.r > 0.0 { free = free.min(gap(c, k.base, o.now, 0.0)) } }
+            for j in 0..v.len() { if j != i { free = free.min(gap(c, k.base, v[j].now, v[j].r * 0.7)) } }
+            let me = b.p.y < 2.0 && b.p.z < town.END_Z
+            let was = free
+            if me { free = free.min(gap(c, k.base, m.v(b.p.x, 0.0, b.p.z), 0.25)) }
+            let mine = me && free < was
+            // stop short of it at an easy pull on the brake; creep if it will not move
+            let v1 = (2.0 * 2.4 * free.max(0.0)).sqrt().min(c.top).min(c.top * (1.0 - 0.75 * c.steer.abs()))
+            c.wait = if c.v < 0.2 { c.wait + dt } else { 0.0 }
+            if c.wait > 4.0 && free > -0.4 && !mine { v1 = v1.max(0.7) }
+            c.v = (c.v + ((v1 - c.v) * 4.0).clamp(-6.0, 1.7) * dt).max(0.0)
+            if mine && free < 4.5 && c.hit <= 0.0 && c.v < 2.5 { c.hit = 2.4
+                what = 2 }
+            w = c.v * std.f32.tan(c.steer) / k.base
+            c.face += w * dt
+            c.now = c.now.mad(m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face)), c.v * dt)
+            c.spin += c.v / k.wheel * dt
+        }
+        // on its springs: nose down under the brake, over on the outside wheels, up and down with the road
+        let acc = (c.v - v0) / dt
+        c.acc += (acc - c.acc) * m.ease(12.0, dt)
+        let side = w * c.v
+        let lean = if two(c.fig) { std.f32.atan(side / 9.81) } else { -side * 0.020 }
+        let rough = (m.noise(c.now.x * 1.9, c.now.z * 1.9) - 0.5) * 0.030 * (c.v * 0.5).min(1.0)
+        let tip = (m.noise(c.now.x * 1.3 + 40.0, c.now.z * 1.3) - 0.5) * 0.05 * (c.v * 0.5).min(1.0)
+        if c.how != DOWN && c.how != COW {
+            c.rv += ((lean + (if two(c.fig) { tip * 0.4 } else { tip }) - c.roll) * 110.0 - c.rv * (if two(c.fig) { 18.0 } else { 6.0 })) * dt
+            c.pv += ((-c.acc * 0.011 + tip * 0.3 - c.pitch) * 120.0 - c.pv * 7.0) * dt
+            c.hv += ((rough - c.heave) * 190.0 - c.hv * 9.0) * dt
+            c.roll += c.rv * dt
+            c.pitch += c.pv * dt
+            c.heave += c.hv * dt
+        }
+        if near && b.p.y < 1.15 && b.st != play.Move.Climb && b.st != play.Move.Down {
+            // long things are two circles, fore and aft
+            let ex = b.p.x - c.now.x
+            let ez = b.p.z - c.now.z
+            let f = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+            if c.how != DOWN { let along = (ex * f.x + ez * f.z).clamp(-c.half, c.half)
+                ex -= f.x * along
+                ez -= f.z * along }
+            let e = (ex * ex + ez * ez).sqrt()
+            let wide = c.r + 0.26
+            if e < wide && e > 0.01 {
+                let n = m.v(ex / e, 0.0, ez / e)
+                b.p = b.p.mad(n, (wide - e).min(4.0 * dt + 0.02))
+                let vn = b.v.x * n.x + b.v.z * n.z
+                if vn < 0.0 {
+                    b.v = b.v.mad(n, -vn)
+                    if vn < -2.0 && c.hit <= 0.0 {
+                        c.hit = 0.8
+                        // it rocks away from the blow
+                        let l = m.v(f.z, 0.0, -f.x)
+                        c.rv += vn * n.dot(l) * 0.16
+                        c.pv += vn * n.dot(f) * 0.05
+                        b.dipv -= 1.2
+                        b.bump = n.x * std.f32.cos(b.yaw) + n.z * std.f32.sin(b.yaw) + 0.01
+                        b.drive *= 0.5
+                        what = 1
+                    }
+                }
+            }
+        }
+        v[i] = c
+    }
+    what
+}
+
+pub fn show(mut me: mesh.Mesh, s: folk.Set, v: Vec<Car>, eye: m.V3, fwd: m.V3) {
+    if s.figs.len() == 0 { return }
+    let l = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
+    for c in v {
+        let d = c.now.sub(eye)
+        let far = (d.x * d.x + d.z * d.z).sqrt()
+        let ahead = (d.x * fwd.x + d.z * fwd.z) / l
+        let side = (d.z * fwd.x - d.x * fwd.z) / l
+        let wide = 3.0 + 1.35 * ahead.max(0.0)
+        if far > 100.0 || far > 4.0 && (ahead < -3.0 || side > wide || side < -wide - 8.0) { continue }
+        let f = frame(c)
+        let k = 1.0f32
+        // engines idle with a shiver, cows breathe
+        if c.how == COW { k = 1.0 + 0.006 * std.f32.sin(c.t * 1.6) } else if c.how != DOWN { f.o = f.o.mad(f.u, 0.0025 * std.f32.sin(c.t * 57.0)) }
+        s.thing(mut me, c.fig, f, k, 0xffffff, if far < 12.0 { 0 } else if far < 24.0 { 1 } else { 2 }, c.steer, c.spin)
+    }
+}

@@ -1,0 +1,759 @@
+/// Everybody: captured clips run together into one long performance each, with a body underneath that has weight.
+/// A person looks at what matters, blinks, keeps their arms out of their coat, and steps to catch themselves when shoved.
+namespace crowd
+
+// what somebody is about
+pub const WAIT: u32 = 0
+pub const CHAT: u32 = 1         // with their mate, turn about
+pub const QUARREL: u32 = 2      // the same, louder; now and then a shove
+pub const CALL: u32 = 3
+pub const TEXT: u32 = 4
+pub const FILM: u32 = 5
+pub const CHEER: u32 = 6
+pub const VEND: u32 = 7
+pub const SQUAT: u32 = 8
+pub const SIT: u32 = 9
+pub const CHAI: u32 = 10
+pub const PAPER: u32 = 11
+pub const KITE: u32 = 12
+pub const POINT: u32 = 13
+pub const AUDIENCE: u32 = 14
+pub const STROLL: u32 = 15      // there and back
+pub const BAT: u32 = 16
+pub const BOWL: u32 = 17
+pub const KEEP: u32 = 18
+pub const RIDE: u32 = 19        // hands on the bars
+pub const PILLION: u32 = 20
+pub const PEACE: u32 = 21       // a hand on the mate's shoulder
+pub const TAG: u32 = 22         // children, round and round
+
+// what their feet are doing
+const STILL: u32 = 0
+const TURNING: u32 = 1
+const SETOFF: u32 = 2
+const GOING: u32 = 3
+const HALT: u32 = 4
+
+@derive(Copy)
+pub struct Actor {
+    pub fig: u32, pub dress: folk.Dress, pub size: f32, pub role: u32
+    pub now: m.V3, pub face: f32
+    pub home: m.V3, pub yaw: f32
+    pub r: f32 = 0.27               // how much room they take
+    pub rng: m.Rng
+    pub mate: u32 = 0               // whoever they are dealing with, counted from 1
+    pub seat: u32 = 0               // the vehicle they are on, counted from 1
+    pub focus: m.V3 = m.V3 {}       // what they came to look at
+    // the performance
+    pub clip: u32 = 0, pub t: f32 = 0.0, pub old: u32 = 0, pub ot: f32 = 0.0, pub mix: f32 = 1.0, pub fade: f32 = 0.35, pub rate: f32 = 1.0
+    pub say: bool = false
+    pub gait: u32 = 0, pub mode: u32 = 0, pub f0: f32 = 0.0, pub sweep: f32 = 0.0, pub rest: f32 = 0.0
+    pub to: m.V3 = m.V3 {}, pub back: bool = false, pub bow: f32 = 0.0, pub dodge: f32 = 0.0, pub speed: f32 = 0.0
+    // the body
+    pub vel: m.V3 = m.V3 {}, pub tilt: m.V3 = m.V3 {}, pub tv: m.V3 = m.V3 {}, pub hit: f32 = 0.0, pub cross: f32 = 0.0
+    pub hy: f32 = 0.0, pub hp: f32 = 0.0, pub hv: f32 = 0.0, pub hw: f32 = 0.0, pub ey: f32 = 0.0, pub ep: f32 = 0.0, pub blink: f32 = 0.0, pub glance: f32 = 0.0
+    // feet that have to find their own place
+    pub loose: f32 = 0.0, pub a: m.V3 = m.V3 {}, pub b: m.V3 = m.V3 {}, pub sw: u32 = 0, pub st: f32 = 0.0, pub sf: m.V3 = m.V3 {}, pub sg: m.V3 = m.V3 {}
+    pub shove: f32 = 9.0            // since they last put both hands into someone
+    pub ball: f32 = 0.0
+}
+
+// ---------------------------------------------------------------- who is here
+
+pub fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, role: u32, p: m.V3, yaw: f32) {
+    // no two people standing together bought the same shirt
+    let d = folk.dress(fig, mut r)
+    for _try in 0..8u32 {
+        let same = false
+        for o in v { if o.dress.top == d.top && fig != folk.ABAYA && fig != folk.POLICE && (o.now.x - p.x).abs() + (o.now.z - p.z).abs() < 9.0 { same = true } }
+        if !same { break }
+        d = folk.dress(fig, mut r)
+    }
+    let q = m.Rng { s: m.hash(r.s + v.len().to_u32()) }
+    let clip = opening(role)
+    v.push(Actor { fig, dress: d, size: r.r(0.96, 1.04), role, now: p, face: yaw, home: p, yaw, rng: q, clip: folk.his(fig, clip), t: q.r(0.0, 9.0), focus: p.add(m.v(std.f32.sin(yaw) * 3.0, 1.45, std.f32.cos(yaw) * 3.0)), blink: q.r(0.0, 4.0), glance: q.r(-6.0, 0.0), rate: q.r(0.94, 1.06) })
+}
+priv fn opening(role: u32) -> u32 {
+    match role { CALL => folk.PHONE, TEXT | FILM => folk.TEXT, VEND => folk.TABLE, SQUAT => folk.CROUCH, SIT | RIDE | PILLION => folk.SIT, CHAI => folk.DRINK, PAPER => folk.PAPER, KITE => folk.KITE, BAT => folk.BATTING, BOWL => folk.BOWL, KEEP => folk.KEEPER, TAG => folk.RUN, QUARREL => folk.LISTEN2, _ => folk.STAND }
+}
+pub fn last(mut v: Vec<Actor>, f: Actor) { v[v.len() - 1] = f }
+
+/// The people the city was built around: rooftops, stalls, the square.
+pub fn settle(spots: Vec<kit.Spot>, mut v: Vec<Actor>) {
+    let r = m.Rng { s: 1201 }
+    let kite: u32 = 0
+    for s in spots {
+        if s.kind == 1 {
+            // this kite is on the string of whoever was put here last
+            if v.len() > 0 && v[v.len() - 1].role == KITE { last(mut v, Actor { mate: kite + 1, ..v[v.len() - 1] }) }
+            kite += 1
+        }
+        if s.kind < 64 { continue }
+        let role = s.kind % 64
+        let fig = s.kind / 64 - 1
+        if fig == 63 { fig = match role {
+            KITE => [folk.SHIRT, folk.POLO, folk.TEE, folk.BOY, folk.BOY2, folk.KURTA, folk.TRACK][r.n(7).to_u64()],
+            POINT | CHEER | SQUAT => [folk.BOY, folk.BOY2, folk.GIRL, folk.GIRL2, folk.BOY, folk.KAMEEZ][r.n(6).to_u64()],
+            VEND => [folk.SHIRT, folk.POLO, folk.CAP, folk.OLD, folk.KURTA, folk.GRANDPA, folk.SARI][r.n(7).to_u64()],
+            CALL | FILM | TEXT => [folk.SHIRT, folk.POLO, folk.TEE, folk.TRACK, folk.KAMEEZ, folk.JEANS, folk.KAMEEZ2][r.n(7).to_u64()],
+            _ => folk.someone(mut r, 0.15) } }
+        add(mut v, mut r, fig, role, s.p, s.a)
+        let me = v[v.len() - 1]
+        // nobody gets pushed off a roof
+        if s.p.y > 2.0 { me.r = 0.0 }
+        if role == STROLL { let d = r.r(3.0, 7.0)
+            me.to = s.p.add(m.v(std.f32.sin(s.a) * d, 0.0, std.f32.cos(s.a) * d))
+            stroller(mut me, mut r) }
+        last(mut v, me)
+    }
+    // whoever stands near a neighbour of the same mind talks to them
+    for i in 1..v.len() { let j = i - 1
+        if v[i].role == CHAT && v[j].role == CHAT && v[j].mate == 0 && v[i].mate == 0 && v[i].now.sub(v[j].now).len() < 2.2 { wed(mut v, j, i) } }
+    for i in 0..v.len() { if v[i].role == CHAT && v[i].mate == 0 { v[i] = Actor { role: WAIT, ..v[i] } } }
+}
+/// Two who have something to say to each other turn to face it.
+pub fn wed(mut v: Vec<Actor>, i: u64, j: u64) {
+    let d = v[j].now.sub(v[i].now)
+    let a = std.f32.atan2(d.x, d.z)
+    v[i] = Actor { mate: j.to_u32() + 1, yaw: a + 0.15, face: a + 0.15, ..v[i] }
+    v[j] = Actor { mate: i.to_u32() + 1, yaw: a + std.f32.PI - 0.15, face: a + std.f32.PI - 0.15, say: true, clip: folk.his(v[j].fig, if v[j].role == QUARREL { folk.ANGRY } else { folk.TALK }), ..v[j] }
+}
+/// How this body walks when it has somewhere to be.
+pub fn stroller(mut a: Actor, mut r: m.Rng) {
+    a.gait = if folk.elder(a.fig) || a.fig == folk.ABAYA { folk.SLOW } else if folk.child(a.fig) { folk.WALK } else { [folk.WALK, folk.WALK, folk.BRISK, folk.STROLL][r.n(4).to_u64()] }
+    a.rate = r.r(0.93, 1.06) * (if folk.elder(a.fig) { 0.88 } else { 1.0 })
+    a.bow = r.r(-0.5, 0.5)
+    a.rest = r.r(0.0, 3.0)
+    a.yaw = std.f32.atan2(a.to.x - a.home.x, a.to.z - a.home.z)
+    a.face = a.yaw
+    a.role = STROLL
+}
+
+// ---------------------------------------------------------------- the performance
+
+priv fn play(mut a: Actor, clip: u32, fade: f32) {
+    // coming in half way through another change, keep whichever pose has more of the body
+    if a.mix > 0.5 { a.old = a.clip
+        a.ot = a.t }
+    a.clip = folk.his(a.fig, clip)
+    a.t = 0.0
+    a.mix = 0.0
+    a.fade = fade
+}
+priv fn one(mut a: Actor, of: [u32]) -> u32 {
+    // not the same thing twice running
+    let c = of[a.rng.n(of.len().to_u32()).to_u64()]
+    if folk.his(a.fig, c) == a.clip { of[a.rng.n(of.len().to_u32()).to_u64()] } else { c }
+}
+/// What comes next, now that a clip has run out.
+priv fn next(mut a: Actor, mate_says: bool) -> u32 {
+    match a.role {
+        CHAT => {
+            a.say = !mate_says
+            if a.say { one(mut a, [folk.TALK, folk.TALK2, folk.RELAXED, folk.EXCITED, folk.ASSURED, folk.SHRUG]) } else { one(mut a, [folk.LISTEN, folk.LISTEN, folk.NOD, folk.LAUGH]) }
+        }
+        QUARREL => {
+            a.say = !mate_says
+            if a.say { one(mut a, [folk.ANGRY, folk.ANGRY2]) } else { one(mut a, [folk.LISTEN2, folk.LISTEN2, folk.SHRUG]) }
+        }
+        CALL => one(mut a, [folk.PHONE, folk.PHONE, folk.TEXT]),
+        TEXT => one(mut a, [folk.TEXT, folk.TEXT, folk.LOOK2]),
+        FILM => one(mut a, [folk.PHOTO, folk.TEXT, folk.PHOTO]),
+        CHEER => one(mut a, [folk.CHEER, folk.CLAP, folk.CHEER3, folk.WAVE, folk.STAND2]),
+        VEND => one(mut a, [folk.TABLE, folk.TABLE, folk.PRESENT, folk.WORK, folk.WAIT, folk.TALK]),
+        SQUAT => one(mut a, [folk.CROUCH, folk.CROUCH2]),
+        SIT => one(mut a, [folk.SIT, folk.SIT2, folk.SIT3]),
+        CHAI => one(mut a, [folk.DRINK, folk.SIP]),
+        PAPER => folk.PAPER,
+        POINT => one(mut a, [folk.WAVE, folk.CHEER, folk.STAND3, folk.LOOK, folk.PRESENT, folk.CLAP]),
+        AUDIENCE => one(mut a, [folk.LISTEN, folk.STAND2, folk.LISTEN2, folk.SHRUG, folk.TALK2, folk.FACE, folk.STAND5]),
+        PEACE => one(mut a, [folk.TALK2, folk.LISTEN]),
+        _ => one(mut a, [folk.STAND, folk.STAND2, folk.STAND3, folk.STAND5, folk.WAIT, folk.LOOK, folk.LOOK2, folk.SCRATCH, folk.FACE, folk.DUST, folk.NERVOUS]),
+    }
+}
+
+/// How far the captured man's metre goes on these legs.
+priv fn measure(s: folk.Set, a: Actor) -> f32 { folk.leg(s, a.fig) * a.size }
+
+/// Walking there and back: turn on the spot, set off, go, slow down, stand about, and again. The feet lead, the body follows.
+priv fn walk(mut a: Actor, s: folk.Set, block: bool, dt: f32) {
+    let k = measure(s, a)
+    let from = if a.back { a.to } else { a.home }
+    let goal = if a.back { a.home } else { a.to }
+    let line = m.v(goal.x - from.x, 0.0, goal.z - from.z)
+    let len = line.len().max(0.1)
+    let d = line.mul(1.0 / len)
+    let side = m.v(d.z, 0.0, -d.x)
+    let rel = m.v(a.now.x - from.x, 0.0, a.now.z - from.z)
+    let along = rel.dot(d)
+    let left = len - along
+    let head = std.f32.atan2(d.x, d.z)
+    match a.mode {
+        STILL => {
+            a.rest -= dt
+            if a.t > s.dur(a.clip) - a.fade { let c = next(mut a, false)
+                play(mut a, c, 0.35) }
+            if a.rest <= 0.0 && !block {
+                let turn = m.wrap(head - a.face)
+                a.f0 = a.face
+                if turn.abs() > 2.3 {
+                    a.sweep = if turn < 0.0 { turn + std.f32.TAU } else { turn }
+                    a.mode = TURNING
+                    play(mut a, folk.ABOUT, 0.25)
+                } else if turn.abs() > 0.6 {
+                    a.sweep = turn
+                    a.mode = TURNING
+                    play(mut a, if turn > 0.0 { folk.LEFT } else { folk.RIGHT }, 0.25)
+                } else {
+                    a.mode = SETOFF
+                    play(mut a, folk.START, 0.25)
+                }
+            }
+        }
+        TURNING => {
+            let n = s.dur(a.clip)
+            let (_z, w) = s.ground(a.clip, a.t)
+            let (_e, all) = s.ground(a.clip, n)
+            a.face = a.f0 + w / all * a.sweep
+            // out of the turn and straight into the first step
+            if a.t > n - 0.30 {
+                a.face = a.f0 + a.sweep
+                a.mode = SETOFF
+                play(mut a, folk.START, 0.30)
+            }
+        }
+        SETOFF => {
+            let (z1, _a) = s.ground(a.clip, a.t)
+            let (z0, _b) = s.ground(a.clip, a.t - dt * a.rate)
+            a.speed = (z1 - z0) * k / dt
+            if a.t >= s.dur(a.clip) - 0.02 { a.mode = GOING
+                play(mut a, a.gait, 0.22) }
+        }
+        GOING => {
+            let c = s.clips[a.clip.to_u64()]
+            let want = c.speed * k * a.rate
+            a.speed += (want - a.speed) * m.ease(5.0, dt)
+            let (stop, _b) = s.ground(folk.his(a.fig, folk.STOP), 9.0)
+            let step = a.t / c.dur
+            // a stop begins on the foot it was captured on
+            let lands = step.floor() > ((a.t - dt * a.rate) / c.dur).floor()
+            if lands && left < stop * k + 0.5 * c.dur * want || block && step - step.floor() < 0.10 || left < -0.5 {
+                a.mode = HALT
+                play(mut a, folk.STOP, 0.18)
+            }
+        }
+        _ => {
+            let (z1, _a) = s.ground(a.clip, a.t)
+            let (z0, _b) = s.ground(a.clip, a.t - dt * a.rate)
+            a.speed = (z1 - z0) * k / dt
+            if a.t >= s.dur(a.clip) - 0.05 {
+                a.mode = STILL
+                a.speed = 0.0
+                if left < 1.4 { a.back = !a.back
+                    a.rest = a.rng.r(0.8, 5.0) } else { a.rest = 0.5 }
+                let c = next(mut a, false)
+                play(mut a, c, 0.35)
+            }
+        }
+    }
+    if a.mode >= SETOFF && a.speed > 0.0 {
+        // steer for a gently bowed line, wider where somebody is in the way, no faster than a person turns
+        let off = rel.dot(side)
+        let line = a.bow * std.f32.sin((along / len).clamp(0.0, 1.0) * std.f32.PI) + a.dodge
+        let want = head + ((line - off) * 0.9).clamp(-0.75, 0.75)
+        let turn = m.wrap(want - a.face)
+        let w = (turn * 3.0).clamp(-1.7, 1.7) * (if a.mode == HALT { 0.3 } else { 1.0 })
+        a.face += w * dt
+        a.now = a.now.add(m.v(std.f32.sin(a.face), 0.0, std.f32.cos(a.face)).mul(a.speed * dt))
+        // into the bend, as anyone does
+        a.tv = a.tv.mad(m.v(w * a.speed * 0.9, 0.0, 0.0), dt * 3.0)
+    }
+}
+
+// ---------------------------------------------------------------- the body
+
+/// Where the ankles are when standing easy: across, up, ahead.
+priv fn stance(a: Actor, i: u32) -> m.V3 {
+    let k = a.size * (if folk.child(a.fig) { 0.72 } else { 1.0 })
+    if folk.sex(a.fig) == 0 { if i == 0 { m.v(0.098 * k, 0.0, -0.017 * k) } else { m.v(-0.143 * k, 0.0, 0.040 * k) } } else { if i == 0 { m.v(0.060 * k, 0.0, -0.029 * k) } else { m.v(-0.118 * k, 0.0, -0.032 * k) } }
+}
+priv fn spot(a: Actor, i: u32, ahead: f32) -> m.V3 {
+    let f = mesh.Fr.yaw(a.now.mad(a.vel, ahead), a.face)
+    let q = stance(a, i)
+    f.at(q.x, 0.0, q.z)
+}
+/// Thrown off the spot by `j`, metres a second.
+pub fn push(mut a: Actor, j: m.V3, up: f32) {
+    a.vel = a.vel.add(j)
+    let f = mesh.Fr.yaw(a.now, a.face)
+    // the feet stay where they are and the top goes
+    a.tv = a.tv.add(m.v(j.dot(f.r), 0.0, j.dot(f.n)).mul(up))
+    if a.loose <= 0.0 {
+        a.a = spot(a, 0, 0.0)
+        a.b = spot(a, 1, 0.0)
+        a.sw = 0
+    }
+    a.loose = 1.0
+}
+/// Feet that must keep up with a body on the move: the one left furthest behind swings through, the other holds the ground.
+priv fn feet(mut a: Actor, dt: f32) {
+    if a.loose <= 0.0 { return }
+    a.now = a.now.mad(a.vel, dt)
+    a.vel = a.vel.mul(1.0 - m.ease(3.4, dt))
+    let v = a.vel.len()
+    if a.sw > 0 {
+        a.st += dt / (0.30 - 0.05 * v).max(0.17)
+        // aim for where the body will be
+        a.sg = a.sg.lerp(spot(a, a.sw - 1, 0.10), m.ease(9.0, dt))
+        if a.st >= 1.0 {
+            if a.sw == 1 { a.a = a.sg } else { a.b = a.sg }
+            a.sw = 0
+        }
+        return
+    }
+    let ea = spot(a, 0, 0.16).sub(a.a).len()
+    let eb = spot(a, 1, 0.16).sub(a.b).len()
+    if ea.max(eb) > (if v > 0.25 { 0.13f32 } else { 0.05 }) {
+        a.sw = if ea > eb { 1 } else { 2 }
+        a.sf = if a.sw == 1 { a.a } else { a.b }
+        a.sg = spot(a, a.sw - 1, 0.24)
+        a.st = 0.0
+    } else if v < 0.08 { a.loose = (a.loose - dt * 3.0).max(0.0) }
+}
+/// The upper body on its hips: a stiff spring, a little under-damped. And the head and eyes, which have a will of their own.
+priv fn sway(mut a: Actor, see: m.V3, care: f32, dt: f32) {
+    a.tv = a.tv.mad(a.tilt, -70.0 * dt).mul(1.0 - m.ease(9.0, dt))
+    a.tilt = a.tilt.mad(a.tv, dt)
+    let l = a.tilt.len()
+    if l > 0.42 { a.tilt = a.tilt.mul(0.42 / l) }
+    let eye = a.now.add(m.v(0.0, (if folk.child(a.fig) { 1.12 } else if a.role == SQUAT { 0.95 } else if a.role == SIT { 1.18 } else { 1.55 }) * a.size, 0.0))
+    let d = see.sub(eye)
+    let flat = (d.x * d.x + d.z * d.z).sqrt().max(0.05)
+    let y = m.wrap(std.f32.atan2(d.x, d.z) - a.face)
+    let p = -std.f32.atan2(d.y, flat)
+    // what is behind you is not worth your neck
+    let on = care * (1.0 - std.f32.smoothstep(1.7, 2.3, y.abs()))
+    y = y.clamp(-1.30, 1.30) * on
+    p = p.clamp(-0.75, 0.55) * on
+    a.hv += ((y - a.hy) * 46.0 - a.hv * 13.0) * dt
+    a.hw += ((p - a.hp) * 46.0 - a.hw * 13.0) * dt
+    a.hy += a.hv.clamp(-4.5, 4.5) * dt
+    a.hp += a.hw.clamp(-3.5, 3.5) * dt
+    // eyes get there first
+    a.ey += ((y - a.hy).clamp(-0.42, 0.42) - a.ey) * m.ease(28.0, dt)
+    a.ep += ((p - a.hp).clamp(-0.25, 0.25) - a.ep) * m.ease(28.0, dt)
+    a.blink -= dt
+    if a.blink < -0.17 { a.blink = a.rng.r(1.4, 5.5) }
+}
+
+/// One physics step for everybody. Returns how many the runner went into.
+pub fn live(mut v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, s: folk.Set, mut b: play.Body, clock: f32, dt: f32) -> u32 {
+    if s.figs.len() == 0 { return 0 }
+    let what: u32 = 0
+    let run = m.v(b.v.x, 0.0, b.v.z)
+    let pace = run.len()
+    for i in 0..v.len() {
+        let a = v[i]
+        a.hit = (a.hit - dt).max(0.0)
+        a.cross = (a.cross - dt).max(0.0)
+        a.shove += dt
+        let d = m.v(b.p.x - a.now.x, 0.0, b.p.z - a.now.z)
+        let far = d.len()
+        // out of sight and hearing: time passes, no more
+        if far > 95.0 { continue }
+        let q = a.rate * dt
+        a.t += q
+        a.ot += q
+        a.mix = (a.mix + dt / a.fade).min(1.0)
+        if a.seat > 0 {
+            let c = cars[(a.seat - 1).to_u64()]
+            a.now = c.now
+            a.face = c.face + a.yaw
+            if a.t > s.dur(a.clip) - 0.35 { let c2 = one(mut a, [folk.SIT, folk.SIT2, folk.SIT3])
+                play(mut a, c2, 0.4) }
+            sway(mut a, if a.role == RIDE { c.now.add(m.v(std.f32.sin(c.face) * 9.0, 1.0, std.f32.cos(c.face) * 9.0)) } else { a.now.add(m.v(b.p.x - a.now.x, 1.4, b.p.z - a.now.z)) }, if a.role == RIDE || far < 14.0 { 0.8 } else { 0.0 }, dt)
+            v[i] = a
+            continue
+        }
+        let level = (b.p.y - a.now.y).abs() < 2.2
+        let toward = if far > 0.05 { -run.dot(d) / far } else { 0.0 }    // how fast the runner closes in
+        let see = a.focus
+        let care = 0.55f32
+        let mate = if a.mate > 0 && a.role != KITE { a.mate } else { 0 }
+        let says = false
+        if mate > 0 {
+            let o = v[(mate - 1).to_u64()]
+            see = o.now.add(m.v(0.0, 1.5 * o.size, 0.0))
+            says = o.say
+            care = 0.85
+        }
+        match a.role {
+            STROLL => {
+                // whoever is ahead is gone round; what cannot be gone round is waited for
+                let ahead = m.v(std.f32.sin(a.face), 0.0, std.f32.cos(a.face))
+                let left = m.v(ahead.z, 0.0, -ahead.x)
+                let want = 0.0f32
+                let block = false
+                if a.mode == GOING || a.mode == STILL && a.rest < 0.2 {
+                    for j in 0..v.len() {
+                        if j == i || v[j].seat > 0 || v[j].r <= 0.0 { continue }
+                        let e = v[j].now.sub(a.now)
+                        if e.x.abs() > 2.6 || e.z.abs() > 2.6 { continue }
+                        let f = e.dot(ahead)
+                        let l = e.dot(left)
+                        if f > 0.1 && f < 2.4 && l.abs() < 0.75 { want += (if l > 0.0 { -1.0f32 } else { 1.0 }) * (0.95 - l.abs()) }
+                    }
+                    for c in cars {
+                        let e = c.now.sub(a.now)
+                        let f = e.dot(ahead)
+                        let l = e.dot(left)
+                        if f > -0.5 && f < 3.2 && l.abs() < 1.7 { block = true }
+                    }
+                    let f = d.dot(ahead)
+                    let l = d.dot(left)
+                    if level && f > 0.0 && f < 3.4 && l.abs() < 0.9 { want += (if l > 0.0 { -1.0f32 } else { 1.0 }) * (1.1 - l.abs())
+                        if f < 1.1 && l.abs() < 0.5 { block = true } }
+                    a.dodge += (want.clamp(-0.9, 0.9) - a.dodge) * m.ease(3.5, dt)
+                }
+                if block && a.wait_out(dt) { block = false }
+                if a.loose <= 0.0 { walk(mut a, s, block, dt) } else { a.mode = STILL
+                    a.rest = 0.4
+                    a.speed = 0.0 }
+                see = a.now.add(ahead.mul(6.0)).add(m.v(0.0, 1.3, 0.0))
+                care = 0.3
+            }
+            TAG => {
+                // round an ellipse at a run; the one behind never quite gets there
+                let c = s.clips[a.clip.to_u64()]
+                let want = c.speed * measure(s, a) * a.rate
+                let slow = level && far < 2.6 && toward > -1.0
+                a.speed += ((if slow { want * 0.55 } else { want }) - a.speed) * m.ease(3.0, dt)
+                a.t += q * (a.speed / want - 1.0)
+                let e = m.v(a.now.x - a.home.x, 0.0, a.now.z - a.home.z)
+                let u = std.f32.atan2(e.x / a.to.x, e.z / a.to.z) + 0.35
+                let g = a.home.add(m.v(std.f32.sin(u) * a.to.x, 0.0, std.f32.cos(u) * a.to.z))
+                if level && far < 2.2 { g = g.mad(d, -0.8 / far.max(0.4)) }
+                let turn = m.wrap(std.f32.atan2(g.x - a.now.x, g.z - a.now.z) - a.face)
+                let w = (turn * 4.0).clamp(-2.6, 2.6)
+                a.face += w * dt
+                a.now = a.now.add(m.v(std.f32.sin(a.face), 0.0, std.f32.cos(a.face)).mul(a.speed * dt))
+                // lean in as hard as the bend asks
+                a.tv = a.tv.mad(m.v(w * a.speed / 9.81 - a.tilt.x, 0.0, 0.0), dt * 40.0)
+                see = g.add(m.v(0.0, 1.1, 0.0))
+            }
+            BAT | BOWL | KEEP => { see = pitch(clock)
+                care = 0.8
+                let e = clock - (clock / OVER).floor() * OVER
+                a.t = if a.role == BOWL { e.min(3.6) } else if a.role == BAT { (e - HIT + 1.45).clamp(0.0, 2.8) } else { clock * 0.5 }
+                a.mix = 1.0 }
+            KITE => {
+                if a.mate > 0 && (a.mate - 1).to_u64() < fl.len() { see = life.flyer_at(fl[(a.mate - 1).to_u64()], clock) }
+                care = 1.0
+                // go round after it
+                let y = m.wrap(std.f32.atan2(see.x - a.now.x, see.z - a.now.z) - a.face)
+                if y.abs() > 0.6 { a.yaw = a.face + y }
+            }
+            _ => {
+                let n = s.dur(a.clip)
+                // a pause in what the other is saying is an invitation
+                let cue = mate > 0 && !says && !a.say && a.t > 2.2 && a.mix >= 1.0
+                if a.t > n - a.fade || cue { let c = next(mut a, says)
+                    play(mut a, c, if cue { 0.5 } else { 0.35 }) }
+                if a.role == QUARREL && mate > 0 { quarrel(mut a, v[(mate - 1).to_u64()], clock, dt) }
+            }
+        }
+        // somebody coming fast is worth a look, and room; so is anyone right in front of you
+        let sees = level && (b.on || b.speed > 0.5) && a.role != BAT && a.role != BOWL
+        a.glance -= dt
+        if sees && far < 7.5 && (a.glance < -6.0 || toward > 3.0 && a.glance < 0.0) { a.glance = a.rng.r(1.4, 3.2) }
+        if sees && (a.glance > 0.0 && far < 9.0 || a.cross > 0.0) { see = b.p.add(m.v(0.0, 1.55, 0.0))
+            care = 1.0 }
+        if sees && a.r > 0.0 && far < 1.9 && toward > 3.2 && a.hit <= 0.0 && a.role != STROLL && a.role != TAG && a.role != SQUAT && a.role != SIT {
+            // up on the back foot and out of the way
+            let side = run.cross(m.v(0.0, 1.0, 0.0)).mul(1.0 / pace)
+            let l = -d.dot(side)
+            push(mut a, side.mul(if l >= 0.0 { 0.75 } else { -0.75 }).mad(d, -0.45 / far.max(0.3)), 0.9)
+            a.hit = 1.2
+            a.glance = 2.0
+        }
+        // turning to face it, one foot and then the other
+        if a.role != STROLL && a.role != TAG && a.role != SIT && a.role != SQUAT {
+            let want = if a.cross > 0.0 && far > 0.2 { std.f32.atan2(d.x, d.z) } else if mate > 0 && a.role != PEACE { let e = v[(mate - 1).to_u64()].now.sub(a.now)
+                std.f32.atan2(e.x, e.z) } else { a.yaw }
+            let y = m.wrap(want - a.face)
+            if y.abs() > 0.45 && a.loose <= 0.0 { push(mut a, m.v(0.0, 0.0, 0.0), 0.0) }
+            if a.loose > 0.0 { a.face += (y * 4.0).clamp(-2.8, 2.8) * dt
+                // and back to where they were standing, once steady
+                let h = a.home.sub(a.now)
+                if a.hit <= 0.0 && h.len() > 0.04 { a.vel = a.vel.mad(h.mul(1.0 / h.len().max(0.35)), 2.6 * dt) } }
+        }
+        if a.r > 0.0 && level && far < a.r + 0.26 && far > 0.01 && b.st != play.Move.Climb && b.st != play.Move.Down && b.p.y < a.now.y + 1.6 {
+            let n = d.mul(1.0 / far)
+            b.p = b.p.mad(n, (a.r + 0.26 - far).min(4.0 * dt + 0.02))
+            let vn = b.v.x * n.x + b.v.z * n.z
+            if vn < 0.0 {
+                b.v = b.v.mad(n, -vn)
+                if vn < -2.0 && a.hit <= 0.0 || vn < -2.0 && a.hit > 0.9 && a.hit <= 1.2 {
+                    // two bodies meet: what the runner loses the other one gets
+                    a.hit = 0.85
+                    b.dipv -= 1.2
+                    b.bump = n.x * std.f32.cos(b.yaw) + n.z * std.f32.sin(b.yaw) + 0.01
+                    b.drive *= 0.5
+                    push(mut a, n.mul(vn * 0.36 * (if folk.child(a.fig) { 1.25 } else { 1.0 })), 1.25)
+                    if a.role != TAG && a.role != SQUAT && a.role != SIT { a.cross = a.rng.r(2.4, 4.2)
+                        play(mut a, if folk.child(a.fig) { folk.SHRUG } else if a.rng.chance(0.6) { folk.ANGRY } else { folk.ANGRY2 }, 0.30) }
+                    what += 1
+                }
+            }
+        }
+        feet(mut a, dt)
+        sway(mut a, see, care, dt)
+        v[i] = a
+    }
+    // shoves land, and nobody stands inside anybody
+    for i in 0..v.len() {
+        let a = v[i]
+        if a.shove < 0.16 && a.shove + dt >= 0.16 && a.mate > 0 {
+            let o = v[(a.mate - 1).to_u64()]
+            let n = o.now.sub(a.now).norm()
+            push(mut o, m.v(n.x, 0.0, n.z).mul(2.5), 1.3)
+            o.hit = 0.9
+            o.say = false
+            v[(a.mate - 1).to_u64()] = o
+        }
+        if a.loose <= 0.0 || a.r <= 0.0 { continue }
+        for j in 0..v.len() {
+            let o = v[j]
+            if j == i || o.r <= 0.0 || o.seat > 0 { continue }
+            let e = m.v(a.now.x - o.now.x, 0.0, a.now.z - o.now.z)
+            let l = e.len()
+            if l < 0.48 && l > 0.01 && (a.now.y - o.now.y).abs() < 1.0 {
+                a.now = a.now.mad(e, (0.48 - l) / l * 0.5)
+                // bumped into, and passed on
+                let c = a.vel.dot(e) / l
+                if c < -0.4 { push(mut o, e.mul(c / l * 0.55), 1.0)
+                    v[j] = o
+                    a.vel = a.vel.mad(e, -c / l * 0.7) }
+            }
+        }
+        v[i] = a
+    }
+    what
+}
+/// Blocked, but not for ever: after a second and a half they push on.
+priv fn Actor.wait_out(mut a: Actor, dt: f32) -> bool {
+    a.ball = if a.speed < 0.1 { a.ball + dt } else { 0.0 }
+    a.ball > 1.6
+}
+/// Words, then hands: each has his turn at it every so often.
+priv fn quarrel(mut a: Actor, o: Actor, clock: f32, dt: f32) {
+    let mine = if a.now.x + a.now.z * 0.37 > o.now.x + o.now.z * 0.37 { 0.0f32 } else { 6.2 }
+    let t = clock + mine
+    let e = t - (t / 12.4).floor() * 12.4
+    if e < dt && a.ball > 0.0 {
+        a.shove = 0.0
+        let n = o.now.sub(a.now).norm()
+        push(mut a, m.v(n.x, 0.0, n.z).mul(1.05), 0.8)
+        a.hit = 0.5
+    }
+}
+
+// ---------------------------------------------------------------- cricket
+
+pub const OVER: f32 = 5.6
+pub const HIT: f32 = 2.91       // when bat meets ball
+/// Thrown from `p` to land at `q` in `n` seconds: a straight line and a fall.
+priv fn fall(p: m.V3, q: m.V3, k: f32, n: f32) -> m.V3 { p.lerp(q, k).add(m.v(0.0, 4.905 * n * n * k * (1.0 - k), 0.0)) }
+/// A tennis ball on the bowler's clock: out of the hand, one bounce, off the bat, up, down, and rolling till someone throws it back.
+pub fn pitch(clock: f32) -> m.V3 {
+    let t = clock - (clock / OVER).floor() * OVER
+    let hand = m.v(0.12, 1.55, -313.35)
+    let b = m.v(0.3, 0.035, -304.2)
+    let at = m.v(0.55, 0.62, -301.9)
+    if t < 2.07 { return hand }
+    if t < 2.67 { return fall(hand, b, (t - 2.07) / 0.60, 0.60) }
+    if t < HIT { return fall(b, at, (t - 2.67) / 0.24, 0.24) }
+    let c = m.v(5.4, 0.035, -311.0)
+    let e = t - HIT
+    if e < 1.30 { return fall(at, c, e / 1.30, 1.30) }
+    // two dying hops and a roll
+    let d = m.v(7.2, 0.035, -314.0)
+    if e < 1.75 { return fall(c, d, (e - 1.30) / 0.45, 0.45) }
+    let g = m.v(7.9, 0.035, -315.2)
+    if e < 2.0 { return fall(d, g, (e - 1.75) / 0.25, 0.25) }
+    g.lerp(m.v(8.3, 0.035, -315.9), ((e - 2.0) / 0.8).min(1.0).sqrt())
+}
+pub fn knocks(clock: f32) -> f32 { ((clock - HIT) / OVER).floor() + 1.0 }
+
+// ---------------------------------------------------------------- seen
+
+/// Pose somebody: the performance, then the body's say in it.
+priv fn pose(mut s: folk.Set, a: Actor, fine: bool) {
+    if a.mix < 1.0 { s.layer(a.fig, a.old, a.ot, 1.0, 0)
+        let k = a.mix
+        s.layer(a.fig, a.clip, a.t, k * k * (3.0 - 2.0 * k), 0) } else { s.layer(a.fig, a.clip, a.t, 1.0, 0) }
+    if a.role == RIDE { s.layer(a.fig, folk.his(a.fig, folk.TROLLEY), a.t, 1.0, 1) }
+    let slow = if folk.elder(a.fig) { 0.30f32 } else { 0.0 }
+    let l = a.tilt.len()
+    s.bend(a.fig, folk.Bias { yaw: a.hy, pitch: a.hp, ey: a.ey, ep: a.ep, lx: a.tilt.x, lz: a.tilt.z, fling: ((l - 0.06) * 3.4).clamp(0.0, 1.0), blink: if a.blink < 0.0 { 1.0 - (a.blink + 0.085).abs() / 0.085 } else { 0.0 }, stoop: slow })
+    if !fine { return }
+    let inv = 1.0 / a.size
+    let f = mesh.Fr.yaw(a.now, a.face)
+    if a.loose > 0.0 {
+        // the feet are where they were put
+        let lift = 0.0f32
+        for i in 0..2u32 {
+            let w = if i == 0 { a.a } else { a.b }
+            let y = 0.0f32
+            if a.sw == i + 1 { let k = a.st.clamp(0.0, 1.0)
+                w = a.sf.lerp(a.sg, k * k * (3.0 - 2.0 * k))
+                y = 0.10 * std.f32.sin(k * std.f32.PI) }
+            let d = w.sub(a.now)
+            let j: u64 = if i == 0 { folk.LEG_L } else { folk.LEG_R }
+            s.step(j, m.v(d.dot(f.r) * inv, s.rest(a.fig, j + 2).y + y + lift, d.dot(f.n) * inv), a.loose.min(1.0))
+        }
+    }
+    s.clear(a.fig)
+    if a.shove < 0.62 && a.mate > 0 {
+        // both palms into the other's chest
+        let k = std.f32.smoothstep(0.0, 0.15, a.shove) * (1.0 - std.f32.smoothstep(0.24, 0.62, a.shove))
+        let ch = s.turn[12]
+        for i in 0..2u32 { let x = if i == 0 { 0.13f32 } else { -0.13 }
+            s.reach(if i == 0 { folk.ARM_L } else { folk.ARM_R }, ch.at(x, 0.10, 0.56), k)
+            s.lay(a.fig, if i == 0 { 17 } else { 20 }, m.v(0.0, 0.92, 0.35), m.v(0.0, -0.25, 1.0), k) }
+    }
+}
+
+/// Stamp whoever can be seen from `eye`, looking along `fwd`.
+pub fn show(mut me: mesh.Mesh, mut s: folk.Set, v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, clock: f32, eye: m.V3, fwd: m.V3) {
+    if s.figs.len() == 0 { return }
+    let l = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
+    let fx = fwd.x / l
+    let fz = fwd.z / l
+    for i in 0..v.len() {
+        let a = v[i]
+        let d = a.now.sub(eye)
+        let far = (d.x * d.x + d.z * d.z).sqrt()
+        if far > 92.0 { continue }
+        // outside the view, and too far to the sunward side for its shadow to reach in
+        let ahead = d.x * fx + d.z * fz
+        let side = d.z * fx - d.x * fz
+        let wide = 2.2 + 1.35 * ahead.max(0.0)
+        if far > 3.0 && (ahead < -2.0 || side > wide || side < -wide - 8.0) { continue }
+        let near = far.max(d.y.abs())
+        let lod: u32 = if near < 9.5 { 0 } else if near < 21.0 { 1 } else if near < 46.0 { 2 } else { 3 }
+        pose(mut s, a, lod < 2)
+        let f = mesh.Fr.yaw(a.now, a.face)
+        if a.seat > 0 { f = aboard(mut s, a, cars[(a.seat - 1).to_u64()]) } else if a.role == PEACE && a.mate > 0 && lod < 2 { let o = v[(a.mate - 1).to_u64()]
+            let sh = mesh.Fr.yaw(o.now, o.face).at(0.17, 1.44 * o.size, -0.03).sub(a.now)
+            let t = m.v(sh.dot(f.r), sh.y + 0.05, sh.dot(f.n)).mul(1.0 / a.size)
+            s.reach(folk.ARM_R, t, 0.96)
+            s.lay(a.fig, 20, t.sub(s.turn[19].o).mad(m.v(0.0, 1.0, 0.0), -0.1), m.v(0.0, -1.0, 0.1), 0.85) }
+        if a.role == BAT && lod < 3 { hold_bat(mut me, mut s, a, f) }
+        if lod < 3 { props(mut me, s, a, f) }
+        s.done(a.fig)
+        s.wear(mut me, a.fig, f, a.size, a.dress, lod)
+        if a.role == KITE && a.mate > 0 && lod < 2 && (a.mate - 1).to_u64() < fl.len() {
+            let g = s.grip(a.fig, 20)
+            let k = fl[(a.mate - 1).to_u64()]
+            me.wire(f.at(g.o.x * a.size, g.o.y * a.size, g.o.z * a.size), life.flyer_at(k, clock), k.len * 0.025, 0.0008, 10, kit.mat(kit.THREAD, 0x5e5a54))
+        }
+    }
+    let t = clock - (clock / OVER).floor() * OVER
+    if t > 2.0 { let p = pitch(clock)
+        if p.sub(eye).len() < 60.0 { me.lathe(mesh.Fr { o: p, r: m.v(1.0, 0.0, 0.0), u: m.v(0.0, std.f32.cos(t * 9.0), std.f32.sin(t * 9.0)), n: m.v(0.0, -std.f32.sin(t * 9.0), std.f32.cos(t * 9.0)) }, [0.001, -0.033, 0.024, -0.023, 0.033, 0.0, 0.024, 0.023, 0.001, 0.033], 12, kit.plain(0xc8e04a, 0)) } }
+}
+
+/// A point of the vehicle as its rider's own bones have it.
+priv fn own(g: mesh.Fr, f: mesh.Fr, size: f32, q: m.V3) -> m.V3 {
+    let e = g.at(q.x, q.y, q.z).sub(f.o)
+    m.v(e.dot(f.r), e.dot(f.u), e.dot(f.n)).mul(1.0 / size)
+}
+/// On a vehicle: hips on the seat, hands on the bars, feet on the pegs, whatever it is doing underneath.
+priv fn aboard(mut s: folk.Set, a: Actor, c: traffic.Car) -> mesh.Fr {
+    let g = traffic.frame(c)
+    let k = traffic.saddle(c.fig)
+    let back = a.role == PILLION
+    let h = if back { k.hip2 } else { k.hip }
+    let o = g.at(h.x, h.y, h.z)
+    let ca = std.f32.cos(a.yaw)
+    let sa = std.f32.sin(a.yaw)
+    let f = mesh.Fr { o, r: g.r.mul(ca).mad(g.n, -sa), u: g.u, n: g.n.mul(ca).mad(g.r, sa) }
+    let p = s.turn[1].o.mul(a.size)
+    f.o = f.at(-p.x, -p.y, -p.z)
+    if k.peg.y > 0.0 && a.yaw == 0.0 { for i in 0..2u32 { let x = if i == 0 { 1.0f32 } else { -1.0 }
+        let q = if back { k.peg2 } else { k.peg }
+        s.step(if i == 0 { folk.LEG_L } else { folk.LEG_R }, own(g, f, a.size, m.v(q.x * x, q.y, q.z)), 1.0) } }
+    if !back { for i in 0..2u32 { let x = if i == 0 { 1.0f32 } else { -1.0 }
+        // the bars turn with the wheel
+        let cs = std.f32.cos(c.steer)
+        let sn = std.f32.sin(c.steer)
+        let q = m.v(k.bar.x * x, k.bar.y, k.bar.z - k.head)
+        let w = own(g, f, a.size, m.v(q.x * cs + q.z * sn, q.y, k.head + q.z * cs - q.x * sn))
+        let arm: u64 = if i == 0 { folk.ARM_L } else { folk.ARM_R }
+        // the wrist sits behind and above what the fingers go round
+        s.reach(arm, w.add(m.v(0.0, 0.045, -0.075)), 1.0)
+        s.lay(a.fig, arm + 2, m.v(-0.10 * x, -0.30, 1.0), m.v(0.0, -1.0, -0.30), 1.0) } }
+    f
+}
+
+priv fn world(s: folk.Set, a: Actor, f: mesh.Fr, i: u64) -> mesh.Fr {
+    let g = s.grip(a.fig, i)
+    mesh.Fr { o: f.at(g.o.x * a.size, g.o.y * a.size, g.o.z * a.size), r: f.dir(g.r), u: f.dir(g.u), n: f.dir(g.n) }
+}
+/// What is in their hands.
+priv fn props(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {
+    let clip = a.clip - (if a.clip < folk.KITE { folk.sex(a.fig) } else { 0 })
+    match a.role {
+        CALL | TEXT | FILM => {
+            let g = world(s, a, f, 20)
+            // held across the palm, screen to the thumb
+            let c = [0x15171au32, 0x1d2430, 0x5a1f28, 0xb9b4a8][(a.dress.low % 4).to_u64()]
+            let q = mesh.Fr { o: g.at(0.0, 0.005, 0.004), r: g.r, u: g.u, n: g.n }
+            me.cbox(q, -0.036, 0.036, -0.074, 0.074, -0.004, 0.005, 0.003, kit.plain(c, mesh.GLOSS))
+            me.quad(q.at(-0.033, -0.070, 0.0056), q.r.mul(0.066), q.u.mul(0.140), if clip == folk.PHONE { kit.plain(0x0b0d12, mesh.GLOSS) } else { kit.mat(kit.EMIT, 0x8fb4e0) })
+        }
+        CHAI => {
+            let g = world(s, a, f, 20)
+            let u = g.u.mad(m.v(0.0, 1.0, 0.0), 1.4).norm()
+            let r = u.cross(g.n).norm()
+            me.lathe(mesh.Fr { o: g.o.mad(g.n, 0.012).mad(u, -0.035), r, u, n: r.cross(u) }, [0.001, 0.0, 0.021, 0.0, 0.028, 0.072, 0.026, 0.072, 0.024, 0.058, 0.001, 0.058], 12, kit.plain(0xb06a34, mesh.GLOSS))
+        }
+        PAPER => if folk.sex(a.fig) == 0 {
+            // a broadsheet between two fists
+            let l = world(s, a, f, 17)
+            let r = world(s, a, f, 20)
+            let x = l.o.sub(r.o)
+            let w = x.len().clamp(0.3, 0.8)
+            let xn = x.norm()
+            let up = m.v(0.0, 1.0, 0.0).mad(f.n, 0.5)
+            up = up.mad(xn, -up.dot(xn)).norm()
+            let n = xn.cross(up)
+            let mid = l.o.lerp(r.o, 0.5).mad(up, 0.10)
+            let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, ..kit.mat(kit.LINEN, 0xe2ded2) }
+            for q in 0..2u32 { let x = if q == 0 { 1.0f32 } else { -1.0 }
+                me.quad(mid.mad(xn, if q == 0 { 0.0 } else { -w * 0.5 }).mad(up, -0.28).mad(n, if q == 0 { 0.05f32 } else { 0.0 }), xn.mul(w * 0.5).mad(n, -0.05 * x), up.mul(0.56), k) }
+        }
+        _ => {}
+    }
+}
+/// Both fists on the handle, the right one nearer the blade, and the blade where they send it.
+priv fn hold_bat(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr) {
+    let e = s.turn[19].o
+    let r = s.turn[20].o
+    let arm = r.sub(e).norm()
+    let l = s.turn[17].o
+    let two = r.sub(l)
+    let d = arm.mul(0.75).mad(two.mul(1.0 / two.len().max(0.03)), 0.65).norm()
+    // the top hand is brought to the handle, not the handle to the hand
+    let g = s.grip(a.fig, 20)
+    s.reach(folk.ARM_L, g.o.mad(d, -0.095).mad(g.n, -0.03).add(l.sub(s.grip(a.fig, 17).o)), 1.0)
+    let g2 = world(s, a, f, 20)
+    let dw = f.dir(d)
+    let w = dw.cross(f.r).norm()
+    let q = mesh.Fr { o: g2.o, r: w, u: dw.mul(-1.0), n: w.cross(dw.mul(-1.0)) }
+    me.rod(q.at(0.0, 0.17, 0.0), q.at(0.0, -0.09, 0.0), 0.016, 0.017, 10, kit.plain(0x2a3a7a, 0))
+    let k = kit.mat(kit.PLANK, 0xe0c090)
+    me.cbox(q, -0.052, 0.052, -0.60, -0.14, -0.018, 0.022, 0.012, k)
+    me.cbox(q, -0.030, 0.030, -0.15, -0.08, -0.014, 0.018, 0.010, k)
+}

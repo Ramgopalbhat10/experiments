@@ -27,7 +27,7 @@ export async function load(bytes) {
 /** Hands the rigged figures over: vertices and clips as floats, then indices, then a table saying what is where. */
 export function giveFolk(b, h, name, meta, bin) {
   const f = b.alloc(meta.nf * 4), i = b.alloc(meta.ni * 4); b.u8(f, meta.nf * 4).set(new Uint8Array(bin, 0, meta.nf * 4)); b.u8(i, meta.ni * 4).set(new Uint8Array(bin, meta.nf * 4, meta.ni * 4));
-  const t = [meta.bones.length, meta.figures.length, meta.clips.length, ...meta.parent.map((p) => p >>> 0)]; for (const g of meta.figures) { for (const l of g.lods) t.push(l.v, l.nv, l.i, l.ni, l.na); t.push(g.joints, g.layer); } for (const c of meta.clips) t.push(c.f, c.n, Math.round(c.dur * 1000), c.loop);
+  const t = [meta.bones.length, meta.figures.length, meta.clips.length, ...meta.parent.map((p) => p >>> 0)]; for (const g of meta.figures) { for (const l of g.lods) t.push(l.v, l.nv, l.i, l.ni, l.na); t.push(g.joints, g.layer); } for (const c of meta.clips) t.push(c.f, c.r, c.n, Math.round(c.dur * 1000), c.how, Math.round(c.speed * 1000));
   const p = b.alloc(t.length * 4); b.u32(p, t.length).set(t); b.guard(() => b.x[name](h, f, meta.nf, i, meta.ni, p, t.length));
 }
 /** Builds the city in Blood and copies the finished buffers out. */

@@ -13,16 +13,17 @@ lin = lambda a: np.where(a <= .04045, a/12.92, ((a+.055)/1.055)**2.4); srgb = la
 def rot(ax, an): ax = norm(np.array(ax, float)); K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]]); return np.eye(3)+math.sin(an)*K+(1-math.cos(an))*K@K
 def aim(a, b): a, b = norm(a), norm(b); c = np.cross(a, b); s = np.linalg.norm(c); return np.eye(3) if s < 1e-6 else rot(c, math.atan2(s, a@b))
 # ---- their bones, in our names
-OURS = {'Pelvis': 'pelvis', 'Spine': 'spine_01', 'Spine1': 'spine_02', 'Spine2': 'spine_03', 'Neck': 'neck_01', 'Head': 'head'}
+OURS = {'MJaw': 'jaw', 'LEye': 'eye_l', 'REye': 'eye_r', 'Pelvis': 'pelvis', 'Spine': 'spine_01', 'Spine1': 'spine_02', 'Spine2': 'spine_03', 'Neck': 'neck_01', 'Head': 'head'}
 for c, s in (('L', 'l'), ('R', 'r')):
     OURS.update({f'{c} Clavicle': 'clavicle_'+s, f'{c} UpperArm': 'upperarm_'+s, f'{c} Forearm': 'lowerarm_'+s, f'{c} Hand': 'hand_'+s, f'{c} Thigh': 'thigh_'+s, f'{c} Calf': 'calf_'+s, f'{c} Foot': 'foot_'+s, f'{c} Toe0': 'ball_'+s})
     for k, f in enumerate(('thumb', 'index', 'middle', 'ring', 'pinky')): OURS.update({f'{c} Finger{k}': f'{f}_01_{s}', f'{c} Finger{k}1': f'{f}_02_{s}', f'{c} Finger{k}2': f'{f}_03_{s}'})
+FACE = dict(MBottomLip='jaw', MTongue='jaw', LMouthBottom='jaw', RMouthBottom='jaw', LEyeBlinkTop='lids', REyeBlinkTop='lids')   # what else goes with the jaw, and the lids that blink
 def load(n):
-    d = np.load(f'{dumps}/{n}.npz', allow_pickle=True); b = [str(x)[6:] for x in d['bones']]; W = np.zeros((len(d['v']), len(BONES))); J = np.zeros((len(BONES), 3)); ours = [ix[OURS.get(x, 'head')] for x in b]
+    d = np.load(f'{dumps}/{n}.npz', allow_pickle=True); b = [str(x)[6:] for x in d['bones']]; W = np.zeros((len(d['v']), len(BONES))); J = np.zeros((len(BONES), 3)); ours = [ix[OURS.get(x) or FACE.get(x, 'head')] for x in b]
     for i, o in enumerate(ours): W[:, o] += d['w'][:, i]
     for x, h in zip(b, d['heads']):
         if x in OURS: J[ix[OURS[x]]] = h
-    J[0] = [0, J[1][1]*.868, 0]; W[W.sum(1) < 1e-4, ix['spine_03']] = 1; W /= W.sum(1, keepdims=True); eye = sum(d['w'][:, b.index(x)] for x in ('LEye', 'REye')); lid = sum(d['w'][:, b.index(x)] for x in ('LEyeBlinkTop', 'REyeBlinkTop')); D = os.path.dirname(glob.glob(f'{avatars}/*/{n}/Export')[0])
+    J[ix['lids']] = (J[ix['eye_l']]+J[ix['eye_r']])/2; J[0] = [0, J[1][1]*.868, 0]; W[W.sum(1) < 1e-4, ix['spine_03']] = 1; W /= W.sum(1, keepdims=True); eye = sum(d['w'][:, b.index(x)] for x in ('LEye', 'REye')); lid = sum(d['w'][:, b.index(x)] for x in ('LEyeBlinkTop', 'REyeBlinkTop')); D = os.path.dirname(glob.glob(f'{avatars}/*/{n}/Export')[0])
     return dict(name=n, v=d['v'].astype(float), c=d['corner'], uv=d['uv'].astype(float), n=d['n'].astype(float), mat=d['mat'], mats=[str(m) for m in d['mats']], w=W, J=J, eye=eye, lid=lid, dir=D, face={x: d['heads'][b.index(x)] for x in ('MNose', 'MUpperLip', 'MBottomLip', 'LEye', 'REye', 'MMiddleEyebrow', 'LMouthCorner')})
 def tga(a, kind, what): p = glob.glob(f"{a['dir']}/Textures/*_{kind}_{what}.tga"); return np.asarray(Image.open(p[0]).convert('RGBA')).astype(np.float32)/255 if p else None
 def rest(a):

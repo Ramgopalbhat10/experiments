@@ -325,7 +325,7 @@ pub fn pole_foot(mut me: mesh.Mesh, f: mesh.Fr) {
 
 /// Rope cot. Doubles as a springboard.
 pub fn World.charpai(mut w: World, f: mesh.Fr, tint: u32) {
-    if w.folk.figs.len() > 0 { w.folk.thing(mut w.me, folk.COT, f.turn(1), 1.05, shade(tint, 1.35), 0) }
+    if w.folk.figs.len() > 0 { w.folk.thing(mut w.me, folk.COT, f.turn(1), 1.05, shade(tint, 1.35), 0, 0.0, 0.0) }
     w.solid(f, -0.47, 0.47, 0.0, 0.43, -0.97, 0.97, BOUNCE)
 }
 
@@ -379,7 +379,7 @@ pub fn World.plant(mut w: World, f: mesh.Fr, s: f32) {
 pub fn World.tree(mut w: World, p: m.V3, h: f32, spread: f32, tile: u32, lod: u32) {
     if lod == 0 && w.folk.figs.len() > 0 {
         // close by, a scanned banyan, roots and all
-        w.folk.thing(mut w.me, folk.BANYAN, mesh.Fr.yaw(p, w.rng.r(0.0, 6.28)), h / 11.0, [0xffffffu32, 0xf0f4d8, 0xe4f0e0][w.rng.n(3).to_u64()], 0)
+        w.folk.thing(mut w.me, folk.BANYAN, mesh.Fr.yaw(p, w.rng.r(0.0, 6.28)), h / 11.0, [0xffffffu32, 0xf0f4d8, 0xe4f0e0][w.rng.n(3).to_u64()], 0, 0.0, 0.0)
         return
     }
     let bark = mesh.Mat { wear: 0, ..mat(BARK, 0xa89c8c) }
@@ -421,7 +421,7 @@ pub fn World.tree(mut w: World, p: m.V3, h: f32, spread: f32, tile: u32, lod: u3
 
 /// Coconut palm: a tall one with its younger neighbour.
 pub fn World.palm(mut w: World, p: m.V3, h: f32) {
-    if w.folk.figs.len() > 0 { w.folk.thing(mut w.me, folk.PALMS, mesh.Fr.yaw(p, w.rng.r(0.0, 6.28)), h * 0.088, 0xffffff, 0) }
+    if w.folk.figs.len() > 0 { w.folk.thing(mut w.me, folk.PALMS, mesh.Fr.yaw(p, w.rng.r(0.0, 6.28)), h * 0.088, 0xffffff, 0, 0.0, 0.0) }
 }
 
 /// Festoon bulbs on a sagging cable.

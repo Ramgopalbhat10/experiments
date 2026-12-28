@@ -248,16 +248,16 @@ pub fn route(mut w: kit.World) {
     vault(mut w, put(l, 2.2, -233.6), 6.4, 0.95, 0.24, conc)
 
     // the crowd: flyers and spectators, never on the running line
-    let crowd = [5.2f32, -4.6, 1.0, 2.4, 5.4, 0.5, 1.0, -1.4,  6.2, 6.8, 2.0, 4.0,  -6.6, 6.0, 1.0, 3.2,
+    let fans = [5.2f32, -4.6, 1.0, 2.4, 5.4, 0.5, 1.0, -1.4,  6.2, 6.8, 2.0, 4.0,  -6.6, 6.0, 1.0, 3.2,
         -5.4, 8.2, 1.0, 2.6,  6.0, -143.0, 2.0, 2.9,  5.0, -141.2, 1.0, 3.4,  -5.6, -143.4, 2.0, -2.6,  -5.8, -148.4, 1.0, -2.0,
         -4.6, -149.4, 0.0, -1.0,  -7.6, -233.4, 1.0, 2.8,  -8.3, -236.4, 2.0, 2.2,  8.2, -229.6, 1.0, 3.9,  -8.0, -165.0, 0.0, 1.0]
     let ys = [10.0f32, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 9.0, 9.0, 9.0, 10.4, 10.4, 10.4, 9.8]
     for i in 0..14u64 {
         if ys[i] == 0.0 { continue }
-        let p = m.v(crowd[i * 4], ys[i], crowd[i * 4 + 1])
-        folk.still(mut w, mesh.Fr.yaw(p, crowd[i * 4 + 3]), match crowd[i * 4 + 2].to_u32() { 1 => folk.KITE, 2 => folk.POINT, _ => folk.STAND })
+        let p = m.v(fans[i * 4], ys[i], fans[i * 4 + 1])
+        folk.still(mut w, mesh.Fr.yaw(p, fans[i * 4 + 3]), match fans[i * 4 + 2].to_u32() { 1 => crowd.KITE, 2 => crowd.POINT, _ => crowd.WAIT })
         w.solid(mesh.Fr.yaw(p, 0.0), -0.22, 0.22, 0.0, 1.6, -0.22, 0.22, kit.WOOD)
-        if crowd[i * 4 + 2] == 1.0 { w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a: crowd[i * 4 + 3] }) }
+        if fans[i * 4 + 2] == 1.0 { w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a: fans[i * 4 + 3] }) }
     }
     // and the rest of the family along the edges: on this evening nobody is downstairs
     let fr = m.Rng { s: 1414 }
@@ -276,7 +276,7 @@ pub fn route(mut w: kit.World) {
             if !clear { continue }
             got += 1
             let a = if left { fr.r(-0.4, 1.9) } else { fr.r(-1.9, 0.4) }
-            folk.still(mut w, mesh.Fr.yaw(p, a), [folk.KITE, folk.POINT, folk.STAND, folk.POINT][fr.n(4).to_u64()])
+            folk.still(mut w, mesh.Fr.yaw(p, a), [crowd.CALL, crowd.POINT, crowd.WAIT, crowd.CHEER][fr.n(4).to_u64()])
             w.solid(mesh.Fr.yaw(p, 0.0), -0.22, 0.22, 0.0, 1.6, -0.22, 0.22, kit.WOOD)
         }
     }
@@ -405,10 +405,10 @@ pub fn neighbours(mut w: kit.World) {
             if lod < 2 && r.chance(0.72) {
                 let p = m.v((l.x0 + l.x1) / 2.0 + r.r(-2.0, 2.0), l.y, (l.z0 + l.z1) / 2.0 + r.r(-2.0, 2.0))
                 let a = r.r(0.0, 6.28)
-                folk.still(mut w, mesh.Fr.yaw(p, a), folk.KITE)
+                folk.still(mut w, mesh.Fr.yaw(p, a), crowd.KITE)
                 w.spots.push(kit.Spot { p: p.add(m.v(0.0, 1.55, 0.0)), kind: 1, a })
-                if r.chance(0.8) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), folk.POINT) }
-                if r.chance(0.5) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(-1.9, -0.8), 0.0, r.r(-1.2, 1.2))), a + r.r(-1.2, 1.2)), folk.STAND) }
+                if r.chance(0.8) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(0.7, 1.5), 0.0, r.r(-0.8, 0.8))), a + r.r(-0.6, 0.6)), crowd.POINT) }
+                if r.chance(0.5) { folk.still(mut w, mesh.Fr.yaw(p.add(m.v(r.r(-1.9, -0.8), 0.0, r.r(-1.2, 1.2))), a + r.r(-1.2, 1.2)), crowd.WAIT) }
             }
         }
         z -= deep + (if r.chance(0.5) { r.r(2.4, 3.6) } else { 0.6 })
@@ -611,8 +611,8 @@ pub fn streets(mut w: kit.World) {
             for i in 0..5u32 { heap(mut w, f.moved((i.to_f32() - 2.0) * wid * 0.165, 0.85, 0.0), goods, fine, mut r) }
             if fine && r.chance(0.6) { w.me.cbox(f.moved(r.r(-0.8, 0.8), 0.0, 0.85 * s), -0.28, 0.28, 0.0, 0.34, -0.2, 0.2, 0.015, kit.mat(kit.PLANK, 0xd8bc90)) }
             if (x + wid * 0.5).abs() < 48.0 {
-                folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.4, 2.0), 0.0, z + 0.4 * s), if q == 0 { 3.14 } else { 0.0 }), folk.STAND)
-                for i in 0..2u32 { if r.chance(0.75) { folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.0, 3.0), 0.0, z + r.r(2.6, 6.4) * s), r.r(0.0, 6.28)), if r.chance(0.7) { folk.WALK } else { folk.PHONE }) } }
+                folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.4, 2.0), 0.0, z + 0.4 * s), if q == 0 { 3.14 } else { 0.0 }), crowd.VEND)
+                for i in 0..2u32 { if r.chance(0.75) { folk.still(mut w, mesh.Fr.yaw(m.v(x + r.r(0.0, 3.0), 0.0, z + r.r(2.6, 6.4) * s), r.r(0.0, 6.28)), if r.chance(0.7) { crowd.STROLL } else { crowd.CALL }) } }
             }
             x += wid + r.r(0.1, 1.4)
         }

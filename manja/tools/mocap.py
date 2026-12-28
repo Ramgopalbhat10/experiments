@@ -3,7 +3,7 @@
 The data used in this project was obtained from mocap.cs.cmu.edu; the database was created with funding from NSF EIA-0196217.
 usage: mocap.py GLB_DIR WORK_DIR [sheet.png]    (after folk.py; writes WORK_DIR/clips.json for folk_pack.mjs)"""
 import sys, json, struct, glob, math, numpy as np
-src, work = sys.argv[1:3]; rig = json.load(open(work+'/rig.json')); ref = json.load(open(work+'/m_shirt.json')); B = rig['bones']; PA = rig['parent']; J = np.array(ref['joints']); NB = len(B); FPS = 15
+src, work = sys.argv[1:3]; rig = json.load(open(work+'/rig.json')); ref = json.load(open(work+'/m_shirt.json')); B = rig['bones']; PA = rig['parent']; J = np.array(ref['joints']); NB = len(B); FPS = 30
 def qm(a, b): x1, y1, z1, w1 = np.moveaxis(a, -1, 0); x2, y2, z2, w2 = np.moveaxis(b, -1, 0); return np.stack([w1*x2+x1*w2+y1*z2-z1*y2, w1*y2-x1*z2+y1*w2+z1*x2, w1*z2+x1*y2-y1*x2+z1*w2, w1*w2-x1*x2-y1*y2-z1*z2], -1)
 def qi(a): return a*np.array([-1, -1, -1, 1.])
 def qv(q, v): t = 2*np.cross(q[..., :3], v); return v+q[..., 3:]*t+np.cross(q[..., :3], t)
