@@ -107,6 +107,8 @@ out vec3 vP; centroid out vec3 vN; centroid out vec2 vUv; out vec2 vLm; out vec4
 uniform sampler2D uLM, uLV; uniform float uPt;
 void main(){ pose(); uint fl = aMat>>24; vec3 p = thicken(sway(aP, aN, fl), aN.xyz, aMat); vP = p; vN = aN.xyz; vUv = aUv; vLm = aLm; vDyn = (aLm.x > .99999 && aLm.y > .99999) ? 1. : 0.;
   vCol = vec4(pow(aCol.rgb, vec3(2.2)), aCol.a); vMat = aMat; gl_Position = uVP*vec4(p,1.);
+  // a corner level with the eye divides by nearly nothing and tears its triangle across the picture; it is far behind the near plane, so move it 4 mm on
+  if (abs(gl_Position.w) < .002) gl_Position.zw += .004;
   // vertex-lit geometry owns one texel per vertex: fetch it here and interpolate the light, never the coordinate
   vPt = vDyn < .5 && aLm.y > uPt ? 1. : 0.; vE = vec4(0.); if(vPt > .5){ ivec2 q = ivec2(aLm*vec2(textureSize(uLM,0))); vE = vec4(pow(texelFetch(uLM,q,0).rgb, vec3(2.6)), texelFetch(uLV,q,0).r); } }`;
 
