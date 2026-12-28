@@ -6,6 +6,7 @@ pub struct HV { pub p: m.V3, pub n: m.V3, pub b0: u32, pub b1: u32, pub b2: u32,
 /// Vertices, triangles, twenty knuckles with the axis each one bends about, and where the elbow is.
 pub struct Model { pub v: Vec<HV>, pub i: Vec<u32>, pub bone: Vec<m.V3>, pub axis: Vec<m.V3>, pub elbow: m.V3 }
 
+const CLEAR: f32 = 0.21     // how near to the eye the middle of a sleeve may come
 const LAYER: u32 = 62      // hand, then forearm: 15 scanned props + `arms` in folk.json (tools/folk_pack.mjs checks it)
 
 /// Where a hand is and what it is doing, in camera space (x right, y up, z towards the viewer).
@@ -52,6 +53,18 @@ const GIVE: f32 = 0.095             // how far a shoulder blade slides towards w
 
 /// Bones do not stretch. The shoulder gives a little, the wrist stops where the arm ends, and the elbow bends towards where the pose wanted it.
 pub fn reach(h: Model, q: Pose, sh: m.V3) -> Pose {
+    let o = bend(h, q, sh)
+    // the sleeve keeps clear of the eyes: an arm that would brush past them is carried a little to its own side
+    for _round in 0..3u32 {
+        let c = nearest(o.s, o.e, o.p)
+        let gap = c.len()
+        if gap >= CLEAR { break }
+        let by = c.mul((CLEAR - gap) / gap.max(0.01))
+        o = bend(h, Pose { e: o.e.add(by), ..o }, o.s.add(by))
+    }
+    o
+}
+priv fn bend(h: Model, q: Pose, sh: m.V3) -> Pose {
     let lo = h.elbow.len()
     let long = UPPER + lo - 0.004
     let o = q
@@ -71,6 +84,16 @@ pub fn reach(h: Model, q: Pose, sh: m.V3) -> Pose {
     o.s = s
     o.e = s.mad(u, along).mad(side.norm(), off)
     o
+}
+/// The point of the sleeved part of an arm that is nearest to the eye.
+priv fn nearest(s: m.V3, e: m.V3, p: m.V3) -> m.V3 {
+    let a = foot(s, e)
+    let b = foot(e, e.mad(p.sub(e).norm(), 0.088))
+    if a.len() < b.len() { a } else { b }
+}
+priv fn foot(a: m.V3, b: m.V3) -> m.V3 {
+    let d = b.sub(a)
+    a.mad(d, (-a.dot(d) / d.dot(d).max(0.0001)).clamp(0.0, 1.0))
 }
 
 /// Skin the hand and hang a sleeve on it. `cam` maps camera space to the world; `left` picks the side.
@@ -141,14 +164,18 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
     let cloth = mesh.Mat { wear: 0, scale: 5.0, ..kit.mat(kit.LINEN, 0xc9973f) }
     let sl = 0.088f32
     let b2 = me.v.len().to_u32()
-    let ns: u32 = 56
-    let nr: u32 = 96
+    let ns: u32 = 84
+    let nb: u32 = 12       // rings from behind the eyes to the shoulder, so that nobody looks into an open sleeve
+    let nr: u32 = 112 + nb
     let sd = if left { 0.0f32 } else { 2.3 }
     let tot = arm.up + sl
+    let spot: Vec<m.V3> = []
+    let away: Vec<m.V3> = []
+    let dark: Vec<f32> = []
     // rings are carried along the arm without twisting
-    let u = arm.at(0.01).sub(arm.at(-0.01)).cross(m.v(0.0, 1.0, 0.01)).norm()
+    let u = arm.at(0.01 - BACK).sub(arm.at(-0.01 - BACK)).cross(m.v(0.0, 1.0, 0.01)).norm()
     for j in 0..=nr {
-        let t = j.to_f32() / nr.to_f32() * tot
+        let t = if j < nb { (j.to_f32() / nb.to_f32() - 1.0) * BACK } else { (j - nb).to_f32() / (nr - nb).to_f32() * tot }
         let s = (t - arm.up) / sl
         let ce = arm.at(t)
         let d = arm.at(t + 0.01).sub(arm.at(t - 0.01)).norm()
@@ -159,34 +186,58 @@ pub fn emit(mut me: mesh.Mesh, h: Model, q: Pose, left: bool, cam: mesh.Fr, t: f
         for i in 0..=ns {
             let a = i.to_f32() / ns.to_f32() * std.f32.TAU
             let r = sleeve(s, a, sd, sl)
-            let e = 0.02f32
-            let dr = (sleeve(s + e, a, sd, sl) - sleeve(s - e, a, sd, sl)) / (2.0 * e * sl)
-            let da = (sleeve(s, a + 0.1, sd, sl) - sleeve(s, a - 0.1, sd, sl)) / (0.2 * r)
             let o = u.mul(std.f32.cos(a)).mad(v, std.f32.sin(a) * 0.88)
-            let w = v.mul(std.f32.cos(a)).mad(u, -std.f32.sin(a))
             let room = o.dot(tight)
-            if room > 1.0 { r = r.min(0.94 / room) }
-            let g = ce.mad(o, r)
-            let shade = (0.95 + (r - sleeve0(s)) * 22.0).clamp(0.62, 1.0)
-            me.vl(cam.at(g.x, g.y, g.z), cam.dir(o.mad(d, -dr).mad(w, -da * 0.9).norm()), i.to_f32() / ns.to_f32() * 0.34, t, mesh.Mat { tint: kit.shade(cloth.tint, shade), ..cloth }, 0.0)
+            if room > 1.0 { let lim = 0.94 / room
+                let h = (0.008 - (r - lim).abs()).max(0.0)
+                r = r.min(lim) - h * h * 31.25 }
+            spot.push(ce.mad(o, r))
+            away.push(o)
+            dark.push((0.95 + (r - sleeve0(s)) * 22.0).clamp(0.62, 1.0))
         }
     }
+    // the cloth is lit by its own shape
+    let row = (ns + 1).to_u64()
+    for j in 0..=nr { for i in 0..=ns {
+        let k = j.to_u64() * row + i.to_u64()
+        let l = if i == 0 { k + ns.to_u64() - 1 } else { k - 1 }
+        let r = if i == ns { k + 1 - ns.to_u64() } else { k + 1 }
+        let b = if j == 0 { k } else { k - row }
+        let f = if j == nr { k } else { k + row }
+        let w = spot[f].sub(spot[b]).cross(spot[r].sub(spot[l]))
+        let h = w.dot(away[k])
+        if h < 0.0 { w = w.mad(away[k], -2.0 * h) }
+        if w.len() < 0.0000001 { w = away[k] }
+        let g = spot[k]
+        me.vl(cam.at(g.x, g.y, g.z), cam.dir(w.norm()), i.to_f32() / ns.to_f32() * 0.34, if j < nb { (j.to_f32() / nb.to_f32() - 1.0) * BACK } else { (j - nb).to_f32() / (nr - nb).to_f32() * tot }, mesh.Mat { tint: kit.shade(cloth.tint, dark[k]), ..cloth }, 0.0)
+    } }
     for j in 0..nr { for i in 0..ns {
         let a = b2 + j * (ns + 1) + i
-        me.tri(a, a + ns + 1, a + 1, cloth)
-        me.tri(a + 1, a + ns + 1, a + ns + 2, cloth)
+        // split along a crease, not across it
+        let k = (a - b2).to_u64()
+        if (dark[k + 1] - dark[k + row]).abs() <= (dark[k] - dark[k + row + 1]).abs() {
+            me.tri(a, a + ns + 1, a + 1, cloth)
+            me.tri(a + 1, a + ns + 1, a + ns + 2, cloth) } else {
+            me.tri(a, a + ns + 1, a + ns + 2, cloth)
+            me.tri(a, a + ns + 2, a + 1, cloth) }
     } }
 }
 /// Shoulder, elbow, wrist, and the lengths between them.
 @derive(Copy)
 priv struct Arm { a: m.V3, e: m.V3, p: m.V3, up: f32, fl: f32 }
-priv fn Arm.raw(k: Arm, t: f32) -> m.V3 { if t < k.up { k.a.lerp(k.e, t / k.up) } else { k.e.mad(k.p.sub(k.e), (t - k.up) / k.fl) } }
+const BACK: f32 = 0.36
+priv fn Arm.raw(k: Arm, t: f32) -> m.V3 { if t < 0.0 { k.a.mad(m.v(0.0, -0.20, 0.98), -t) } else if t < k.up { k.a.lerp(k.e, t / k.up) } else { k.e.mad(k.p.sub(k.e), (t - k.up) / k.fl) } }
 /// Centre line at arc length `t`, rounded over the elbow.
 priv fn Arm.at(k: Arm, t: f32) -> m.V3 {
     if k.up <= 0.0 { return k.raw(t) }
     let q = m.v(0.0, 0.0, 0.0)
     for i in 0..7u32 { q = q.add(k.raw(t + (i.to_f32() - 3.0) * 0.016)) }
     q.mul(1.0 / 7.0)
+}
+/// A wrinkle: sharp, but not sharper than the cloth can be drawn.
+priv fn crest(w: f32) -> f32 {
+    let h = 1.0 - (w * w + 0.08).sqrt()
+    h * h * 1.94
 }
 priv fn sleeve0(s: f32) -> f32 { 0.0665 - 0.004 * s.clamp(0.0, 1.0) + 0.005 * (s * -0.33).clamp(0.0, 1.0) }
 /// Sleeve radius at `s` along what covers the forearm (0 elbow, 1 the roll) and angle `a`.
@@ -197,7 +248,7 @@ priv fn sleeve(s: f32, a: f32, sd: f32, len: f32) -> f32 {
     let w1 = m.wave(x * 0.62 + c * 2.1 + m.wave(a * 2.0 + sd) * 1.1)
     let w2 = m.wave(x * 1.07 - c * 2.7 + 1.3 + m.wave(a + s * 1.5) * 1.6)
     let w3 = m.wave(a * 3.0 + x * 0.21 + sd)
-    let k = (1.0 - w1.abs()) * (1.0 - w1.abs()) * (0.55 + 0.45 * m.wave(a + sd + x * 0.1)) + (1.0 - w2.abs()) * (1.0 - w2.abs()) * (0.5 - 0.5 * m.wave(a + sd + x * 0.13)) * 0.8
+    let k = crest(w1) * (0.55 + 0.45 * m.wave(a + sd + x * 0.1)) + crest(w2) * (0.5 - 0.5 * m.wave(a + sd + x * 0.13)) * 0.8
     let near = k * 0.0100 - 0.0030 + w3 * 0.0022
     // above the elbow the cloth hangs loose: a few long folds slanting round the arm, no two alike
     let y = s * len
