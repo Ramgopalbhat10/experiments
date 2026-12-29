@@ -262,7 +262,7 @@ void main(){
   if(strand){ // light on a bundle of thin glass-like threads: a pale streak off their surface, a warmer, broader one that has been through them, a glow when the sun is behind, and little of it deep inside
     float dk = vCol.a; vec3 Ns = normalize(vN), r1 = cross(dy, Ns), r2 = cross(Ns, dx); vec3 T = normalize(r1*ux.x + r2*uy.x + vec3(1e-9)); float jit = clamp(lum(alb)/max(lum(vCol.rgb),1e-4)-1., -.6, 1.); vec3 T1 = normalize(T+Ns*(.07+.09*jit)), T2 = normalize(T+Ns*(-.11+.12*jit));
     float tl = dot(T,S), tv = dot(T,V), sl = sqrt(max(1.-tl*tl,0.)), t1 = dot(T1,H), t2 = dot(T2,H), s1 = pow(max(1.-t1*t1,0.),70.), s2 = pow(max(1.-t2*t2,0.),14.), face = smoothstep(-.30,.45,ndl), wr = clamp((ndl+.40)/1.40,0.,1.), back = pow(max(dot(-V,S),0.),5.)*sl*pow(1.-abs(dot(Ns,V)),2.);
-    hairS = (vec3(.062)*s1*(.55+.6*jit) + sqrt(max(vCol.rgb,0.))*alb*8.*s2)*face*dk*dk + sqrt(max(vCol.rgb,0.))*.22*back*dk*vec3(1.,.80,.60); hairD = alb*sl*wr*mix(.25,1.,dk); vec3 up = vec3(0,1,0); float tu = dot(T,up), sk = pow(max(1.-tu*tu,0.),3.); hairA = alb*mix(.18,1.05,dk) + (vec3(.040)+sqrt(max(vCol.rgb,0.))*.26)*sk*dk*(.35+1.1*max(jit+.35,0.)); }
+    hairS = (vec3(.062)*s1*(.55+.6*jit) + sqrt(max(vCol.rgb,0.))*alb*8./(1.+max(lum(vCol.rgb)-.05,0.)*22.)*s2)*face*dk*dk + sqrt(max(vCol.rgb,0.))*.22*back*dk*vec3(1.,.80,.60); hairD = alb*sl*wr*mix(.25,1.,dk); vec3 up = vec3(0,1,0); float tu = dot(T,up), sk = pow(max(1.-tu*tu,0.),3.); hairA = alb*mix(.18,1.05,dk) + (vec3(.040)+sqrt(max(vCol.rgb,0.))*.26)*sk*dk*(.35+1.1*max(jit+.35,0.)); }
   if(strand) vis = mix(vis, 1., .12*vCol.a);
   vec3 col = strand ? (hairD + hairS*2.2)/PI*vis*uSunE.rgb : (dif/PI*(1.-F) + min(D*G,lock?1.6:40.)*F)*nl*vis*uSunE.rgb;
   if(L==23 && !prop) sss = 1.; if(sss > .1){ float wr = clamp((ndl+.32)/1.32,0.,1.)-nl; col += alb*vec3(1.22,.66,.46)/PI*max(wr,0.)*vis*uSunE.rgb*.5*sss; }
@@ -362,7 +362,7 @@ void main(){ vec3 c = s(vec2(0))*.125 + (s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,
 export const UP_FS = COMMON + `in vec2 vUv; uniform sampler2D uC; uniform vec4 uP; layout(location=0) out vec4 o;
 void main(){ vec3 c = vec3(0); for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) c += texture(uC, vUv+vec2(i,j)*uP.xy).rgb*float((2-abs(i))*(2-abs(j))); o = vec4(c/16.*uP.z, 1.); }`;
 export const EXPO_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uPrev; uniform float uK; layout(location=0) out vec4 o;
-void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(texture(uC,u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } float L = exp2(s/w); float t = clamp(.30/L, .5, 3.); t = mix(1., t, t < 1. ? .92 : .62); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
+void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(texture(uC,u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } float L = exp2(s/w); float t = clamp(.30/L, .5, 3.); t = mix(1., t, t < 1. ? .92 : .74); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
 
 export const FINAL_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uBloom, uExp; uniform vec4 uFx; layout(location=0) out vec4 o;
 // filmic curve (RRT+ODT fit by Stephen Hill), then a print-like S: deep shade, white whites

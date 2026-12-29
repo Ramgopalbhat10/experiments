@@ -104,7 +104,7 @@ After any change to the city's geometry the light has to be baked again (the arg
 node tools/bake.mjs 48
 ```
 
-`assets/` is committed ready to use. The tools that make it are described in [Manja's README](../manja/README.md#assets). New here: `map.py` for this place, `signs.html` with this road's boards in Kannada and English, ten more vehicles in `garage.py`, `axles.py` (puts every wheel on its hub), `debadge.py` (takes the makers' badges off), `turned.py` (gives car panels that face the wrong way a right side), `hdr.py` and `sky.py` for the shower cloud.
+`assets/` is committed ready to use. The tools that make it are described in [Manja's README](../manja/README.md#assets). New here: `map.py` for this place, `signs.html` with this road's boards in Kannada and English, ten more vehicles in `garage.py`, `axles.py` (puts every wheel on its hub), `debadge.py` (takes the makers' badges off), `turned.py` (gives car panels that face the wrong way a right side), `twins.py` (removes panels a model has twice), `livery.py` (paints the sides of the city bus), `appa.py` (dresses and ages the night watchman), `blossom.py` (the pink tabebuias), `wrist.py` (the runner's watch), `hdr.py` and `sky.py` for the shower cloud.
 
 ## Credits
 
