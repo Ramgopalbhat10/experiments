@@ -121,6 +121,32 @@ pub fn Mesh.spot(mut me: Mesh, p: m.V3, a: m.V3, b: f32, tall: f32, clear: f32, 
     for x in [q.x, q.y, q.z, d.x, d.z, b, tall, clear, k] { me.spots.push(x) }
 }
 
+/// The map of these is seen from above, so what stands on a deck and what stands on the road under it would darken each other's ground.
+/// Whatever is well below something else gives way to it, little by little.
+pub fn Mesh.decks(mut me: Mesh) {
+    let n = me.spots.len() / 9
+    let up: Vec<u64> = []
+    for i in 0..n { if me.spots[i * 9 + 1] > 1.9 { up.push(i * 9) } }
+    if up.len() == 0 { return }
+    for i in 0..n {
+        let o = i * 9
+        let x = me.spots[o]
+        let y = me.spots[o + 1]
+        let z = me.spots[o + 2]
+        let own = me.spots[o + 3].abs().max(me.spots[o + 4].abs()) + me.spots[o + 6].min(1.0) * 1.6
+        let k = 1.0f32
+        for u in up {
+            if me.spots[u + 1] < y + 1.8 { continue }
+            let dx = me.spots[u] - x
+            let dz = me.spots[u + 2] - z
+            let far = own + (if me.spots[u + 6] > 0.0 { me.spots[u + 6] * 3.0 } else { me.spots[u + 5] * 5.0 })
+            let d = (dx * dx + dz * dz).sqrt()
+            k = k.min(((d - far) / 1.5).clamp(0.0, 1.0))
+        }
+        me.spots[o + 8] = me.spots[o + 8] * k
+    }
+}
+
 /// The same for skinned figures, tens of thousands a frame: colour and material word ready made, normal of any length.
 @inline pub fn Mesh.vs(mut me: Mesh, p: m.V3, n: m.V3, u: f32, v: f32, col: u32, word: u32) {
     let k = 127.0 / (n.x * n.x + n.y * n.y + n.z * n.z).max(0.000001).sqrt()

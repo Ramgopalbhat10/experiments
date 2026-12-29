@@ -7,7 +7,7 @@ pub struct Lot { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y: f32 
 /// Everything a facade needs to stay consistent around a building.
 @derive(Copy)
 pub struct Style { pub wall: mesh.Mat, pub trim: mesh.Mat, pub shut: u32, pub grille: u32, pub ww: f32, pub wh: f32, pub sill: f32, pub fh: f32, pub shade: bool
-    pub age: u32 = 1, pub win: u32 = 0, pub alt: u32 = 0, pub gap: f32 = 1.3, pub iron: u32 = 0x4a4640 }   // 0 before concrete, 1 with it, 2 lately; the window it was built with, and what has replaced some
+    pub age: u32 = 1, pub win: u32 = 0, pub alt: u32 = 0, pub gap: f32 = 1.3, pub iron: u32 = 0x4a4640, pub floor: u32 = 0, pub ftint: u32 = 0 }   // 0 before concrete, 1 with it, 2 lately; the window it was built with, and what has replaced some
 
 pub const PAINTS: [u32; 18] = [0xe6dfd0, 0xeee8da, 0xe2d6bd, 0xddcda6, 0xf0ebe0, 0xe9e2d4, 0xbccfc6, 0xdcc3b2, 0xe4dccb, 0xc3cfd3, 0xd5d0c6, 0xf1ede4, 0xd9d2c4, 0xcfa983, 0xc9d0b6, 0xe8dcc6, 0xf2eee4, 0xd9c3b0]
 pub const SHUTS: [u32; 8] = [0x2f7568, 0x6b4730, 0x3a6f9c, 0x8a3a30, 0x4a7a44, 0x9c9484, 0x5a98a0, 0xb89a62]
@@ -309,7 +309,9 @@ pub fn building(mut w: kit.World, l: Lot, lod: u32, sides: u32, street: u32, s: 
     }
     if lod < 2 { w.cols.push(kit.Col { lo: m.v(l.x0, -1.0, l.z0), hi: m.v(l.x1, l.y, l.z1), kind: kit.STONE, brow: if (sides & 3) == 3 { 0.0 } else { front.brow(s, street & 3) } }) }
     let q = r.n(10)
-    slab(mut w, l, if q < 5 { kit.ROOF } else if q < 8 { kit.CRACK } else { kit.MOSAIC }, [0xc9c0b0u32, 0xb8b0a4, 0xd2c6b2, 0xc2a78f][r.n(4).to_u64()])
+    let c = [0xc9c0b0u32, 0xb8b0a4, 0xd2c6b2, 0xc2a78f][r.n(4).to_u64()]
+    // what a terrace is laid with, where somebody has chosen it
+    if s.floor > 0 { slab(mut w, l, s.floor - 1, s.ftint) } else { slab(mut w, l, if q < 5 { kit.ROOF } else if q < 8 { kit.CRACK } else { kit.MOSAIC }, c) }
     if furnish {
         let ph = r.r(0.75, 1.1)
         crown(mut w, l, lod, if r.chance(0.7) { s.wall } else { kit.mat(kit.BRICK, 0xe2cfc0) }, ph)

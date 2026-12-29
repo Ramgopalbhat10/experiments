@@ -210,6 +210,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   let prop = (fl&64u)!=0u; let foliage = (fl&1u)!=0u; let cloth = (fl&4u)!=0u; let decal = (fl&2u)!=0u; let metal = (fl&8u)!=0u; let gloss = (fl&16u)!=0u; let glass = (fl&32u)!=0u; let floorF = (fl&128u)!=0u;
   var VV = F.eye.xyz - vP; let dist = length(VV); VV /= dist;
   var N = normalize(vN); let dx = dpdx(vP); let dy = dpdy(vP); let Ng = normalize(cross(dx,dy));
+  if(glass || ${alpha === 3 ? "true" : "false"}){ if(dot(N,VV) < 0.){ N = -N; } }   // the inner sheet of a pane is no mirror
   let thin = foliage || cloth; if(thin && dot(Ng,VV)*dot(N,Ng) < 0.){ N = select(-N, N, foliage); }
   let ux = dpdx(vUv); let uy = dpdy(vUv);
   var alb = vCol.rgb*.86; var rough = .72; var met = 0.; var a = 1.; var trans = 0.; var nm = vec3f(0.,0.,1.); var emit = vec3f(0.);
@@ -224,6 +225,10 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3f(.02); }
   else if(L==24){ emit = vCol.rgb*.9; alb = vCol.rgb*.9; rough = .45; trans = .6; }
   else if(L==23){ let k = noise(vUv*.55); let k2 = noise(vUv*2.3+.4); alb = vCol.rgb*(.80+.30*k.g)*mix(vec3f(1.), vec3f(1.10,.93,.88), ss(.45,.85,k.r)*.6); rough = .44+.16*k2.b; trans = 0.; }
+  else if(L==21 && gloss && floorF){ // sawn granite in slabs of sixty: grains of black, white and rust a few millimetres across, each slab its own shade, a fine joint
+    let q = vUv/.6; let c = floor(q); let h = fract(sin(dot(c,vec2f(127.1,311.7)))*43758.5453); let d2 = (.5-abs(fract(q)-.5))*.6; let px = max(length(ux),length(uy))+1e-5; let g1 = noise(vUv*1.3); let near = 1.-ss(.0012,.0045,px);
+    let e = noise(vUv*3.7+h); let u1 = floor(vUv*330.+e.rg*5.); let u2 = floor(vUv*150.+e.ba*4.); let s1 = fract(sin(dot(u1,vec2f(12.9898,78.233)))*43758.5453); let s2 = fract(sin(dot(u2,vec2f(39.346,11.135)))*24634.6345);
+    alb = vCol.rgb*(.88+.14*h)*(.95+.08*nz.g+.05*g1.b)*mix(1., (.88+.24*s1)*mix(1.,.50,step(.86,s2)), near); let line = 1.-ss(.0015,.003+px,min(d2.x,d2.y)); alb *= 1.-.36*line*(1.-ss(.02,.06,px)); rough = .30+.10*g1.g+.3*line; }
   else if(L==21 && cloth && metal){ // safety net: a weave too fine to see from afar, seams every so often, dust along its folds
     let w = noise(vUv*vec2f(.21,.11)+.3); let v2 = noise(vUv*vec2f(.9,.35)); let px = max(fwidth(vUv.x), fwidth(vUv.y)); let see = 1.-ss(.0012,.005,px); let th = abs(sin(vUv*3.14159/vec2f(.016,.013))); let hole = ss(.35,.62,min(th.x,th.y))*see;
     let seam = (1.-ss(.012,.03+px,abs(fract(vUv.y/1.95+.5)-.5)*1.95)) + (1.-ss(.012,.03+px,abs(fract(vUv.x/3.1+.5)-.5)*3.1)); alb = vCol.rgb*(.62+.62*w.g)*mix(vec3f(1.), vec3f(1.25,1.12,1.05), ss(.45,.75,v2.r)*.45); alb *= 1.-.28*min(seam,1.);
@@ -235,10 +240,11 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
     if(poured){ // concrete out of the shutter: the grain of the scan without its clouds
       let q = vec2f(vUv.x,-vUv.y); let av = textureSampleLevel(tAlb, sA, vec2f(.5), 5, 9.).rgb; let hi = textureSample(tAlb, sA, q, 5).rgb; let lo = textureSampleLevel(tAlb, sA, q, 5, 5.3).rgb; let lod = log2(max(length(ux),length(uy))*1024.+1e-4); let c0 = noise(vUv*.11+.3); let c1 = noise(vUv*.47+.1);
       t = av*mix(vec3f(1.), clamp(hi/max(lo,vec3f(.02)),vec3f(.55),vec3f(1.5)), (1.-ss(3.,4.8,lod))*.9)*(.94+.07*c0.g+.05*c1.g); n = textureSample(tNrm, sA, q, 5).rgb; }
+    if((L < 3 || L == 6 || L == 19 || L == 31) && !cloth && abs(vN.y) < .6){ let lo = textureSampleLevel(tAlb, sA, vec2f(vUv.x,-vUv.y), slot(L), 5.2).rgb; let av = textureSampleLevel(tAlb, sA, vec2f(.5), slot(L), 9.).rgb; t *= mix(vec3f(1.), clamp(av/max(lo,vec3f(.02)),vec3f(.6),vec3f(1.6)), .82); }   // a coat of paint has no clouds in it, whatever the scan says
     // a house front is not equally worn all over: stretches somebody has painted since, stretches nobody has, and long pale and dark runs where the rain goes
     if(plaster(L) && !poured && !cloth && abs(vN.y) < .6){ let h = vP.x+vP.z*.97; let c0 = noise(vec2f(h*.019,vP.y*.031)+.37); let c1 = noise(vec2f(h*.13,vP.y*.09)+.11); let m = ss(.40,.62,c0.r*.62+c1.r*.38);
       let av = textureSampleLevel(tAlb, sA, vec2f(.5), slot(L), 9.).rgb; t = mix(av*(.94+.14*c1.g), t, mix(.20,1.,m)); n = vec3f(mix(vec2f(.5), n.xy, mix(.35,1.,m)), n.z);
-      let hw = h+(c1.b-.5)*.30; let gate = ss(.44,.66,noise(vec2f(h*.045+.6,vP.y*.055+.1)).g); let run = noise(vec2f(hw*.42,vP.y*.026+.2)).g; let fine = noise(vec2f(hw*1.7,vP.y*.07)).g;
+      let hw = h+(c1.b-.5)*.05; let gate = ss(.44,.66,noise(vec2f(h*.045+.6,vP.y*.055+.1)).g); let run = noise(vec2f(hw*.42,vP.y*.026+.2)).g; let fine = noise(vec2f(hw*1.7,vP.y*.07)).g;
       let blot = ss(.48,.74,noise(vec2f(h*.21+.4,vP.y*.17)).r*.7+c1.g*.3); t = t*(1.-.30*ss(.54,.80,run*.7+fine*.3)*gate)*(1.-.20*blot)+.05*ss(.46,.25,run)*gate; }
     alb *= t*F.gain[L].rgb/.86*.9; if(L==9){ let lu = dot(alb, vec3f(.3,.6,.1)); alb = mix(vec3f(lu)*vec3f(1.08,1.,.9), alb, .70)*(.74+.42*nz.g); } nm = vec3f(n.xy*2.-1., nm.z); rough = clamp(n.z*select(1., .62, gloss), .12, 1.);
     // a second, larger sample breaks the visible repeat on big walls and roofs
@@ -260,7 +266,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   if(!prop && !foliage && !glass && !cloth && L!=22){
     let g = vCol.a;
     if(abs(vN.y) < .6){ let h = vP.x+vP.z*.97;
-      let s = noise(vec2f((h+(nz.b-.5)*.25)*.36, vP.y*.020)); let s2 = noise(vec2f(h*.055+.3, .4)); let s3 = noise(vec2f(h,vP.y)*.42);
+      let s = noise(vec2f((h+(nz.b-.5)*.03)*.62, vP.y*.020)); let s2 = noise(vec2f(h*.055+.3, .4)); let s3 = noise(vec2f(h,vP.y)*.42);
       let thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; var k = ss(0.,.42, g*1.22-thr)*(.45+.35*s.b)*(.35+.65*ss(.38,.62,noise(vec2f(h*.06+.8,vP.y*.05+.3)).g)); k = max(k, ss(.80,1.02,g+(s3.g-.5)*.30)*.42);
       let foot = ss(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ let r1 = noise(vec2f(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } k = max(k, foot);
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
@@ -354,6 +360,7 @@ fn bow(d: vec3f) -> vec3f { let a = degrees(acos(clamp(-dot(d,F.sun.xyz),-1.,1.)
   var c = pow(textureSampleGrad(tSky, sY, vec2f(u.x, clamp(u.y*2., .001, .9985)), gx*vec2f(1.,2.), gy*vec2f(1.,2.)).rgb, vec3f(2.6))*6.;
   let h = ss(.16, -.005, d.y); c = mix(c, haze(d), h*h*.92);
   let m = dot(d, F.sun.xyz); let disc = ss(.99994, .999968, m); c += F.sunE.rgb*(disc*900. + 1.6*pow(max(m,0.),6000.) + .34*pow(max(m,0.),900.) + .05*pow(max(m,0.),110.));
+  c = mix(c, lum(c)*vec3f(.90,1.,1.16), .55*ss(.02,.35,d.y)*(1.-.6*pow(max(dot(d,F.sun.xyz),0.),3.)));   // rain cloud is slate, not violet
   c += F.SH[7].w*vec3f(.62,.72,1.)*lum(shE(vec3f(0.,1.,0.)))*(.35+1.6*pow(max(dot(normalize(vec2f(d.x,d.z)),normalize(vec2f(.75,-.66))),0.),6.)*ss(.75,.05,d.y))*(.4+1.4*lum(c/(1.+c)));
   c += bow(d)*(.30+.7*ss(.45,.10,d.y)); c = min(c, vec3f(1500.)); return vec4f(c/(1.+lum(c)), 1.); }`;
 

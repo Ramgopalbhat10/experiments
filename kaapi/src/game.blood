@@ -508,6 +508,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     phys.show(mut g.dyn, g.folk, g.lot, c.o, c.n.mul(-1.0))
     // so far all of it was in the road's own measure
     bend.loose(mut g.dyn)
+    g.dyn.decks()
     c = bend.fr(c)
     let r = [c.o.x, c.o.y, c.o.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.n.x, c.n.y, c.n.z, g.fov, if g.cut { 1.0 } else { 0.0 }, g.b.fade, g.clock, g.dyn.v.len().to_f32(), g.dyn.io.len().to_f32(), g.dyn.ia.len().to_f32(), (n1 - n0).to_f32(), (n2 - n1).to_f32(), (g.dyn.cast - n2).to_f32(), g.dyn.keen, g.dyn.rows.len().to_f32(), g.dyn.draws.len().to_f32(), g.dyn.spots.len().to_f32()]
     for i in 0..26u64 { out[i] = r[i] }

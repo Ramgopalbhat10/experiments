@@ -157,6 +157,7 @@ void main(){
   bool prop = (fl&64u)!=0u, foliage = (fl&1u)!=0u, cloth = (fl&4u)!=0u, decal = (fl&2u)!=0u, metal = (fl&8u)!=0u, gloss = (fl&16u)!=0u, glass = (fl&32u)!=0u, floorF = (fl&128u)!=0u;
   vec3 V = uEye.xyz - vP; float dist = length(V); V /= dist;
   vec3 N = normalize(vN); vec3 dx = dFdx(vP), dy = dFdy(vP); vec3 Ng = normalize(cross(dx,dy));
+  if((glass || ${alpha === 3 ? "true" : "false"}) && dot(N,V) < 0.) N = -N;   // the inner sheet of a pane is no mirror
   bool thin = foliage || cloth; if(thin && dot(Ng,V)*dot(N,Ng) < 0.) N = foliage ? N : -N;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   vec3 alb = vCol.rgb*.86; float rough = .72, met = 0., a = 1., trans = 0.; vec3 nm = vec3(0,0,1); vec3 emit = vec3(0);
@@ -171,6 +172,10 @@ void main(){
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3(.02); }
   else if(L==24){ emit = vCol.rgb*.9; alb = vCol.rgb*.9; rough = .45; trans = .6; }
   else if(L==23){ vec4 k = texture(uNoise, vUv*.55), k2 = texture(uNoise, vUv*2.3+.4); alb = vCol.rgb*(.80+.30*k.g)*mix(vec3(1.), vec3(1.10,.93,.88), smoothstep(.45,.85,k.r)*.6); rough = .44+.16*k2.b; trans = 0.; }
+  else if(L==21 && gloss && floorF){ // sawn granite in slabs of sixty: grains of black, white and rust a few millimetres across, each slab its own shade, a fine joint
+    vec2 q = vUv/.6; vec2 c = floor(q); float h = fract(sin(dot(c,vec2(127.1,311.7)))*43758.5453); vec2 d2 = (.5-abs(fract(q)-.5))*.6; float px = max(length(ux),length(uy))+1e-5; vec4 g1 = texture(uNoise, vUv*1.3); float near = 1.-ss(.0012,.0045,px);
+    vec4 e = texture(uNoise, vUv*3.7+h); vec2 u1 = floor(vUv*330.+e.rg*5.); vec2 u2 = floor(vUv*150.+e.ba*4.); float s1 = fract(sin(dot(u1,vec2(12.9898,78.233)))*43758.5453); float s2 = fract(sin(dot(u2,vec2(39.346,11.135)))*24634.6345);
+    alb = vCol.rgb*(.88+.14*h)*(.95+.08*nz.g+.05*g1.b)*mix(1., (.88+.24*s1)*mix(1.,.50,step(.86,s2)), near); float line = 1.-ss(.0015,.003+px,min(d2.x,d2.y)); alb *= 1.-.36*line*(1.-ss(.02,.06,px)); rough = .30+.10*g1.g+.3*line; }
   else if(L==21 && cloth && metal){ // safety net: a weave too fine to see from afar, seams every so often, dust along its folds
     vec4 w = texture(uNoise, vUv*vec2(.21,.11)+.3), v2 = texture(uNoise, vUv*vec2(.9,.35)); float px = max(fwidth(vUv.x), fwidth(vUv.y)), see = 1.-ss(.0012,.005,px); vec2 th = abs(sin(vUv*3.14159/vec2(.016,.013))); float hole = ss(.35,.62,min(th.x,th.y))*see;
     float seam = (1.-ss(.012,.03+px,abs(fract(vUv.y/1.95+.5)-.5)*1.95)) + (1.-ss(.012,.03+px,abs(fract(vUv.x/3.1+.5)-.5)*3.1)); alb = vCol.rgb*(.62+.62*w.g)*mix(vec3(1.), vec3(1.25,1.12,1.05), ss(.45,.75,v2.r)*.45); alb *= 1.-.28*min(seam,1.);
@@ -182,10 +187,11 @@ void main(){
     if(poured){ // concrete out of the shutter: the grain of the scan without its clouds
       vec2 q = vec2(vUv.x,-vUv.y); float sl = slot(5); vec3 av = textureLod(uAlb, vec3(.5,.5,sl), 9.).rgb, hi = texture(uAlb, vec3(q,sl)).rgb, lo = textureLod(uAlb, vec3(q,sl), 5.3).rgb; float lod = log2(max(length(ux),length(uy))*1024.+1e-4); vec4 c0 = texture(uNoise, vUv*.11+.3), c1 = texture(uNoise, vUv*.47+.1);
       t = av*mix(vec3(1.), clamp(hi/max(lo,vec3(.02)),vec3(.55),vec3(1.5)), (1.-ss(3.,4.8,lod))*.9)*(.94+.07*c0.g+.05*c1.g); n = texture(uNrm, vec3(q,sl)).rgb; }
+    if((L < 3 || L == 6 || L == 19 || L == 31) && !cloth && abs(vN.y) < .6){ vec3 lo = textureLod(uAlb, vec3(vUv.x,-vUv.y,slot(L)), 5.2).rgb, av = textureLod(uAlb, vec3(.5,.5,slot(L)), 9.).rgb; t *= mix(vec3(1.), clamp(av/max(lo,vec3(.02)),vec3(.6),vec3(1.6)), .82); }   // a coat of paint has no clouds in it, whatever the scan says
     // a house front is not equally worn all over: stretches somebody has painted since, stretches nobody has, and long pale and dark runs where the rain goes
     if(plaster(L) && !poured && !cloth && abs(vN.y) < .6){ float h = vP.x+vP.z*.97; vec4 c0 = texture(uNoise, vec2(h*.019,vP.y*.031)+.37), c1 = texture(uNoise, vec2(h*.13,vP.y*.09)+.11); float m = smoothstep(.40,.62,c0.r*.62+c1.r*.38);
       vec3 av = textureLod(uAlb, vec3(.5,.5,slot(L)), 9.).rgb; t = mix(av*(.94+.14*c1.g), t, mix(.20,1.,m)); n.xy = mix(vec2(.5), n.xy, mix(.35,1.,m));
-      float hw = h+(c1.b-.5)*.30, gate = smoothstep(.44,.66,texture(uNoise, vec2(h*.045+.6,vP.y*.055+.1)).g), run = texture(uNoise, vec2(hw*.42,vP.y*.026+.2)).g, fine = texture(uNoise, vec2(hw*1.7,vP.y*.07)).g;
+      float hw = h+(c1.b-.5)*.05, gate = smoothstep(.44,.66,texture(uNoise, vec2(h*.045+.6,vP.y*.055+.1)).g), run = texture(uNoise, vec2(hw*.42,vP.y*.026+.2)).g, fine = texture(uNoise, vec2(hw*1.7,vP.y*.07)).g;
       float blot = smoothstep(.48,.74,texture(uNoise, vec2(h*.21+.4,vP.y*.17)).r*.7+c1.g*.3); t *= (1.-.30*smoothstep(.54,.80,run*.7+fine*.3)*gate)*(1.-.20*blot)+.05*smoothstep(.46,.25,run)*gate; }
     alb *= t*uGain[L].rgb/.86*.9; if(L==9){ float lu = dot(alb, vec3(.3,.6,.1)); alb = mix(vec3(lu)*vec3(1.08,1.,.9), alb, .70)*(.74+.42*nz.g); } nm.xy = n.xy*2.-1.; rough = clamp(n.z*(gloss?.62:1.), .12, 1.);
     // a second, larger sample breaks the visible repeat on big walls and roofs
@@ -207,7 +213,7 @@ void main(){
   if(!prop && !foliage && !glass && !(cloth) && L!=22){
     float g = vCol.a; 
     if(abs(vN.y) < .6){ float h = vP.x+vP.z*.97;
-      vec4 s = texture(uNoise, vec2((h+(nz.b-.5)*.25)*.36, vP.y*.020)), s2 = texture(uNoise, vec2(h*.055+.3, .4)), s3 = texture(uNoise, vec2(h,vP.y)*.42);
+      vec4 s = texture(uNoise, vec2((h+(nz.b-.5)*.03)*.62, vP.y*.020)), s2 = texture(uNoise, vec2(h*.055+.3, .4)), s3 = texture(uNoise, vec2(h,vP.y)*.42);
       float thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; float k = smoothstep(.0,.42, g*1.22-thr)*(.45+.35*s.b)*(.35+.65*smoothstep(.38,.62,texture(uNoise, vec2(h*.06+.8,vP.y*.05+.3)).g)); k = max(k, smoothstep(.80,1.02,g+(s3.g-.5)*.30)*.42);
       float foot = smoothstep(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ vec4 r1 = texture(uNoise, vec2(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } k = max(k, foot);
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
@@ -300,6 +306,7 @@ void main(){ vec2 s = vUv*2.-1.; vec3 d = normalize(uX.xyz*s.x + uY.xyz*s.y - uZ
   vec3 c = pow(textureGrad(uSky, vec2(u.x, clamp(u.y*2., .001, .9985)), gx*vec2(1.,2.), gy*vec2(1.,2.)).rgb, vec3(2.6))*6.;
   float h = smoothstep(.16, -.005, d.y); c = mix(c, haze(d), h*h*.92);
   float m = dot(d, uSun.xyz); float disc = smoothstep(.99994, .999968, m); c += uSunE.rgb*(disc*900. + 1.6*pow(max(m,0.),6000.) + .34*pow(max(m,0.),900.) + .05*pow(max(m,0.),110.));
+  c = mix(c, lum(c)*vec3(.90,1.,1.16), .55*ss(.02,.35,d.y)*(1.-.6*pow(max(dot(d,uSun.xyz),0.),3.)));   // rain cloud is slate, not violet
   c += uSH[7].w*vec3(.62,.72,1.)*lum(shE(vec3(0.,1.,0.)))*(.35+1.6*pow(max(dot(normalize(d.xz),normalize(vec2(.75,-.66))),0.),6.)*ss(.75,.05,d.y))*(.4+1.4*lum(c/(1.+c)));
   c += bow(d)*(.30+.7*ss(.45,.10,d.y)); c = min(c, vec3(1500.)); o = vec4(c/(1.+lum(c)), 1.); }`;
 

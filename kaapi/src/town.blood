@@ -62,6 +62,8 @@ pub fn route(mut w: kit.World) {
         s.win = joinery.SLIDER
         s.alt = joinery.STEEL
         s.gap = 1.25
+        s.floor = [kit.CONC + 1, kit.PAVER + 1, 0, kit.CONC + 1, kit.MOSAIC + 1, kit.DIRTY + 1][i.to_u64()]
+        s.ftint = [0xd4d2c8u32, 0xc99a78, 0, 0xa8a69e, 0xe6e2d6, 0xb4b0a6][i.to_u64()]
         s.wall = mesh.Mat { wear: 30 + i * 11, reveal: kit.DIRTY, ..kit.mat([kit.SMOOTH, kit.STAIN, kit.GREY, kit.STAIN, kit.SMOOTH, kit.PAINT][i.to_u64()], paints[i.to_u64()]) }
         st.push(s)
     }
@@ -94,6 +96,15 @@ pub fn route(mut w: kit.World) {
     parts.vault(mut w, put(l, -40.6, -9.4), 8.4, 0.92, 0.26, conc)
     parts.pipes(mut w, put(l, -40.6, -9.0).moved(0.0, 0.05, 0.35), 8.2)
 
+    drying(mut w, put(l, -37.0, -3.4).rot(0.2), 0, mut r)
+    drying(mut w, put(l, -34.2, -4.2).rot(0.1), 1, mut r)
+    drying(mut w, put(l, -44.2, -17.6).rot(-0.15), 1, mut r)
+    carrom(mut w, put(l, -45.2, -13.2).rot(0.3))
+    hose(mut w, put(l, -45.6, -21.6))
+    rangoli(mut w, put(l, -33.9, 2.4), 0.72)
+    for i in 0..3u32 { w.prop(1, put(l, -47.0, -16.4 - 1.1 * i.to_f32()).rot(1.57), 0.78, 0xf4f1ea) }
+    for i in 0..5u32 { w.plant(put(l, -34.6 + 0.62 * i.to_f32(), -27.9), 0.9 + 0.13 * (i % 3).to_f32()) }
+
     // the next block: its pool behind, then the pipes from the solar heaters at the height of a chest
     l = roof(1)
     rim(mut w, l, st[1].wall, 0.0, 0.0, 1.0)
@@ -109,6 +120,10 @@ pub fn route(mut w: kit.World) {
     w.tank_stand(put(l, -33.0, -32.0), 1.1, 0x17181a)
     w.tank_stand(put(l, -33.0, -34.2), 1.1, 0x17181a)
     w.aerial(put(l, -47.4, -51.0).rot(0.4), 3.6)
+
+    drying(mut w, put(l, -36.0, -46.6).rot(1.4), 0, mut r)
+    carrom(mut w, put(l, -46.4, -47.6).rot(-0.2))
+    for i in 0..6u32 { w.plant(put(l, -46.6, -33.0 - 0.7 * i.to_f32()), 0.85 + 0.12 * (i % 3).to_f32()) }
 
     // the house that is still going up: a slab on props over the last finished floor
     l = roof(2)
@@ -137,6 +152,9 @@ pub fn route(mut w: kit.World) {
     for i in 0..8u32 { w.plant(put(l, -28.9, -104.0 - 1.1 * i.to_f32()), 1.0 + 0.2 * (i % 2).to_f32()) }
     for i in 0..6u32 { w.plant(put(l, -43.2, -104.0 - 0.8 * i.to_f32()), 0.9) }
     swing(mut w, put(l, -31.4, -107.6).rot(-1.35))
+    drying(mut w, put(l, -38.6, -114.4).rot(0.1), 1, mut r)
+    rangoli(mut w, put(l, -34.8, -103.0), 0.95)
+    hose(mut w, put(l, -42.4, -112.6))
     w.solar(put(l, -54.0, -106.0).rot(0.1))
     w.solar(put(l, -57.2, -106.0).rot(0.1))
     w.tank_stand(put(l, -60.0, -111.6), 1.6, 0xe8e6de)
@@ -177,6 +195,83 @@ pub fn route(mut w: kit.World) {
         w.me.rod(m.v(l.x0 + 0.24, l.y + 0.07, l.z0 + 0.3), m.v(l.x0 + 0.24, l.y + 0.07, l.z1 - 0.3), 0.024, 0.024, 8, pipe)
     }
     w.me.dens = 4.0
+}
+/// What a mother dries on the terrace before the rains, on an old white cloth held down with bricks: red chillies, or rice crisps by the dozen.
+fn drying(mut w: kit.World, f: mesh.Fr, what: u32, mut r: m.Rng) {
+    let c = mesh.Mat { wear: 0, dens: 2.0, ..kit.mat(kit.LINEN, 0xe6e1d2) }
+    for i in 0..5u32 { let x = -1.3 + 0.52 * i.to_f32()
+        w.me.quad(f.at(x, 0.012 + 0.006 * (i & 1).to_f32(), 0.85), f.r.mul(0.52).mad(f.u, if (i & 1) == 0 { 0.006 } else { -0.006 }), f.n.mul(-1.7), c) }
+    for x in [-1.22f32, 1.22] { for z in [-0.78f32, 0.78] { w.me.cbox(f.moved(x, 0.018, z).rot(r.r(0.0, 3.0)), -0.11, 0.11, 0.0, 0.07, -0.05, 0.05, 0.006, kit.mat(kit.BRICK, 0xd8a890)) } }
+    if what == 0 {
+        for i in 0..520u32 {
+            let x = r.r(-1.08, 1.08)
+            let z = r.r(-0.68, 0.68)
+            let a = r.r(0.0, 6.28)
+            let q = f.at(x, 0.026 + r.r(0.0, 0.014), z)
+            let e = m.v(std.f32.sin(a), r.r(-0.1, 0.2), std.f32.cos(a))
+            let l = r.r(0.045, 0.075)
+            w.me.rod(q, q.mad(e, l), 0.0055, 0.0012, 4, kit.plain([0xa01c12u32, 0xb82a16, 0x84140e, 0xc0381c][(i % 4).to_u64()], mesh.GLOSS))
+        }
+    } else {
+        for i in 0..14u32 { for j in 0..8u32 {
+            let g = f.moved(-1.05 + 0.162 * i.to_f32() + r.r(-0.012, 0.012), 0.022, -0.60 + 0.17 * j.to_f32() + r.r(-0.012, 0.012))
+            let s = r.r(0.052, 0.066)
+            w.me.lathe(g, [s, 0.0, s * 0.96, 0.004, s * 0.5, 0.002, 0.0005, 0.005], 10, kit.plain([0xe8d9b0u32, 0xdfcd9e, 0xf0e4c4][r.n(3).to_u64()], 0)) } }
+    }
+}
+/// A carrom board on its stand, a game left in the middle.
+fn carrom(mut w: kit.World, f: mesh.Fr) {
+    let dark = kit.mat(kit.PLANK, 0x4a2a18)
+    for x in [-0.30f32, 0.30] { w.me.rod(f.at(x, 0.0, -0.30), f.at(-x, 0.72, 0.30), 0.016, 0.016, 6, dark)
+        w.me.rod(f.at(x, 0.0, 0.30), f.at(-x, 0.72, -0.30), 0.016, 0.016, 6, dark) }
+    w.me.cbox(f, -0.40, 0.40, 0.72, 0.735, -0.40, 0.40, 0.003, kit.plain(0xd9b070, mesh.GLOSS))
+    for q in 0..4u32 { let g = f.turn(q)
+        w.me.cbox(g, -0.45, 0.45, 0.715, 0.765, 0.385, 0.45, 0.006, dark)
+        w.me.quad(g.at(-0.24, 0.7365, 0.262), g.r.mul(0.48), g.n.mul(-0.004), kit.plain(0x2a1810, 0))
+        w.me.quad(g.at(-0.24, 0.7365, 0.232), g.r.mul(0.48), g.n.mul(-0.004), kit.plain(0x2a1810, 0))
+        w.me.lathe(g.moved(0.35, 0.7362, 0.35), [0.026, 0.0, 0.0005, 0.0006], 12, kit.plain(0x141210, 0)) }
+    let r = m.Rng { s: 611 }
+    for i in 0..15u32 { let a = r.r(0.0, 6.28)
+        let d = r.r(0.02, 0.24)
+        w.me.lathe(f.moved(d * std.f32.sin(a), 0.7355, d * std.f32.cos(a)), [0.0155, 0.0, 0.0155, 0.007, 0.0005, 0.0075], 12, kit.plain(if i == 0 { 0xb02420 } else if i % 2 == 0 { 0xe8d8b0 } else { 0x241c18 }, mesh.GLOSS)) }
+    w.solid(f, -0.45, 0.45, 0.0, 0.77, -0.45, 0.45, kit.WOOD)
+    for s in [m.v(-0.95, 0.0, 0.1), m.v(0.92, 0.0, -0.15)] { w.prop(0, f.moved(s.x, 0.0, s.z).rot(if s.x < 0.0 { 1.4 } else { -1.7 }), 1.0, 0xc8403a) }
+}
+/// A green garden hose, dropped in coils beside its tap.
+fn hose(mut w: kit.World, f: mesh.Fr) {
+    let k = kit.plain(0x2f7a3c, mesh.GLOSS)
+    let at = f.at(0.34, 0.014, 0.0)
+    for i in 1..=72u32 { let t = i.to_f32() / 24.0
+        let a = t * 6.2832
+        let q = 0.34 + 0.035 * std.f32.sin(t * 9.0) - 0.02 * t
+        let p = f.at(q * std.f32.cos(a), 0.014 + 0.013 * t, q * std.f32.sin(a) * 0.9)
+        w.me.rod(at, p, 0.0115, 0.0115, 6, k)
+        at = p }
+    for i in 1..=14u32 { let t = i.to_f32() / 14.0
+        let p = f.at(0.30 + 1.9 * t, 0.014, 0.35 * std.f32.sin(t * 5.0))
+        w.me.rod(at, p, 0.0115, 0.0115, 6, k)
+        at = p }
+}
+/// Rangoli: a drawing in rice flour before a door, one unbroken line round eight points.
+fn rangoli(mut w: kit.World, f: mesh.Fr, s: f32) {
+    let k = mesh.Mat { wear: 0, ..kit.mat(kit.FLAT, 0xf2efe6) }
+    let pink = mesh.Mat { wear: 0, ..kit.mat(kit.FLAT, 0xd0487a) }
+    for ring in 0..3u32 {
+        let n: u32 = 96
+        let old = m.v(0.0, 0.0, 0.0)
+        for i in 0..=n {
+            let a = i.to_f32() / n.to_f32() * 6.2832
+            let q = s * match ring { 0 => 0.72 + 0.26 * std.f32.cos(a * 8.0), 1 => 0.52 - 0.24 * std.f32.cos(a * 8.0), _ => 0.20 + 0.06 * std.f32.cos(a * 4.0) }
+            let p = f.at(q * std.f32.cos(a), 0.0045, q * std.f32.sin(a))
+            if i > 0 { let d = p.sub(old)
+                let side = d.norm().cross(f.u).mul(0.0075)
+                w.me.quad(old.sub(side), d, side.mul(2.0), if ring == 1 { pink } else { k }) }
+            old = p
+        }
+    }
+    for i in 0..16u32 { let a = i.to_f32() * 0.3927
+        let q = if (i & 1) == 0 { 0.86 } else { 0.62 }
+        w.me.lathe(f.moved(s * q * std.f32.cos(a), 0.003, s * q * std.f32.sin(a)), [0.018, 0.0, 0.0005, 0.003], 8, if (i & 1) == 0 { pink } else { k }) }
 }
 /// A flat-roofed block standing on a roof.
 fn block_of(mut w: kit.World, l: city.Lot, y: f32, s: city.Style, mut r: m.Rng) {
@@ -529,13 +624,25 @@ fn houses(mut w: kit.World) {
 /// Green safety net down the street side of a frame, torn in places, and a hoist on its rails.
 fn nets(mut w: kit.World, l: city.Lot, mut r: m.Rng) {
     let n = ((l.z1 - l.z0) / 6.0).to_u32()
+    let tall = (l.y / 3.9).to_u32()
+    // one crew hangs a stretch of it at a time, from the top down, bay beside bay; between two stretches the frame shows
+    let left: u32 = 0
+    let from: u32 = 0
+    let bare: u32 = 0
+    let c = 0x33604au32
     for i in 0..n {
+        if left == 0 && bare == 0 { left = 3 + r.n(5)
+            from = r.n(if tall > 4 { 3 } else { 1 })
+            c = [0x33604au32, 0x2e5642, 0x3b6a50, 0x2a4e3c][r.n(4).to_u64()] }
+        if left == 0 { bare -= 1
+            continue }
+        left -= 1
+        if left == 0 { bare = 1 + r.n(2) }
         let z = l.z1 - 6.0 * i.to_f32()
-        for j in 0..(l.y / 7.8).to_u32() {
-            if r.chance(0.42) { continue }
-            let y = 3.9 + 7.8 * j.to_f32()
-            let a = m.v(l.x0 - 0.35, y, z - 6.0)
-            kit.net(mut w, a.add(m.v(0.0, 7.6, 0.0)), m.v(0.0, 0.0, 6.0), r.r(7.0, 8.2), [0x33604au32, 0x2e5642, 0x3b6a50, 0x2a4e3c][r.n(4).to_u64()], mut r)
+        for j in from..tall {
+            if r.chance(0.05) { continue }
+            let y = 3.9 + 3.9 * j.to_f32()
+            kit.net(mut w, m.v(l.x0 - 0.35, y + (if j + 1 == tall { 0.9 } else { 0.0 }), z - 6.0), m.v(0.0, 0.0, 6.0), if j + 1 == tall { 4.85 } else if j == from { r.r(3.0, 3.8) } else { 3.95 }, c, mut r)
         }
     }
     let s = mesh.Mat { wear: 80, reveal: kit.RUST, ..kit.metal(0xd8a828) }

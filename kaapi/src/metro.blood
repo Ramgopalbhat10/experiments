@@ -309,14 +309,17 @@ pub fn station(mut w: kit.World) {
         w.me.box(f, -11.4, 17.2, PLAT - 2.6, PLAT - 1.35, -0.6, 0.6, k, mesh.PZ | mesh.NZ | mesh.NY | mesh.PX | mesh.NX)
     }
     // the concourse floor, its edge raw
-    let floor = mesh.Mat { flags: mesh.FLOOR, wear: 70, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb4aea2) }
-    slab(mut w, -11.4, 28.8, last, HEAD, HALL, 0.35, floor, k)
+    let floor = mesh.Mat { flags: mesh.FLOOR, wear: 40, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb4aea2) }
+    slab(mut w, -11.4, 28.8, HEAD - 2.4, HEAD, HALL, 0.35, floor, k)
+    // from there on the granite is down
+    let laid = granite(0xa09c94)
+    slab(mut w, -11.4, 28.8, last, HEAD - 2.4, HALL + 0.012, 0.35, laid, k)
     // the platforms, with the track between them lower
-    slab(mut w, -11.4, 0.0, last, HEAD - 6.0, PLAT, 1.35, floor, k)
-    slab(mut w, 8.0, 16.6, last, HEAD - 12.0, PLAT, 1.35, floor, k)
+    slab(mut w, -11.4, 0.0, last, HEAD - 6.0, PLAT, 1.35, laid, k)
+    slab(mut w, 8.0, 16.6, last, HEAD - 12.0, PLAT, 1.35, laid, k)
     slab(mut w, 0.0, 8.0, last, HEAD - 6.0, PLAT - 1.1, 0.35, floor, k)
     // where the stairs come up
-    slab(mut w, 16.6, 21.4, HEAD - 22.0, HEAD - 12.8, PLAT, 0.35, floor, k)
+    slab(mut w, 16.6, 21.4, HEAD - 22.0, HEAD - 12.8, PLAT, 0.35, laid, k)
     stairs(mut w, 17.2, 20.4, HEAD - 2.6, HEAD - 12.8, HALL, PLAT, k)
     // yellow edge of the platforms, where the tiles have been started
     for i in 0..18u32 { w.me.box(mesh.Fr.yaw(m.v(8.35, PLAT, HEAD - 14.0 - 1.2 * i.to_f32()), 0.0), 0.0, 0.42, 0.0, 0.018, -1.16, 0.0, mesh.Mat { wear: 40, reveal: kit.DIRTY, ..kit.mat(kit.PAVER, 0xe8c040) }, mesh.PY | mesh.PX | mesh.PZ) }
@@ -366,7 +369,9 @@ fn slab(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, d: f32, to
     w.me.quad(m.v(x1, y - d, z0), m.v(x0 - x1, 0.0, 0.0), m.v(0.0, d, 0.0), k)
     w.cols.push(kit.Col { lo: m.v(x0, y - d, z0), hi: m.v(x1, y, z1), kind: kit.STONE })
 }
-/// A flight cast between two floors, still with its shuttering boards along one side.
+/// Granite as the stations have it, sawn and flamed, in slabs of sixty centimetres.
+fn granite(c: u32) -> mesh.Mat { mesh.Mat { flags: mesh.FLOOR | mesh.GLOSS, wear: 0, ..kit.mat(kit.FLAT, c) } }
+/// A flight between two floors, in granite, a yellow strip along every edge and a double rail of plain steel.
 fn stairs(mut w: kit.World, x0: f32, x1: f32, z1: f32, z0: f32, y0: f32, y1: f32, k: mesh.Mat) {
     let n = ((y1 - y0) / 0.165).round()
     let h = (y1 - y0) / n
@@ -374,20 +379,34 @@ fn stairs(mut w: kit.World, x0: f32, x1: f32, z1: f32, z0: f32, y0: f32, y1: f32
     for i in 0..n.to_u32() {
         let t = i.to_f32()
         let f = mesh.Fr.yaw(m.v(0.0, y0 + h * t, z1 - d * t), 0.0)
-        w.me.box(f, x0, x1, 0.0, h, -d, 0.0, mesh.Mat { dens: 0.6, ..k }, mesh.PZ | mesh.PY)
+        w.me.box(f, x0, x1, 0.0, h - 0.03, -d - 0.02, 0.0, mesh.Mat { dens: 0.6, g0: 0.5, ..granite(0x8d8a85) }, mesh.PZ)
+        w.me.box(f, x0, x1, h - 0.03, h, -d - 0.02, 0.022, mesh.Mat { dens: 0.6, ..granite(0xa6a29a) }, mesh.PZ | mesh.PY | mesh.NY)
+        w.me.box(f, x0 + 0.12, x1 - 0.12, h, h + 0.003, -0.045, 0.006, mesh.Mat { wear: 34, reveal: kit.DIRTY, ..kit.mat(kit.FLAT, 0xd9b23a) }, mesh.PZ | mesh.PY)
     }
     let run = m.v(0.0, y1 - y0, z0 - z1)
-    let e = m.v(0.0, 0.42, 0.0)
-    w.me.quad(m.v(x1, y0 - 0.25, z1), run, e, k)
-    w.me.quad(m.v(x0, y0 - 0.25, z1).add(run), run.mul(-1.0), e, k)
     w.me.quad(m.v(x0, y0 - 0.25, z1), run, m.v(x1 - x0, 0.0, 0.0), k)
+    // a kerb up either side, the steps between them
+    for i in 0..2u32 {
+        let x = if i == 0 { x0 - 0.1 } else { x1 - 0.02 }
+        let e = m.v(0.0, 0.25 + h + 0.13, 0.0)
+        let g = granite(0x98948c)
+        let o = m.v(x, y0 - 0.25, z1 + 0.03)
+        w.me.quad(o.add(m.v(0.12, 0.0, 0.0)), run, e, g)
+        w.me.quad(o.add(run), run.mul(-1.0), e, g)
+        w.me.quad(o.add(e).add(m.v(0.0, 0.0, 0.0)), m.v(0.12, 0.0, 0.0), run, g)
+        w.me.quad(o, m.v(0.12, 0.0, 0.0), e, g)
+    }
     w.cols.push(kit.Col { lo: m.v(x0, y0 - 0.3, z0), hi: m.v(x1, y0 + 0.02, z1), kind: kit.STONE, dz: y1 - y0 })
-    let s = steel(0xd8b020)
+    let s = mesh.Mat { wear: 6, ..kit.metal(0xc9cdce) }
+    // the warning tiles before the first step and after the last
+    for e in [m.v(0.0, y0 + 0.012, z1 + 0.66), m.v(0.0, y1, z0 - 0.36)] { for i in 0..((x1 - x0) / 0.3).to_u32() { let x = x0 + 0.1 + 0.3 * i.to_f32()
+        w.me.box(mesh.Fr.yaw(m.v(x, e.y, e.z), 0.0), 0.004, 0.296, 0.0, 0.006, -0.296, -0.004, mesh.Mat { wear: 30, reveal: kit.DIRTY, ..kit.mat(kit.FLAT, 0xd9b23a) }, mesh.PY | mesh.PZ)
+        for a in 0..5u32 { for b in 0..5u32 { w.me.lathe(mesh.Fr.yaw(m.v(x + 0.045 + 0.0525 * a.to_f32(), e.y + 0.006, e.z - 0.045 - 0.0525 * b.to_f32()), 0.0), [0.016, 0.0, 0.011, 0.005, 0.0005, 0.005], 6, kit.mat(kit.FLAT, 0xe2bc44)) } } } }
     for x in [x0 + 0.05, x1 - 0.05] {
-        for y in [0.55f32, 1.05] { w.me.rod(m.v(x, y0 + y, z1), m.v(x, y1 + y, z0), 0.02, 0.02, 6, s) }
+        for y in [0.70f32, 0.95] { w.me.rod(m.v(x, y0 + y, z1), m.v(x, y1 + y, z0), 0.021, 0.021, 10, s) }
         for i in 0..7u32 { let t = i.to_f32() / 6.0
             let p = m.v(x, y0, z1).mad(run, t)
-            w.me.rod(p, p.add(m.v(0.0, 1.07, 0.0)), 0.022, 0.022, 6, s) }
+            w.me.rod(p, p.add(m.v(0.0, 0.94, 0.0)), 0.019, 0.019, 10, s) }
         w.cols.push(kit.Col { lo: m.v(x - 0.05, y0, z0), hi: m.v(x + 0.05, y0 + 1.0, z1), kind: kit.WOOD, dz: y1 - y0 })
     }
 }

@@ -47,7 +47,7 @@ pub fn strew(mut s: phys.Lot, cols: Vec<kit.Col>) {
                 2 => { s.put(phys.WATER, p.mad(e, 0.15), turn, 0xffffff)
                     if r.chance(0.6) { s.lay(phys.WATER, p.mad(e, -0.18), turn, 0xffffff) } }
                 3 => { let m2 = r.n(3) + 1
-                    for j in 0..m2 { s.put(phys.CRATE, p.add(m.v(0.0, 0.265 * j.to_f32(), 0.0)), turn + r.r(-0.12, 0.12), c) } }
+                    for j in 0..m2 { s.put(phys.CRATE, p.add(m.v(0.0, 0.265 * j.to_f32(), 0.0)), turn + r.r(-0.12, 0.12), if c == 0xf0ece2 { 0x2456a0 } else { c }) } }
                 4 | 5 => { s.put(phys.CHAIR, p, turn, [0xc23a34u32, 0x2f62b0, 0xf2f0ea, 0xf2f0ea][r.n(4).to_u64()]) }
                 6 => { for j in 0..3u32 { s.put(phys.POT, p.mad(e, 0.31 * (j.to_f32() - 1.0)).mad(f, r.r(-0.04, 0.04)), r.r(0.0, 6.0), 0xffffff) } }
                 7 => { s.put(phys.TIN, p, turn, 0xffffff)

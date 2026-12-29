@@ -305,6 +305,29 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     see(mut v, mut r, folk.GUARD, crowd.WAIT, m.v(20.0, metro.PLAT, -469.0), m.v(17.4, 14.6, -466.4))
     crowd.last(mut v, crowd.Actor { r: 0.0, ..v[v.len() - 1] })
 
+    // up on the terraces: everybody has come out to look at the sky and at the road
+    let q = m.Rng { s: 505 }
+    let up = town.roof(0).y
+    pair(mut v, mut q, folk.GRANNY, folk.GRANDPA, crowd.CHAT, m.v(-44.9, up, -7.0), m.v(-44.3, up, -8.0))
+    see(mut v, mut q, folk.SARI, crowd.WAIT, m.v(-37.3, up, -13.2), m.v(-36.3, up + 1.3, -12.4))
+    see(mut v, mut q, folk.BOY, crowd.POINT, m.v(-30.6, up, -7.4), m.v(40.0, 60.0, -60.0))
+    see(mut v, mut q, folk.GIRL2, crowd.CHEER, m.v(-30.4, up, -8.6), m.v(40.0, 60.0, -60.0))
+    see(mut v, mut q, folk.POLO, crowd.TEXT, m.v(-46.2, up, -12.4), m.v(-45.2, up + 0.7, -13.2))
+    up = town.roof(1).y
+    see(mut v, mut q, folk.TEE, crowd.FILM, m.v(-31.4, up, -40.6), m.v(6.0, 12.0, -60.0))
+    see(mut v, mut q, folk.JEANS, crowd.CALL, m.v(-32.2, up, -42.4), m.v(6.0, 12.0, -60.0))
+    see(mut v, mut q, folk.KAMEEZ, crowd.WAIT, m.v(-46.0, up, -46.4), m.v(-41.0, up + 1.4, -40.0))
+    up = town.roof(3).y
+    see(mut v, mut q, folk.CREW2, crowd.CALL, m.v(-46.4, up, -87.6), m.v(-41.0, up + 1.4, -84.0))
+    up = town.roof(4).y
+    see(mut v, mut q, folk.KAMEEZ2, crowd.WAIT, m.v(-33.0, up, -105.6), m.v(-38.0, up + 1.4, -101.0))
+    see(mut v, mut q, folk.GIRL, crowd.CHEER, m.v(-32.2, up, -106.6), m.v(-38.0, up + 1.4, -101.0))
+    up = town.roof(5).y
+    see(mut v, mut q, folk.SHIRT, crowd.FILM, m.v(-41.6, up, -123.4), m.v(-36.0, up + 2.0, -119.0))
+    see(mut v, mut q, folk.OLD, crowd.WAIT, m.v(-43.0, up, -119.0), m.v(-34.0, up + 1.4, -117.0))
+    for i in 1..=16u64 { let j = v.len() - i
+        v[j] = crowd.Actor { r: 0.0, ..v[j] } }
+
     // the cross road, solid from kerb to kerb
     let x = -60.0f32
     for i in 0..26u32 {
