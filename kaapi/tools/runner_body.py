@@ -29,6 +29,15 @@ def round_out(v, f, k=.8):
     return np.concatenate([v, m]), np.concatenate([np.stack(t, 1) for t in ((f[:, 0], x, z), (x, f[:, 1], y), (z, y, f[:, 2]), (x, y, z))])
 
 
+def stiff(v):
+    """A shoe goes with the foot; only its collar gives with the shin. (Left as skinned, a pointed foot bends the heel like a banana.)"""
+    i = v[:, 9].astype(int); acc = np.zeros((len(v), 64)); r = np.arange(len(v)); k = np.clip((v[:, 1]-.085)/.07, 0, 1); k = k*k*(3-2*k)
+    for s, w in ((0, v[:, 10]), (6, v[:, 11]), (12, 1-v[:, 10]-v[:, 11])): np.add.at(acc, (r, (i >> s) & 63), np.maximum(w, 0))
+    for shin, foot in ((3, 4), (7, 8)): acc[:, foot] += acc[:, shin]*(1-k); acc[:, shin] *= k
+    o = np.argsort(-acc, 1)[:, :3]; w = np.take_along_axis(acc, o, 1); w /= w.sum(1, keepdims=True)
+    return o[:, 0] | (o[:, 1] << 6) | (o[:, 2] << 12), w[:, 0], w[:, 1]
+
+
 vs, fs, parts, nv, nf = [], [], [], 0, 0
 for p in j['parts']:
     f = F[p['f0']:p['f0']+p['nf']]; y = V[f][:, :, 1]
@@ -46,6 +55,7 @@ for p in j['parts']:
         for q in range(2):
             s, g2 = round_out(s, g, .62); v, _ = round_out(v, g, 0); v[:, :3] = s[:, :3]; g = g2
         f = g
+        v[:, 9], v[:, 10], v[:, 11] = stiff(v)
     for _ in range(split): v, f = round_out(v, f)
     if legs: v[:, 6] = v[:, 6] % 1+2; p = {**p, 'tint': 2}   # so that the game can say how dark the denim is
     vs.append(v); fs.append(f+nv); parts.append({**p, 'f0': nf, 'nf': len(f), 'imp': 1.0}); nv += len(v); nf += len(f); print(p['kind'], p['tint'], len(v), 'v', len(f), 't')

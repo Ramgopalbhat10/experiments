@@ -714,7 +714,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Ve
         if lod < 3 { let shut = match a.role { CALL => 0.50f32, TEXT | FILM => 0.40, CHAI => 0.55, KITE => 0.9, _ => 0.0 }
             if shut > 0.0 && a.brolly == 0 { s.fist(a.fig, 20, shut) }
             props(mut me, s, a, f)
-            if a.pack > 0 { pack(mut me, s, a, f) } }
+            if a.pack > 0 { pack(mut me, s, a, f, if near < 5.0 { 0 } else if near < 14.0 { 1 } else { 2 }) } }
         s.done(a.fig)
         let hangs = lod == 0 && s.fl[s.tress(a.fig)] > 0.0
         s.wear(mut me, a.fig, f, a.size, a.dress, lod, hangs)
@@ -777,23 +777,174 @@ priv fn world(s: folk.Set, a: Actor, f: mesh.Fr, i: u64) -> mesh.Fr {
     let g = s.grip(a.fig, i)
     mesh.Fr { o: f.at(g.o.x * a.size, g.o.y * a.size, g.o.z * a.size), r: f.dir(g.r), u: f.dir(g.u), n: f.dir(g.n) }
 }
-/// A laptop bag with both straps on, as half the ring road wears it.
-priv fn pack(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {
+/// A laptop bag with both straps on, as half the ring road wears it: panels of nylon sewn round a gusset, zipped over the top, sagging a little
+/// with what is in it.
+priv fn pack(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr, lod: u32) {
     let t = s.turn[12]
-    let b = mesh.Fr { o: f.at(t.o.x * a.size, t.o.y * a.size, t.o.z * a.size), r: f.dir(t.r), u: f.dir(t.u), n: f.dir(t.n) }
-    let k = mesh.Mat { wear: 0, ..kit.mat(kit.LINEN, a.pack) }
-    let dark = mesh.Mat { wear: 0, ..kit.mat(kit.LINEN, 0x17181b) }
     let z = if folk.sex(a.fig) == 1 { 0.012f32 } else { 0.0 }
-    me.cbox(b.moved(0.0, 0.0, z), -0.142, 0.142, -0.21, 0.20, -0.265, -0.100, 0.045, k)
-    me.cbox(b.moved(0.0, 0.0, z), -0.118, 0.118, -0.185, 0.02, -0.305, -0.245, 0.028, k)
-    me.cbox(b.moved(0.0, 0.0, z), -0.120, 0.120, 0.018, 0.026, -0.308, -0.250, 0.003, dark)
-    me.cbox(b.moved(0.0, 0.0, z), -0.026, 0.026, 0.07, 0.10, -0.268, -0.262, 0.002, kit.plain(0xb8bcc0, 0))
-    let way: [f32; 24] = [0.090, 0.165, -0.115, 0.098, 0.236, -0.030, 0.104, 0.214, 0.062, 0.108, 0.120, 0.132, 0.118, 0.010, 0.158, 0.142, -0.110, 0.128, 0.182, -0.165, 0.010, 0.130, -0.175, -0.110]
-    for e in [-1.0f32, 1.0] { for i in 0..7u64 {
-        let p = b.at(way[i * 3] * e, way[i * 3 + 1], way[i * 3 + 2])
-        let q = b.at(way[i * 3 + 3] * e, way[i * 3 + 4], way[i * 3 + 5])
-        me.quad(p.mad(b.r, -0.021), q.sub(p), b.r.mul(0.042), mesh.Mat { flags: mesh.CLOTH, ..dark })
-    } }
+    let b = mesh.Fr { o: f.at(t.o.x * a.size, t.o.y * a.size, t.o.z * a.size), r: f.dir(t.r), u: f.dir(t.u), n: f.dir(t.n) }.moved(0.0, 0.0, z)
+    let k = mesh.Mat { wear: 0, scale: 6.0, ..kit.mat(kit.LINEN, a.pack) }
+    let dark = mesh.Mat { wear: 0, scale: 6.0, ..kit.mat(kit.LINEN, 0x141518) }
+    let steel = kit.plain(0x8d9196, mesh.METAL | mesh.GLOSS)
+    let zip = kit.plain(0x3c3f44, mesh.GLOSS)
+    let nu: u32 = [56u32, 28, 16][std.num.min<u32>(lod, 2).to_u64()]
+    let main = Bag { w: 0.146, lo: -0.225, hi: 0.215, back: -0.098, front: -0.222, sag: 0.024, puff: 0.024, tight: 0.30, ph: a.pack.to_f32() * 0.0007 + a.yaw }
+    let sack = Bag { w: 0.118, lo: -0.207, hi: 0.012, back: -0.232, front: -0.292, sag: 0.012, puff: 0.014, tight: 0.12, ph: 2.1 + a.yaw }
+    sew(mut me, b, main, nu, lod, k)
+    sew(mut me, b, sack, nu, lod, k)
+    if lod < 2 {
+        // piping along the seams, and the zips over the top of either bag
+        let n = nu
+        let r = if lod == 0 { 0.0026f32 } else { 0.0032 }
+        hem(mut me, b, main, 1.0, 1.004, 0.0, 1.0, n, r, dark)
+        hem(mut me, b, main, 0.0, 1.004, 0.0, 1.0, n, r, dark)
+        hem(mut me, b, sack, 1.0, 1.004, 0.0, 1.0, n, r * 0.8, dark)
+        if lod == 0 {
+            for e in 0..2u32 { let q = if e == 0 { main } else { sack }
+                let c = if e == 0 { 0.60f32 } else { 0.52 }
+                for i in 0..48u32 {
+                    let u0 = -0.04 + 0.58 * i.to_f32() / 48.0
+                    let u1 = -0.04 + 0.58 * (i + 1).to_f32() / 48.0
+                    let w = if e == 0 { 0.05f32 } else { 0.13 }
+                    let p0 = b.at3(q.at(u0, c - w, 1.020))
+                    let p1 = b.at3(q.at(u1, c - w, 1.020))
+                    let p2 = b.at3(q.at(u1, c + w, 1.020))
+                    let p3 = b.at3(q.at(u0, c + w, 1.020))
+                    let g = p1.sub(p0).cross(p3.sub(p0)).norm()
+                    let o = p0.add(p1).add(p2).add(p3).mul(0.25).sub(b.at(0.0, (q.lo + q.hi) * 0.5, 0.0))
+                    let h = if g.dot(o.mad(b.n, -o.dot(b.n))) < 0.0 { g.mul(-1.0) } else { g }
+                    let i0 = me.vl(p0, h, u0, 0.0, dark, 0.8)
+                    me.vl(p1, h, u1, 0.0, dark, 0.8)
+                    me.vl(p2, h, u1, 0.012, dark, 0.8)
+                    me.vl(p3, h, u0, 0.012, dark, 0.8)
+                    if g.dot(h) > 0.0 { me.tri(i0, i0 + 1, i0 + 2, dark)
+                        me.tri(i0, i0 + 2, i0 + 3, dark) } else { me.tri(i0, i0 + 2, i0 + 1, dark)
+                        me.tri(i0, i0 + 3, i0 + 2, dark) }
+                }
+                hem(mut me, b, q, c, 1.024, -0.04, 0.54, 48, 0.0014, zip)
+                // a slider with a cord on it, left where it was last pulled to
+                let p = b.at3(q.at(if e == 0 { 0.075 } else { 0.40 }, c, 1.05))
+                me.rod(p.mad(b.u, 0.007), p.mad(b.u, -0.007), 0.0045, 0.0035, 8, steel)
+                me.rod(p.mad(b.u, -0.007), p.mad(b.u, -0.040).mad(b.n, -0.006), 0.0019, 0.0026, 8, dark)
+            }
+            // the loop it is hung up by
+            let last = b.at(-0.036, 0.208, -0.120)
+            for i in 1..13u32 { let x = i.to_f32() / 12.0
+                let p = b.at(-0.036 + 0.072 * x, 0.208 + 0.034 * std.f32.pow(std.f32.sin(x * std.f32.PI), 0.6), -0.120)
+                me.rod(last, p, 0.0058, 0.0058, 10, dark)
+                last = p }
+            // a rubber badge, no name on it
+            let y = 0.105f32
+            let q = main.at(0.25, 2.0, 1.0)
+            me.cbox(b.moved(0.0, 0.0, q.z), -0.018, 0.018, y - 0.006, y + 0.006, -0.0022, 0.004, 0.0012, kit.plain(0x3a3d42, 0))
+        }
+    }
+    // straps: padded over the shoulder, webbing from there down under the arm
+    let way: [f32; 30] = [0.070, 0.120, -0.118, 0.090, 0.175, -0.108, 0.098, 0.236, -0.030, 0.104, 0.216, 0.062, 0.108, 0.120, 0.134, 0.118, 0.010, 0.159, 0.142, -0.110, 0.129, 0.182, -0.165, 0.010, 0.135, -0.180, -0.108, 0.110, -0.185, -0.130]
+    let step: u32 = [5u32, 3, 1][std.num.min<u32>(lod, 2).to_u64()]
+    let nr: u32 = if lod == 0 { 12 } else { 8 }
+    for e in [-1.0f32, 1.0] {
+        let n0 = me.v.len().to_u32()
+        let ns = 9 * step
+        for i in 0..=ns {
+            let x = i.to_f32() / step.to_f32()
+            let p = b.at3(m.v(knot(way, 0, x) * e, knot(way, 1, x), knot(way, 2, x)))
+            let q = b.at3(m.v(knot(way, 0, x + 0.05) * e, knot(way, 1, x + 0.05), knot(way, 2, x + 0.05)))
+            let d = q.sub(p).norm()
+            let r = b.r.mad(d, -b.r.dot(d)).norm()
+            let n = r.cross(d)
+            let thin = std.f32.smoothstep(5.2, 5.9, x)
+            let hw = 0.0265 - 0.0140 * thin
+            let ht = 0.0062 - 0.0047 * thin
+            for j in 0..=nr { let g = j.to_f32() / nr.to_f32() * std.f32.TAU
+                let c = std.f32.cos(g)
+                let h = std.f32.sin(g)
+                let cx = c.signum() * std.f32.pow(c.abs(), 0.55)
+                let hx = h.signum() * std.f32.pow(h.abs(), 0.75)
+                me.vl(p.mad(r, cx * hw).mad(n, hx * ht), r.mul(c * 0.35).mad(n, h).norm(), j.to_f32() / nr.to_f32() * 0.11, x * 0.075, dark, 0.8) }
+        }
+        for i in 0..ns { for j in 0..nr {
+            let q = n0 + i * (nr + 1) + j
+            me.tri(q, q + nr + 2, q + 1, dark)
+            me.tri(q, q + nr + 1, q + nr + 2, dark) } }
+    }
+}
+/// A sewn bag, seen from behind whoever wears it: half its breadth, its foot and top, where its back and its face are (behind the chest bone), how far
+/// what is in it has sunk, how full the face stands, how much narrower it gets towards the top.
+@derive(Copy)
+struct Bag { w: f32, lo: f32, hi: f32, back: f32, front: f32, sag: f32, puff: f32, tight: f32, ph: f32 }
+/// A point of its skin: `a` goes round (0 the left side, 0.25 the top), `d` from the back seam (0) across the gusset to the front seam (1) and on
+/// over the face to its middle (3); below 0 it is the back panel. `k` stands off from the skin.
+priv fn Bag.at(q: Bag, a: f32, d: f32, k: f32) -> m.V3 {
+    // round a squarish loop with rounder shoulders than feet, in even steps
+    let g = (a - a.floor()) * 4.0
+    let i = g.floor().min(3.0)
+    let u = g - i
+    let e = if i < 1.5 { 0.62f32 } else { 0.42 }
+    let p1 = std.f32.pow((1.0 - u).max(0.0), 1.0 / e)
+    let p2 = std.f32.pow(u.max(0.0), 1.0 / e)
+    let l = std.f32.pow(p1 * p1 + p2 * p2, -0.5 * e)
+    let far = (1.0 - u) * l
+    let up = u * l
+    let x = if i < 0.5 { far } else if i < 1.5 { -up } else if i < 2.5 { -far } else { up }
+    let y = if i < 0.5 { up } else if i < 1.5 { far } else if i < 2.5 { -up } else { -far }
+    let hy = (q.hi - q.lo) * 0.5
+    let in_ = if d < 0.0 { 1.0 + d } else if d <= 1.0 { 1.0 + 0.045 * std.f32.sin(d * std.f32.PI) } else { 1.0 - (d - 1.0) * 0.5 }
+    let xx = x * in_ * k
+    let yy = y * in_ * k
+    let low = 0.5 - 0.5 * yy
+    let front = q.front - q.sag * std.f32.smoothstep(0.0, 0.8, low) + 0.010 * std.f32.smoothstep(0.75, 1.0, low)
+    let z = if d < 0.0 { q.back } else if d <= 1.0 { q.back + (front - q.back) * d } else {
+        let r = (1.0 - in_ * in_).max(0.0)
+        // creases run from the corners towards the middle
+        let w = std.f32.sin(xx * 9.0 + yy * 5.0 + q.ph * 3.0) * 0.55 + std.f32.sin(yy * 13.0 - xx * 4.0 + q.ph) * 0.45
+        front - q.puff * std.f32.pow(r, 0.62) - 0.0032 * w * (r * 3.0).min(1.0) }
+    let dent = 0.0034 * hy * (std.f32.sin(yy * 7.0 + d * 3.0 + q.ph * 5.0) + 0.5 * std.f32.sin(yy * 15.0 - d * 5.0 + q.ph)) * (if d > 0.05 && d < 0.95 { 1.0 } else { 0.0 })
+    m.v(xx * (q.w * (1.0 - q.tight * 0.5 * (1.0 - low) * (1.0 - low)) + dent), (q.hi + q.lo) * 0.5 + yy * hy, z)
+}
+priv fn mesh.Fr.at3(f: mesh.Fr, p: m.V3) -> m.V3 { f.at(p.x, p.y, p.z) }
+/// Its skin.
+priv fn sew(mut me: mesh.Mesh, b: mesh.Fr, q: Bag, nu: u32, lod: u32, k: mesh.Mat) {
+    let rows: Vec<f32> = if lod == 0 { [-0.30, 0.0, 0.12, 0.30, 0.50, 0.70, 0.88, 1.0, 1.05, 1.13, 1.25, 1.42, 1.62, 1.85, 2.1, 2.4, 2.7, 3.0] } else if lod == 1 { [-0.25, 0.0, 0.3, 0.7, 1.0, 1.12, 1.35, 1.8, 2.4, 3.0] } else { [0.0, 0.5, 1.0, 1.4, 3.0] }
+    let n0 = me.v.len().to_u32()
+    let e = 0.004f32
+    for j in 0..rows.len() { let d = rows[j]
+        for i in 0..=nu { let a = i.to_f32() / nu.to_f32()
+            let p = q.at(a, d, 1.0)
+            // the seams stay sharp; everywhere else the light goes round
+            let d1 = if d >= 2.97 { 2.90f32 } else { d }
+            let pa = q.at(a + e, d1, 1.0).sub(q.at(a - e, d1, 1.0))
+            let pd = q.at(a, d1 + 0.03, 1.0).sub(q.at(a, d1 - 0.03, 1.0))
+            let n = if d < -0.1 { m.v(0.0, 0.0, 1.0) } else if d >= 2.97 { m.v(0.0, 0.0, -1.0) } else { pa.cross(pd).norm() }
+            // whichever way that came out, it is the outside that is wanted
+            let mid = m.v(p.x, p.y - (q.hi + q.lo) * 0.5, (p.z - (q.back + q.front) * 0.5) * 2.0)
+            if n.dot(mid) < 0.0 { n = n.mul(-1.0) }
+            let along = if d <= 1.0 { a * 1.15 } else { p.x }
+            let across = if d <= 1.0 { p.z } else { p.y }
+            me.vl(b.at3(p), b.dir(n), along, across, k, (0.95 - 0.25 * (if d < 0.3 { 1.0 - d / 0.3 } else { 0.0 })).clamp(0.4, 1.0)) } }
+    let w = nu + 1
+    for j in 0..rows.len().to_u32() - 1 { for i in 0..nu {
+        let o = n0 + j * w + i
+        me.tri(o, o + w, o + w + 1, k)
+        me.tri(o, o + w + 1, o + 1, k) } }
+}
+/// A cord laid along it.
+priv fn hem(mut me: mesh.Mesh, b: mesh.Fr, q: Bag, d: f32, off: f32, a0: f32, a1: f32, n: u32, r: f32, k: mesh.Mat) {
+    let last = b.at3(q.at(a0, d, off))
+    for i in 1..=n { let p = b.at3(q.at(a0 + (a1 - a0) * i.to_f32() / n.to_f32(), d, off))
+        me.rod(last, p, r, r, 7, k)
+        last = p }
+}
+/// A smooth way through the knots, three numbers each.
+priv fn knot(w: [f32], c: u64, x: f32) -> f32 {
+    let n = w.len() / 3
+    let i = std.num.min<u64>(x.max(0.0).floor().to_u64(), n - 2)
+    let t = x - i.to_f32()
+    let p1 = w[i * 3 + c]
+    let p2 = w[i * 3 + 3 + c]
+    let p0 = if i > 0 { w[i * 3 - 3 + c] } else { p1 * 2.0 - p2 }
+    let p3 = if i + 2 < n { w[i * 3 + 6 + c] } else { p2 * 2.0 - p1 }
+    0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t * t * t)
 }
 /// What is in their hands.
 priv fn props(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {

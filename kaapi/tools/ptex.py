@@ -11,6 +11,11 @@ def put(i, c, n):
     c.save(f'{out}/ptex/{i:02d}_c.webp', quality=86, method=5, exact=True); Image.merge('RGBA', [ch.resize((512, 512), Image.LANCZOS) for ch in n.convert('RGBA').split()]).save(f'{out}/ptex/{i:02d}_n.webp', quality=88, method=5, exact=True)
 for i, n in enumerate(L):
     im = [np.asarray(Image.open(f'{cache}/{n}_{k}.jpg').convert('RGB').resize((1024, 1024), Image.LANCZOS)) for k in ('diff', 'nor', 'arm')]; put(i, Image.fromarray(im[0]).convert('RGBA'), Image.fromarray(np.dstack([im[1][..., 0], im[1][..., 1], im[2][..., 1], im[2][..., 2]])))
+def film(n, c, m):   # the panes that cannot be looked through wear sun film: marked by no roughness at all, so that the shader lets them mirror more
+    if n not in ('wagonr', 'goods'): return m
+    from scipy import ndimage as nd
+    m = np.array(m.convert('RGBA')); dark = (np.asarray(c.convert('RGB').resize(m.shape[1::-1])).max(-1) < 48) & (m[..., 2] < 34); lab, k = nd.label(nd.binary_opening(dark, iterations=6)); big = np.isin(lab, 1+np.where(nd.sum(dark, lab, range(1, k+1)) > 1800*(m.shape[0]/1024)**2)[0])
+    m[..., 2] = np.where(nd.binary_dilation(big, iterations=8) & (m[..., 2] < 60), 0, np.maximum(m[..., 2], 12)); print(n, 'film', round(float((m[..., 2] == 0).mean()), 4)); return Image.fromarray(m)
 meta = json.load(open(out+'/folk.json')); pool = ThreadPoolExecutor(4); jobs = []; done = set()
 for f in meta['figures']:
     n, i = f['name'], f['layer']
@@ -20,7 +25,7 @@ for f in meta['figures']:
         continue
     two = next((d for d in (people, garage) if os.path.exists(f'{d}/{n}_c0.png')), None)
     if two:
-        for q in range(f.get('pages', 1) if two == garage else 2): jobs.append(pool.submit(lambda i=i, n=n, q=q, d=two: put(len(L)+i+q, Image.open(f'{d}/{n}_c{q}.png'), Image.open(f'{d}/{n}_n{q}.png'))))
+        for q in range(f.get('pages', 1) if two == garage else 2): jobs.append(pool.submit(lambda i=i, n=n, q=q, d=two: put(len(L)+i+q, Image.open(f'{d}/{n}_c{q}.png'), film(n, Image.open(f'{d}/{n}_c{q}.png'), Image.open(f'{d}/{n}_n{q}.png')))))
         continue
     n = 'runner' if n == 'me' else n; d = folk if os.path.exists(f'{folk}/{n}_c.png') else things; nm = np.array(Image.open(f'{d}/{n}_n.png').convert('RGBA'))
     if n == 'runner': nm[..., 3] = np.clip(127-nm[..., 3].astype(int), 0, 127)*2     # painted like a person (half is cloth, more is skin), drawn like a thing (how much of it is metal)
