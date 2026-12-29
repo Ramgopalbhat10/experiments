@@ -31,6 +31,13 @@ pub fn saddle(fig: u32) -> Saddle {
         folk.AUTO => Saddle { hip: m.v(0.0, 0.78, 0.08), hip2: m.v(0.24, 0.755, -0.70), bar: m.v(0.335, 1.005, 0.575), peg: m.v(0.17, 0.42, 0.50), peg2: m.v(0.14, 0.42, -0.24), head: 0.66, base: 2.0, wheel: 0.205 },
         folk.CAR => Saddle { hip: m.v(-0.33, 0.60, 0.05), hip2: m.v(0.33, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.27, wheel: 0.242 },
         folk.HATCH => Saddle { hip: m.v(-0.33, 0.60, 0.05), hip2: m.v(0.33, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.345, wheel: 0.287 },
+        folk.SEDAN => Saddle { hip: m.v(-0.34, 0.58, 0.05), hip2: m.v(0.34, 0.58, 0.05), bar: m.v(0.17, 0.915, 0.468), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.468, base: 2.57, wheel: 0.305 },
+        folk.SWIFT => Saddle { hip: m.v(-0.34, 0.62, -0.06), hip2: m.v(0.34, 0.62, -0.06), bar: m.v(0.165, 0.958, 0.258), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.258, base: 2.47, wheel: 0.305 },
+        folk.LOGAN => Saddle { hip: m.v(-0.4, 0.67, 0.14), hip2: m.v(0.4, 0.67, 0.14), bar: m.v(0.165, 1.0, 0.48), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.48, base: 2.62, wheel: 0.305 },
+        folk.JAZZ => Saddle { hip: m.v(-0.355, 0.57, 0.07), hip2: m.v(0.355, 0.57, 0.07), bar: m.v(0.17, 0.838, 0.462), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.462, base: 2.43, wheel: 0.32 },
+        folk.SUV => Saddle { hip: m.v(-0.45, 0.7, 0.17), hip2: m.v(0.45, 0.7, 0.17), bar: m.v(0.165, 1.06, 0.456), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.456, base: 2.65, wheel: 0.345 },
+        folk.SUV2 => Saddle { hip: m.v(-0.395, 0.71, 0.14), hip2: m.v(0.395, 0.71, 0.14), bar: m.v(0.165, 1.054, 0.468), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.468, base: 2.68, wheel: 0.34 },
+        folk.VAN => Saddle { hip: m.v(-0.45, 1.16, 0.89), hip2: m.v(0.45, 1.16, 0.89), bar: m.v(0.17, 1.39, 1.32), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 1.32, base: 3.39, wheel: 0.345 },
         folk.GOODS => Saddle { hip: m.v(0.0, 0.70, 0.50), hip2: m.v(0.3, 0.70, 0.50), bar: m.v(0.30, 1.05, 0.95), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 1.2, base: 2.04, wheel: 0.273 },
         folk.SCOOTER => Saddle { hip: m.v(0.0, 0.92, -0.14), hip2: m.v(0.0, 0.93, -0.46), bar: m.v(0.26, 1.00, 0.24), peg: m.v(0.12, 0.46, 0.17), peg2: m.v(0.20, 0.44, -0.24), head: 0.27, base: 1.25, wheel: 0.21 },
         folk.CYCLE => Saddle { hip: m.v(0.0, 0.93, -0.22), hip2: m.v(0.0, 0.85, -0.62), bar: m.v(0.24, 0.97, 0.27), peg: m.v(0.11, 0.30, 0.02), peg2: m.v(0.18, 0.40, -0.50), head: 0.265, base: 1.116, wheel: 0.341 },
@@ -148,7 +155,7 @@ pub fn frame(c: Car) -> mesh.Fr {
     let cr = std.f32.cos(c.roll)
     let u = f.u.mul(cr).mad(f.r, sr)
     let r = f.r.mul(cr).mad(f.u, -sr)
-    let tilt = c.pitch + std.f32.atan(slope(c))
+    let tilt = c.pitch - std.f32.atan(slope(c))
     let sp = std.f32.sin(tilt)
     let cp = std.f32.cos(tilt)
     mesh.Fr { o: f.o.mad(f.u, c.heave), r, u: u.mul(cp).mad(f.n, sp), n: f.n.mul(cp).mad(u, -sp) }

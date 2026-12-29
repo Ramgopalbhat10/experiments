@@ -414,13 +414,27 @@ fn wrist(mut me: mesh.Mesh, cam: mesh.Fr, at: m.V3, y: m.V3, z: m.V3, left: bool
     if left {
         let band = kit.plain(0x16171a, 0)
         ring(mut me, f, wx + 0.0012, wy + 0.0012, 0.0085, 0.0026, 26, band)
-        let g = f.moved(0.0, 0.0, 0.0)
-        let top = mesh.Fr { o: g.o.mad(g.n, wy + 0.0010), r: g.r, u: g.u, n: g.n }
-        me.cbox(top, -0.0175, 0.0175, -0.0190, 0.0190, -0.002, 0.0085, 0.0035, kit.plain(0x1d1f23, mesh.GLOSS))
-        me.cbox(top, -0.0140, 0.0140, -0.0140, 0.0140, 0.0075, 0.0092, 0.0008, kit.plain(0x6d7468, mesh.GLOSS))
+        // worn a little towards the thumb, as anybody does who reads it while running
+        let lean = 0.42f32
+        let g = mesh.Fr { o: f.at(std.f32.sin(lean) * wx, 0.0, std.f32.cos(lean) * wy), r: f.r.mul(std.f32.cos(lean)).mad(f.n, -std.f32.sin(lean)), u: f.u, n: f.n.mul(std.f32.cos(lean)).mad(f.r, std.f32.sin(lean)) }
+        let top = mesh.Fr { o: g.o.mad(g.n, 0.0010), r: g.r, u: g.u, n: g.n }
+        me.cbox(top, -0.0158, 0.0158, -0.0178, 0.0178, -0.004, 0.0068, 0.0036, kit.plain(0x1d1f23, mesh.GLOSS))
+        me.cbox(top, -0.0128, 0.0128, -0.0142, 0.0142, 0.0062, 0.0074, 0.0007, kit.plain(0x2a2d31, mesh.GLOSS))
+        me.cbox(top, -0.0108, 0.0108, -0.0070, 0.0082, 0.0070, 0.0077, 0.0004, kit.plain(0x707a66, mesh.GLOSS))
+        for s in [-1.0f32, 1.0] { for q in [-0.0085f32, 0.0085] { me.cbox(top, (0.0152 * s).min(0.0170 * s), (0.0152 * s).max(0.0170 * s), q - 0.002, q + 0.002, 0.0, 0.004, 0.0006, kit.plain(0x7c8086, mesh.GLOSS)) } }
         // 18:07
         let ink = kit.plain(0x1a1e1a, 0)
-        for d in [-0.0100f32, -0.0045, 0.0020, 0.0075] { me.quad(top.at(d, -0.0045, 0.00935), top.r.mul(0.0034), top.u.mul(0.0090), ink) }
+        // seven strokes to a figure: top, upper left, upper right, middle, lower left, lower right, bottom
+        let lit = [0b0100100u32, 0b1111111, 0b1110111, 0b0100101]
+        for i in 0..4u32 { let x = [-0.0094f32, -0.0050, 0.0014, 0.0058][i.to_u64()]
+            let wd = 0.0034f32
+            let ht = 0.0044f32
+            let y0 = -0.0036f32
+            let th = 0.0008f32
+            for j in 0..7u32 { if (lit[i.to_u64()] >> j) & 1 == 0 { continue }
+                let (sx, sy, sw, sh) = match j { 0 => (x, y0 + 2.0 * ht - th, wd, th), 1 => (x, y0 + ht, th, ht), 2 => (x + wd - th, y0 + ht, th, ht), 3 => (x, y0 + ht - th * 0.5, wd, th), 4 => (x, y0, th, ht), 5 => (x + wd - th, y0, th, ht), _ => (x, y0, wd, th) }
+                me.quad(top.at(sx, sy, 0.00778), top.r.mul(sw), top.u.mul(sh), ink) } }
+        for y in [-0.0006f32, 0.0022] { me.quad(top.at(-0.0006, y, 0.00778), top.r.mul(0.0008), top.u.mul(0.0009), ink) }
         return
     }
     for i in 0..5u32 { let g = f.moved(0.0, (i.to_f32() - 2.0) * 0.0021, 0.0)

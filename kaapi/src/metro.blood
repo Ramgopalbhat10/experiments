@@ -256,6 +256,82 @@ pub fn drum(mut w: kit.World, f: mesh.Fr, c: u32) {
     w.solid(f, -0.27, 0.27, 0.0, 0.88, -0.27, 0.27, kit.SHEET)
 }
 
+/// What a girder is full of until the rails come: a wooden reel of traction cable on its side.
+pub fn reel(mut w: kit.World, f: mesh.Fr, rad: f32, wid: f32) {
+    let wood = mesh.Mat { wear: 60, reveal: kit.DIRTY, ..kit.mat(kit.PLANK, 0xc4a478) }
+    let ax = mesh.Fr { o: f.at(-wid * 0.5, rad, 0.0), r: f.n.mul(-1.0), u: f.r, n: f.u }
+    w.me.lathe(ax, [0.0, 0.0, rad, 0.0, rad, 0.05, 0.0, 0.05], 28, wood)
+    w.me.lathe(ax.moved(0.0, wid - 0.05, 0.0), [0.0, 0.0, rad, 0.0, rad, 0.05, 0.0, 0.05], 28, wood)
+    // the cable, turn by turn
+    let n = ((wid - 0.12) / 0.045).to_u32()
+    let q: Vec<f32> = []
+    for i in 0..n { let y = 0.055 + (wid - 0.11) * i.to_f32() / n.to_f32()
+        q.push(rad * 0.74)
+        q.push(y)
+        q.push(rad * 0.76)
+        q.push(y + 0.022) }
+    q.push(rad * 0.74)
+    q.push(wid - 0.055)
+    w.me.lathe(ax, q, 28, kit.plain(0x17181b, mesh.GLOSS))
+    for s in [-0.02f32, 1.0] { for i in 0..6u32 { let a = i.to_f32() * 1.0472
+        w.me.rod(ax.at(std.f32.cos(a) * rad * 0.55, wid * s + (if s < 0.5 { 0.012 } else { -0.0 }), std.f32.sin(a) * rad * 0.55), ax.at(std.f32.cos(a) * rad * 0.55, wid * s + 0.02, std.f32.sin(a) * rad * 0.55), 0.016, 0.016, 6, kit.metal(0x7a6a58)) } }
+    // chocks, or it would be in Whitefield by now
+    for s in [-1.0f32, 1.0] { w.me.cbox(f, -wid * 0.42, wid * 0.42, 0.0, 0.09, (rad * 0.42 * s).min((rad * 0.42 + 0.14) * s), (rad * 0.42 * s).max((rad * 0.42 + 0.14) * s), 0.008, wood) }
+    w.solid(f, -wid * 0.5, wid * 0.5, 0.0, rad * 2.0, -rad * 0.8, rad * 0.8, kit.WOOD)
+}
+/// Bars as they come off the lorry: a dozen lengths to a bundle, tied with wire, on sleepers.
+pub fn bundle(mut w: kit.World, f: mesh.Fr, len: f32, mut r: m.Rng) {
+    let wood = mesh.Mat { wear: 80, reveal: kit.DIRTY, ..kit.mat(kit.PLANK, 0x9a805c) }
+    let n = (len / 2.6).to_u32()
+    for i in 0..=n { let z = -len * 0.5 + 0.4 + (len - 0.8) * i.to_f32() / n.to_f32()
+        w.me.cbox(f, -0.22, 0.22, 0.0, 0.08, z - 0.05, z + 0.05, 0.006, wood) }
+    for i in 0..19u32 { let row = if i < 7 { 0u32 } else if i < 13 { 1 } else if i < 17 { 2 } else { 3 }
+        let k0 = [0u32, 7, 13, 17][row.to_u64()]
+        let c = [7u32, 6, 4, 2][row.to_u64()]
+        let x = ((i - k0).to_f32() - (c - 1).to_f32() * 0.5) * 0.028 + r.r(-0.003, 0.003)
+        let y = 0.094 + 0.024 * row.to_f32()
+        let e = r.r(-0.10, 0.10)
+        let last = f.at(x, y, -len * 0.5 + e)
+        let m2 = (len / 1.5).to_u32()
+        for j in 1..=m2 { let t = j.to_f32() / m2.to_f32()
+            let p = f.at(x + r.r(-0.004, 0.004), y - (if j % 2 == 0 { 0.0 } else { 0.008 }), -len * 0.5 + e + len * t)
+            w.me.rod(last, p, 0.0125, 0.0125, 6, bar())
+            last = p } }
+    for i in 0..3u32 { let z = len * (i.to_f32() - 1.0) * 0.3
+        w.me.box(f, -0.105, 0.105, 0.080, 0.182, z - 0.004, z + 0.004, kit.metal(0x3a3632), mesh.SIDES | mesh.PY) }
+}
+/// Steel props that have done their work downstairs, piled crosswise.
+pub fn jacks(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
+    for row in 0..3u32 { for i in 0..5u32 {
+        let k = mesh.Mat { wear: 170, reveal: kit.RUST, ..kit.metal([0xc87a28u32, 0x2f6aa8, 0xc87a28][(i % 3).to_u64()]) }
+        let y = 0.04 + 0.066 * row.to_f32()
+        let x = (i.to_f32() - 2.0) * 0.12 + r.r(-0.01, 0.01)
+        let e = r.r(-0.08, 0.08)
+        w.me.rod(f.at(x, y, -0.95 + e), f.at(x, y, 0.35 + e), 0.030, 0.030, 10, k)
+        w.me.rod(f.at(x, y, 0.35 + e), f.at(x, y, 1.05 + e), 0.022, 0.022, 8, kit.metal(0x8a8078))
+        w.me.rod(f.at(x, y, 0.33 + e), f.at(x, y, 0.40 + e), 0.040, 0.040, 8, k)
+        for z in [-0.95f32, 1.05] { w.me.cbox(f.moved(x, y, z + e), -0.055, 0.055, -0.030, 0.055, -0.004, 0.004, 0.002, k) } } }
+}
+/// Faced ply for the next pour, and what somebody left on it.
+pub fn plies(mut w: kit.World, f: mesh.Fr, n: u32, mut r: m.Rng) {
+    let edge = mesh.Mat { wear: 40, reveal: kit.DIRTY, ..kit.mat(kit.PLANK, 0xb08a5c) }
+    for i in 0..3u32 { w.me.cbox(f, -0.56, 0.56, 0.0, 0.09, -0.9 + 0.9 * i.to_f32() - 0.05, -0.9 + 0.9 * i.to_f32() + 0.05, 0.006, edge) }
+    for i in 0..n { let g = f.moved(r.r(-0.02, 0.02), 0.09 + 0.019 * i.to_f32(), r.r(-0.03, 0.03)).rot(r.r(-0.012, 0.012))
+        w.me.box(g, -0.61, 0.61, 0.0, 0.018, -1.22, 1.22, if i % 3 == 1 { mesh.Mat { tint: m.shade(edge.tint, 0.8), ..edge } } else { edge }, mesh.SIDES)
+        if i + 1 == n { w.me.box(g, -0.61, 0.61, 0.0, 0.018, -1.22, 1.22, mesh.Mat { wear: 120, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, 0x6a3a28) }, mesh.PY) } }
+    let y = 0.09 + 0.019 * n.to_f32()
+    hat(mut w, f.moved(-0.2, y, 0.5).rot(0.7), 0xe8c020)
+    hat(mut w, f.moved(0.14, y, 0.62).rot(-1.1), 0xf0f0ea)
+    w.solid(f, -0.61, 0.61, 0.0, y, -1.22, 1.22, kit.WOOD)
+}
+/// A hard hat.
+pub fn hat(mut w: kit.World, f: mesh.Fr, c: u32) {
+    let k = kit.plain(c, mesh.GLOSS)
+    w.me.lathe(f, [0.140, 0.012, 0.150, 0.006, 0.152, 0.012, 0.128, 0.026, 0.124, 0.060, 0.108, 0.100, 0.078, 0.128, 0.040, 0.142, 0.0, 0.146], 22, k)
+    w.me.cbox(f, -0.055, 0.055, 0.010, 0.017, 0.12, 0.196, 0.003, k)
+    w.me.cbox(f, -0.012, 0.012, 0.11, 0.150, -0.09, 0.09, 0.005, k)
+}
+
 /// The finished viaduct, its piers, and the girders that have been laid since.
 pub fn line(mut w: kit.World) {
     let keep = w.me.dens

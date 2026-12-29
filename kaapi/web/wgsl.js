@@ -417,7 +417,7 @@ fn rain(dir: vec3f, dist: f32) -> f32 { let k = F.SH[0].w; if(k < .01){ return 0
   let al = dot(dir,a); let p = dir-a*al; let pl = max(length(p),1e-4); let ph = atan2(dot(p,e2), dot(p,e1))/(2.*PI)+.5; var o = 0.; let px = F.y.w*2.*length(F.y.xyz);
   for(var i=0;i<4;i++){ let R = 1.3*exp2(f32(i)*1.05); let t = R/pl; if(t > dist || t > R*7.){ continue; } let open = mix(F.SH[4].w, 1., ss(3.,9.,t)); let n = floor(2.*PI*R/(.115+.035*f32(i))); let x = ph*n+f32(i)*.37; let c = floor(x);
     let h = fract(sin(vec3f(c*12.9898+f32(i)*7.1, c*78.233+f32(i)*3.7, c*37.719+f32(i)*9.2))*43758.5453); let P = 1.5+1.3*h.x; let y = (al*t-F.eye.w*sp*(.92+.16*h.y))/P+h.z*31.; let g = fract(y); let hr = fract(sin(floor(y)*41.3+c*3.17+h.x*91.)*9871.7); if(hr > .86*k+.05){ continue; }
-    let w = .0011+.0011*h.y; let wp = max(w, px*t*.55); let u = abs(fract(x)-.5-(h.x-.5)*.6)*(2.*PI*R/n); let len = (.20+.10*h.y)/P; o += open*(w/wp)*(1.-ss(.35*wp,wp,u))*ss(0.,.25*len,g)*ss(len,.6*len,g)*(1.-.12*f32(i)); }
+    let w = .0011+.0011*h.y; let wp = max(w, px*t*.55); let u = abs(fract(x)-.5-(h.x-.5)*.6)*(2.*PI*R/n); let fr = fract(h*7.31+hr); let len = (.10+.24*fr.x*fr.x+.06*h.y)/P; o += open*(w/wp)*(1.-ss(.35*wp,wp,u))*ss(0.,.25*len,g)*ss(len,.6*len,g)*(1.-.12*f32(i))*(.30+.85*fr.y*fr.y); }
   return min(o,1.5); }
 `;
 export const COMBINE = COMMON + POST + DEPTHU + FULL + `

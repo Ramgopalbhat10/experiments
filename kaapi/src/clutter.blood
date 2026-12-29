@@ -41,6 +41,9 @@ pub fn strew(mut s: phys.Lot, cols: Vec<kit.Col>) {
             let p = m.v(x, y, q.z)
             let e = m.v(std.f32.sin(turn), 0.0, std.f32.cos(turn))
             let f = m.v(e.z, 0.0, -e.x)
+            // up on the girders lies what is wanted there, not what is wanted on a terrace
+            if q.z < -160.0 { site(mut s, mut r, p, e, f, turn, what)
+                continue }
             match what {
                 0 | 1 => { s.put(phys.BUCKET, p, turn, c)
                     s.put(phys.MUG, p.mad(e, 0.27), turn * 1.7, REDS[r.n(8).to_u64()]) }
@@ -70,6 +73,26 @@ pub fn strew(mut s: phys.Lot, cols: Vec<kit.Col>) {
     }
     lane(mut s, mut r)
     s.keep()
+}
+
+priv fn site(mut s: phys.Lot, mut r: m.Rng, p: m.V3, e: m.V3, f: m.V3, turn: f32, what: u32) {
+    let w: u32 = 0xffffff
+    match what {
+        0 | 1 => { s.put(phys.BUCKET, p, turn, 0x4a4c50) }
+        2 | 8 => { s.put(phys.WATER, p.mad(e, 0.17), turn, w)
+            s.put(phys.WATER, p.mad(e, -0.17), turn + 1.0, w)
+            s.put(phys.MUG, p.mad(f, 0.24), turn, 0x9aa0a4) }
+        3 | 4 => { s.put(phys.CONE, p, turn, w)
+            if r.chance(0.5) { s.put(phys.CONE, p.mad(e, 0.62), turn + 0.4, w) } }
+        5 | 6 | 7 => { for j in 0..3u32 { s.put(phys.TIN, p.mad(e, 0.30 * (j.to_f32() - 1.0)).mad(f, r.r(-0.05, 0.05)), r.r(0.0, 6.0), w) } }
+        9 => { s.put(phys.CHAIR, p, turn, 0xf2f0ea) }
+        10 => { s.put(phys.JERRY, p.mad(e, 0.17), turn, 0x2456a0)
+            s.put(phys.JERRY, p.mad(e, -0.17), turn + 0.3, 0xd8a028) }
+        11 => { s.put(phys.CARTON, p, turn, w)
+            s.put(phys.CARTON, p.add(m.v(0.0, 0.302, 0.0)), turn + 0.16, w) }
+        _ => { s.put(phys.CONE, p, turn, w)
+            s.put(phys.BUCKET, p.mad(e, 0.44), turn, 0x2456a0) }
+    }
 }
 
 /// Down in the road: cones and blocks round whoever is lying in it, what the riders dropped, what the hawkers have set out.

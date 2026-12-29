@@ -511,6 +511,15 @@ fn works(mut w: kit.World, mut r: m.Rng) {
     w.cols.push(kit.Col { lo: deck.add(m.v(-10.8, 0.0, -201.1)), hi: deck.add(m.v(-1.4, 0.05, -197.1)), kind: kit.WOOD })
     metro.fence(mut w, deck.add(m.v(-10.7, 0.05, -201.0)), deck.add(m.v(-6.6, 0.05, -201.0)), 0.0)
 
+    metro.bundle(mut w, a.moved(-1.80, 0.0, -174.6), 9.0, mut r)
+    metro.jacks(mut w, a.moved(1.55, 0.0, -183.2).rot(0.12), mut r)
+    metro.plies(mut w, metro.track(1.0, -207.4).moved(1.46, 0.0, 0.0).rot(0.03), 9, mut r)
+    metro.reel(mut w, metro.track(1.0, -214.0).moved(-1.52, 0.0, 0.0).rot(0.06), 0.62, 0.86)
+    metro.bundle(mut w, metro.track(1.0, -219.0).moved(1.86, 0.0, 0.0), 8.0, mut r)
+    metro.jacks(mut w, metro.track(1.0, -243.4).moved(-1.62, 0.0, 0.0).rot(-0.05), mut r)
+    metro.reel(mut w, metro.track(1.0, -258.6).moved(1.48, 0.0, 0.0).rot(-0.10), 0.55, 0.80)
+    metro.bundle(mut w, metro.track(1.0, -264.0).moved(-1.84, 0.0, 0.0), 8.0, mut r)
+    for q in [(-1.96f32, -178.8f32, 0.4f32), (-1.90, -179.2, 1.9)] { metro.hat(mut w, a.moved(q.0, 0.16, q.1).rot(q.2), if q.2 > 1.0 { 0xe8c020 } else { 0x2456a0 }) }
     // the second track: bars, a hose, the beam a crane has left hanging
     let g = metro.track(1.0, -227.0)
     metro.cage(mut w, g, 3.3, 0.78, 0.7)

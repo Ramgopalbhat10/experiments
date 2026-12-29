@@ -112,8 +112,14 @@ pub fn build(mut w: kit.World) {
         w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(-24.6 + r.r(-0.1, 0.1), 0.18, -96.0 - 0.9 * i.to_f32()), 1.9 + r.r(-0.08, 0.08)), 1.0, folk.paint(id, i + 2), 2, r.r(-0.4, 0.4), 0.01) }
     // the bus that broke down, and what its conductor has put behind it
     let y = road.level(12.8, -303.5)
-    w.cols.push(kit.Col { lo: m.v(11.55, -2.0, -309.2), hi: m.v(14.05, y + 3.06, -297.8), kind: kit.SHEET })
-    roof_of_it(mut w, m.v(12.8, y, -303.5), mut r)
+    let fall = road.level(12.8, -302.5) - road.level(12.8, -304.5)
+    // its roof lies along the slope it stands on: a step every metre and a bit, none of them higher than a shoe sole is thick
+    for i in 0..10u32 { let z = -309.2 + 1.14 * i.to_f32()
+        w.cols.push(kit.Col { lo: m.v(11.55, -2.0, z), hi: m.v(14.05, y + 3.06 + (z + 0.57 + 303.5) * fall * 0.5, z + 1.14), kind: kit.SHEET }) }
+    let sl = std.f32.atan(fall * 0.5)
+    let up = m.v(0.0, std.f32.cos(sl), -std.f32.sin(sl))
+    let along = m.v(0.0, std.f32.sin(sl), std.f32.cos(sl))
+    roof_of_it(mut w, mesh.Fr { o: m.v(12.8, y, -303.5), r: m.v(1.0, 0.0, 0.0), u: up, n: along }, mut r)
     let q = road.level(13.2, -314.0)
     w.cols.push(kit.Col { lo: m.v(12.35, -2.0, -315.2), hi: m.v(14.05, q + 1.64, -312.6), kind: kit.SHEET })
     w.cols.push(kit.Col { lo: m.v(12.25, -2.0, -312.6), hi: m.v(14.15, q + 1.02, -311.3), kind: kit.SHEET })
@@ -126,8 +132,7 @@ pub fn build(mut w: kit.World) {
 }
 
 /// What a city bus has on its roof that nobody on the ground knows about: ribs, two hatches, the air conditioner, its number for the helicopter, last year's leaves.
-fn roof_of_it(mut w: kit.World, p: m.V3, mut r: m.Rng) {
-    let f = mesh.Fr.yaw(p, 0.0)
+fn roof_of_it(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
     let keep = w.me.dens
     w.me.dens = 6.0
     let top = 3.050f32
@@ -146,8 +151,7 @@ fn roof_of_it(mut w: kit.World, p: m.V3, mut r: m.Rng) {
         w.me.cbox(f, -0.36, 0.36, top + 0.005, top + 0.055, z - 0.36, z + 0.36, 0.012, seal)
         w.me.cbox(f, -0.33, 0.33, top + 0.05, top + 0.085, z - 0.33, z + 0.33, 0.014, white)
         w.me.rod(f.at(-0.10, top + 0.105, z + 0.20), f.at(0.10, top + 0.105, z + 0.20), 0.009, 0.009, 6, seal) }
-    // water that will not run off, leaves and petals in it
-    w.fallen(f.at(0.2, top + 0.018, 0.6), 1.0, 34)
+    // stuck on its back over the last window
     w.me.dens = keep
 }
 
