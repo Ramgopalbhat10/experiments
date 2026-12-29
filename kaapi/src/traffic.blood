@@ -24,6 +24,8 @@ pub struct Car {
 pub struct Saddle { pub hip: m.V3, pub hip2: m.V3, pub bar: m.V3, pub peg: m.V3, pub peg2: m.V3, pub head: f32, pub base: f32, pub wheel: f32 }
 
 pub fn two(fig: u32) -> bool { match fig { folk.BIKE | folk.SPORT | folk.SCOOTER | folk.CYCLE => true, _ => false } }
+/// A car with a roof, a door and somebody behind the glass.
+pub fn closed(fig: u32) -> bool { match fig { folk.SEDAN | folk.SWIFT | folk.LOGAN | folk.JAZZ | folk.SUV | folk.SUV2 | folk.VAN | folk.CAR => true, _ => false } }
 pub fn saddle(fig: u32) -> Saddle {
     match fig {
         folk.AUTO => Saddle { hip: m.v(0.0, 0.78, 0.08), hip2: m.v(0.24, 0.755, -0.70), bar: m.v(0.335, 1.005, 0.575), peg: m.v(0.17, 0.42, 0.50), peg2: m.v(0.14, 0.42, -0.24), head: 0.66, base: 2.0, wheel: 0.205 },
@@ -294,7 +296,7 @@ fn lamps(mut me: mesh.Mesh, c: Car, f: mesh.Fr, eye: m.V3, far: f32) {
     let n = if front { f.n } else { f.n.mul(-1.0) }
     let r = if front { f.r } else { f.r.mul(-1.0) }
     let j: u64 = if front { 0 } else { 4 }
-    let grow = (far * 0.0013).max(if front { 0.066 } else { 0.058 })
+    let grow = (far * 0.0013).max(if front { 0.060 } else { 0.058 })
     // at a standstill a good many put the lights out to spare the battery
     let own = m.unit(m.hash((c.r * 900.0).to_u32() + (c.off * 1000.0 + 2000.0).to_u32() * 7 + c.lane * 77))
     let bright = if front { if own < 0.16 { 0.0f32 } else { 0.50 + 0.40 * own } } else { 0.13 + 0.36 * c.foot }
@@ -308,9 +310,18 @@ fn lamps(mut me: mesh.Mesh, c: Car, f: mesh.Fr, eye: m.V3, far: f32) {
         let a = f.u.cross(out).norm()
         let p = f.o.mad(f.u, q[j + 1]).mad(r, q[j] * s).mad(n, q[j + 2]).mad(out, 0.02)
         let mid = me.vl(p, out, 0.0, 0.0, k, 0.0)
-        for t in 0..8u32 { let w = t.to_f32() * 0.7854
-            me.vl(p.mad(a, w.cos() * grow).mad(f.u, w.sin() * grow * (if front { 1.0 } else { 1.35 })), out, 0.0, 0.0, rim, 0.0) }
-        for t in 0..8u32 { me.tri(mid, mid + 1 + t, mid + 1 + (t + 1) % 8, k) }
+        // the bulb, the bowl round it, and the bowl's edge, which gives next to nothing
+        let n8: u32 = if far < 25.0 { 16 } else { 8 }
+        let tall = if front { 1.0f32 } else { 1.35 }
+        for j in 0..3u32 { let e = [0.42f32, 0.72, 1.0][j.to_u64()] * grow
+            let kj = if j == 0 { mesh.Mat { tint: m.shade(tint, bright * 0.86), ..k } } else if j == 1 { mesh.Mat { tint: m.shade(tint, bright * 0.42), ..k } } else { mesh.Mat { tint: m.shade(tint, bright * 0.10), ..rim } }
+            for t in 0..n8 { let w = t.to_f32() / n8.to_f32() * std.f32.TAU
+                me.vl(p.mad(a, w.cos() * e).mad(f.u, w.sin() * e * tall), out, 0.0, 0.0, kj, 0.0) } }
+        for t in 0..n8 { let t1 = (t + 1) % n8
+            me.tri(mid, mid + 1 + t, mid + 1 + t1, k)
+            for j in 0..2u32 { let b = mid + 1 + j * n8
+                me.tri(b + t, b + n8 + t, b + n8 + t1, k)
+                me.tri(b + t, b + n8 + t1, b + t1, k) } }
     }
 }
 

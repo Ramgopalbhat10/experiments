@@ -45,6 +45,7 @@ pub struct Actor {
     pub seat: u32 = 0               // the vehicle they are on, counted from 1
     pub focus: m.V3 = m.V3 {}       // what they came to look at
     pub pack: u32 = 0               // the office on their back, by colour
+    pub brolly: u32 = 0             // the umbrella they had the sense to bring
     // the performance
     pub clip: u32 = 0, pub t: f32 = 0.0, pub old: u32 = 0, pub ot: f32 = 0.0, pub mix: f32 = 1.0, pub fade: f32 = 0.35, pub rate: f32 = 1.0
     pub say: bool = false
@@ -77,7 +78,11 @@ pub fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, role: u32, p: m.V3, yaw: f
     // straight from the office, two in five of them
     let work = (fig == folk.SHIRT || fig == folk.POLO || fig == folk.TEE || fig == folk.JEANS) && p.y < 3.0 && role != QUARREL && role != VEND && role != PILLION && role != CHAI && q.s % 5 < 2
     let pack = if work { [0x20242cu32, 0x1d2c48, 0x3a3d42, 0x20242c, 0x5a2026, 0x2c4038][(q.s / 7 % 6).to_u64()] } else { 0 }
-    v.push(Actor { fig, dress: d, size: r.r(0.96, 1.04), role, now: p, face: yaw, home: p, yaw, rng: q, clip: folk.his(fig, clip), t: q.r(0.0, 9.0), focus: p.add(m.v(std.f32.sin(yaw) * 3.0, 1.45, std.f32.cos(yaw) * 3.0)), blink: q.r(0.0, 4.0), glance: q.r(-6.0, 0.0), rate: q.r(0.94, 1.06), pack })
+    // it has begun to rain where they are; those who listened to their mothers have an umbrella up
+    let out = p.y < 3.0 && p.z < -205.0 && (role == STROLL || role == WAIT || role == AUDIENCE)
+    let grown = fig != folk.BOY && fig != folk.BOY2 && fig != folk.GIRL && fig != folk.GIRL2 && fig != folk.POLICE && fig != folk.CREW && fig != folk.CREW2 && fig != folk.GUARD
+    let brolly = if out && grown && q.s / 11 % 20 < 9 { [0x15171bu32, 0x15171b, 0x1c2a52, 0x15171b, 0x6e1a26, 0x15171b, 0x2c5f48, 0xa83a62, 0x15171b, 0x5a4a86][(q.s / 13 % 10).to_u64()] } else { 0 }
+    v.push(Actor { fig, dress: d, size: r.r(0.96, 1.04), role, now: p, face: yaw, home: p, yaw, rng: q, clip: folk.his(fig, clip), t: q.r(0.0, 9.0), focus: p.add(m.v(std.f32.sin(yaw) * 3.0, 1.45, std.f32.cos(yaw) * 3.0)), blink: q.r(0.0, 4.0), glance: q.r(-6.0, 0.0), rate: q.r(0.94, 1.06), pack, brolly })
 }
 priv fn opening(role: u32) -> u32 {
     match role { CALL => folk.PHONE, TEXT | FILM => folk.TEXT, VEND => folk.TABLE, SQUAT => folk.CROUCH, SIT | RIDE | PILLION => folk.SIT, CHAI => folk.DRINK, PAPER => folk.PAPER, KITE => folk.KITE, BAT => folk.BATTING, BOWL => folk.BOWL, KEEP => folk.KEEPER, TAG => folk.RUN, QUARREL => folk.LISTEN2, _ => folk.STAND }
@@ -666,6 +671,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Ve
             s.reach(folk.ARM_R, t, 0.96)
             s.lay(a.fig, 20, t.sub(s.turn[19].o).mad(m.v(0.0, 1.0, 0.0), -0.1), m.v(0.0, -1.0, 0.1), 0.85) }
         if a.role == BAT && lod < 3 { hold_bat(mut me, mut s, a, f) }
+        if a.brolly > 0 && far < 75.0 { umbrella(mut me, mut s, a, f, clock) }
         if a.fig == folk.GUARD && took > 0.0 { accept(mut me, mut s, a, f, gift, took) }
         if lod < 3 { props(mut me, s, a, f)
             if a.pack > 0 { pack(mut me, s, a, f) } }
@@ -717,7 +723,7 @@ priv fn aboard(mut s: folk.Set, a: Actor, c: traffic.Car) -> mesh.Fr {
         // the bars turn with the wheel
         let cs = std.f32.cos(c.steer)
         let sn = std.f32.sin(c.steer)
-        let q = m.v(k.bar.x * x, k.bar.y, k.bar.z - k.head)
+        let q = m.v(k.hip.x + k.bar.x * x, k.bar.y, k.bar.z - k.head)
         let w = own(g, f, a.size, m.v(q.x * cs + q.z * sn, q.y, k.head + q.z * cs - q.x * sn))
         let arm: u64 = if i == 0 { folk.ARM_L } else { folk.ARM_R }
         // the wrist sits behind and above what the fingers go round
@@ -784,6 +790,22 @@ priv fn props(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {
         _ => {}
     }
 }
+/// The same with the strap it is carried by.
+pub fn strapped(mut me: mesh.Mesh, f: mesh.Fr, sway: f32) {
+    flask(mut me, f)
+    let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, ..kit.mat(kit.LINEN, 0x2a2320) }
+    let n: u32 = 14
+    // webbing from the neck down to the foot, slack, hanging whichever way is down
+    for i in 0..n {
+        let a = loop_at(f, i.to_f32() / n.to_f32(), sway)
+        let b = loop_at(f, (i + 1).to_f32() / n.to_f32(), sway)
+        me.quad(a.mad(f.n, -0.009), b.sub(a), f.n.mul(0.018), k)
+    }
+}
+fn loop_at(f: mesh.Fr, t: f32, sway: f32) -> m.V3 {
+    let e = 4.0 * t * (1.0 - t)
+    f.at(0.036 + 0.004 * e, 0.070 - 0.172 * t, 0.0).mad(f.r, 0.045 * e).add(m.v(0.02 * sway * e, -0.075 * e, 0.0))
+}
 /// A steel flask, standing on `f`: its cap is the cup.
 pub fn flask(mut me: mesh.Mesh, f: mesh.Fr) {
     let steel = kit.plain(0xb4b8bb, mesh.METAL | mesh.GLOSS)
@@ -811,6 +833,48 @@ priv fn accept(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr, gift: m
     }
 }
 /// Both fists on the handle, the right one nearer the blade, and the blade where they send it.
+/// Up over the head in the right hand, tipped into the wind a little: eight gores of black cloth on a steel shaft.
+priv fn umbrella(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr, clock: f32) {
+    let sh = s.turn[folk.ARM_R].o
+    let to = m.v(sh.x * 0.62, sh.y - 0.16, sh.z + 0.25)
+    s.reach(folk.ARM_R, to, 1.0)
+    s.lay(a.fig, 20, m.v(0.75, 0.30, 0.60), m.v(0.45, -0.10, -0.85), 0.9)
+    let g = world(s, a, f, 20)
+    let own = a.home.x * 1.7 + a.home.z
+    let sw = std.f32.sin(clock * 1.3 + own) * 0.03
+    let u = m.v(0.10 + sw, 1.0, -0.13 + std.f32.sin(clock * 0.9 + own * 2.0) * 0.02).mad(f.n, 0.10).norm()
+    let n = f.n.mad(u, -f.n.dot(u)).norm()
+    let q = mesh.Fr { o: g.o, r: u.cross(n), u, n }
+    let steel = kit.plain(0x8a8e92, mesh.GLOSS)
+    me.rod(q.at(0.0, -0.10, 0.0), q.at(0.0, 0.80, 0.0), 0.0055, 0.0055, 6, steel)
+    me.rod(q.at(0.0, -0.17, 0.0), q.at(0.0, -0.05, 0.0), 0.013, 0.013, 8, kit.plain(0x18181a, 0))
+    let k = mesh.Mat { wear: 0, wind: 0.0, layer: kit.FLAT, tint: m.hex(a.brolly) }
+    // rings of the canopy: how far out, how high
+    let rr = [0.0f32, 0.20, 0.38, 0.52]
+    let hh = [0.76f32, 0.727, 0.645, 0.525]
+    for side in 0..2u32 {
+        let base = me.v.len().to_u32()
+        let sg = if side == 0 { 1.0f32 } else { -1.0 }
+        for i in 0..=16u32 { let w = i.to_f32() * 0.3926991
+            // cloth between two ribs hangs in a little
+            let sag = if i % 2 == 0 { 1.0f32 } else { 0.955 }
+            for j in 0..4u64 { let c = std.f32.cos(w) * rr[j] * sag
+                let d = std.f32.sin(w) * rr[j] * sag
+                let y = hh[j] + (if i % 2 == 0 || j < 3 { 0.0 } else { 0.022 }) - (if side == 1 { 0.004 } else { 0.0 })
+                let tip = 0.35 + 1.15 * rr[j]
+                me.vl(q.at(c, y, d), q.r.mul(std.f32.cos(w) * tip).mad(q.n, std.f32.sin(w) * tip).mad(q.u, 1.0).mul(sg).norm(), c, d, k, 0.0) } }
+        for i in 0..16u32 { for j in 0..3u32 { let b = base + i * 4 + j
+            if side == 0 { me.tri(b, b + 5, b + 1, k)
+                me.tri(b, b + 4, b + 5, k) } else { me.tri(b, b + 1, b + 5, k)
+                me.tri(b, b + 5, b + 4, k) } } }
+    }
+    for i in 0..8u32 { let w = i.to_f32() * 0.7853982
+        let c = std.f32.cos(w)
+        let d = std.f32.sin(w)
+        me.rod(q.at(c * 0.02, 0.50, d * 0.02), q.at(c * 0.25, 0.700, d * 0.25), 0.0018, 0.0018, 3, steel)
+        me.rod(q.at(c * 0.505, 0.522, d * 0.505), q.at(c * 0.53, 0.518, d * 0.53), 0.003, 0.002, 4, steel) }
+}
+
 priv fn hold_bat(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr) {
     let e = s.turn[19].o
     let r = s.turn[20].o

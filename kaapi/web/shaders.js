@@ -166,7 +166,7 @@ void main(){
     // vehicle glass: marked by a quarter alpha. See-through on what moves, dark from outside on what is built into the street
     if(wheels && c.a < .38){ ${alpha === 1 ? 'discard;' : ''} alb = ${alpha === 3 ? 'vec3(.30,.27,.22)*smoothstep(.35,.8,nz.g*.6+nz.b*.4)' : 'vec3(.012,.015,.015)'}; rough = .04; met = 0.; nm = vec3(0,0,1); } ${alpha === 3 ? 'else discard;' : ''}
     ${alpha === 1 ? 'vec2 dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who && L != uHair){ c = vec4(textureLod(uPAlb, vec3(vUv,float(L)), 0.).rgb, textureLod(uPAlb, vec3(vUv,float(L)), min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureLod(uPNrm, vec3(vUv,float(L)), 0.); rough = t.z; if(foliage) alb = mix(alb, textureLod(uPAlb, vec3(vUv,float(L)), 3.).rgb*vCol.rgb, .55); } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm.xy *= .3; }' : ''} }
-  else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; if(vCol.r > vCol.g*1.12) alb = vCol.rgb*vCol.rgb*clamp(.42+1.9*lum(t.rgb), .4, 1.1); vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,1024.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
+  else if(foliage){ vec4 t = texture(uFol, vUv); alb = t.rgb*vCol.rgb*1.15; if(vUv.y < .5 && vCol.r > vCol.g*1.12) alb = vCol.rgb*vCol.rgb*clamp(.42+1.9*lum(t.rgb), .4, 1.1); vec2 dd = max(abs(ux),abs(uy))*vec2(2048.,2048.); float lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ vec4 t = texture(uDecal, vUv); alb = t.rgb*(cloth?vec3(1.):vCol.rgb); a = t.a; rough = .8; trans = cloth ? .5 : 0.; if(cloth){ vec2 q = vUv*vec2(9.,9.); float n0 = texture(uNoise,q).r, n1 = texture(uNoise,q+vec2(.012,0.)).r, n2 = texture(uNoise,q+vec2(0.,.012)).r; nm.xy = vec2(n1-n0,n2-n0)*.9; alb *= .92+.16*n0; rough = .42; trans = .8; }
     if(!cloth){ vec4 w = texture(uNoise, vP.xz*.21+vP.y*.17); a *= smoothstep(.30,.62,w.g*.6+w.b*.6)*.9; } }
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3(.02); }
@@ -179,7 +179,7 @@ void main(){
   else if(L==21 && cloth && metal){ // safety net: a weave too fine to see from afar, seams every so often, dust along its folds
     vec4 w = texture(uNoise, vUv*vec2(.21,.11)+.3), v2 = texture(uNoise, vUv*vec2(.9,.35)); float px = max(fwidth(vUv.x), fwidth(vUv.y)), see = 1.-ss(.0012,.005,px); vec2 th = abs(sin(vUv*3.14159/vec2(.016,.013))); float hole = ss(.35,.62,min(th.x,th.y))*see;
     float seam = (1.-ss(.012,.03+px,abs(fract(vUv.y/1.95+.5)-.5)*1.95)) + (1.-ss(.012,.03+px,abs(fract(vUv.x/3.1+.5)-.5)*3.1)); alb = vCol.rgb*(.62+.62*w.g)*mix(vec3(1.), vec3(1.25,1.12,1.05), ss(.45,.75,v2.r)*.45); alb *= 1.-.28*min(seam,1.);
-    a = mix(.75, 1.-hole, see)+.4*min(seam,1.); rough = .8; trans = 1.; }
+    a = mix(.60, 1.-hole, see)+.4*min(seam,1.); rough = .8; trans = 1.; }
   else if(L==21){ rough = gloss ? .34 : .66; if(glass) rough = .07; if(gloss && metal){ met = .62; rough = .24+.10*nz.g; }   // brushed steel
     if(wear>.05){ float k = smoothstep(.75-.5*wear,.95-.3*wear, nz.g*.7+nz.b*.4); alb = mix(alb, uRev[R].rgb*.5, k*.8); rough = mix(rough,.85,k); } }
   else {
@@ -215,7 +215,7 @@ void main(){
     if(abs(vN.y) < .6){ float h = vP.x+vP.z*.97;
       vec4 s = texture(uNoise, vec2((h+(nz.b-.5)*.03)*.62, vP.y*.020)), s2 = texture(uNoise, vec2(h*.055+.3, .4)), s3 = texture(uNoise, vec2(h,vP.y)*.42);
       float thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; float k = smoothstep(.0,.42, g*1.22-thr)*(.45+.35*s.b)*(.35+.65*smoothstep(.38,.62,texture(uNoise, vec2(h*.06+.8,vP.y*.05+.3)).g)); k = max(k, smoothstep(.80,1.02,g+(s3.g-.5)*.30)*.42);
-      float foot = smoothstep(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ vec4 r1 = texture(uNoise, vec2(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } k = max(k, foot);
+      float foot = smoothstep(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ vec4 r1 = texture(uNoise, vec2(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } if(wear > .088 && wear < .1) k *= .30; k = max(k, foot);
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ vec4 s = texture(uNoise, vP.xz*.043), s2 = texture(uNoise, vP.zx*.23+.2); float k = smoothstep(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3(1.05), vec3(.62,.59,.55), k*(floorF?.62:.75)); rough = mix(rough, .92, k*.4); }
   }
@@ -362,7 +362,7 @@ void main(){ vec3 c = s(vec2(0))*.125 + (s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,
 export const UP_FS = COMMON + `in vec2 vUv; uniform sampler2D uC; uniform vec4 uP; layout(location=0) out vec4 o;
 void main(){ vec3 c = vec3(0); for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) c += texture(uC, vUv+vec2(i,j)*uP.xy).rgb*float((2-abs(i))*(2-abs(j))); o = vec4(c/16.*uP.z, 1.); }`;
 export const EXPO_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uPrev; uniform float uK; layout(location=0) out vec4 o;
-void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(texture(uC,u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } float L = exp2(s/w); float t = clamp(.30/L, .62, 3.); t = mix(1., t, .72); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
+void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(texture(uC,u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } float L = exp2(s/w); float t = clamp(.30/L, .62, 3.); t = mix(1., t, .62); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
 
 export const FINAL_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uBloom, uExp; uniform vec4 uFx; layout(location=0) out vec4 o;
 // filmic curve (RRT+ODT fit by Stephen Hill), then a print-like S: deep shade, white whites

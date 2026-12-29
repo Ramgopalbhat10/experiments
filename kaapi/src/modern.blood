@@ -38,7 +38,7 @@ fn mullions(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, nx
 /// Sheets of cladding with a dark joint between them.
 fn cladding(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, c: u32, lod: u32, mut r: m.Rng) {
     if x1 - x0 < 0.05 || y1 - y0 < 0.05 { return }
-    let base = mesh.Mat { wear: 36, reveal: kit.DIRTY, flags: mesh.GLOSS, ..kit.mat(kit.SMOOTH, c) }
+    let base = mesh.Mat { wear: city.KEPT, reveal: kit.DIRTY, flags: mesh.GLOSS, ..kit.mat(kit.SMOOTH, c) }
     if lod > 1 { w.me.panel(f, x0, y0, x1, y1, 0.0, base)
         return }
     let nx = ((x1 - x0) / 1.22).round().max(1.0)
@@ -78,8 +78,8 @@ fn showroom(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, c: u32, lod: u32, mu
     for b in 0..nb.to_u32() {
         let x = bay * b.to_f32()
         let g = f.moved(x, 0.0, 0.0)
-        w.me.box(g, 0.0, 0.42, 0.0, head, -0.4, 0.06, mesh.Mat { g0: 0.4, wear: 30, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) }, mesh.PZ | mesh.PX | mesh.NX)
-        if b + 1 == nb.to_u32() { w.me.box(g, bay - 0.42, bay, 0.0, head, -0.4, 0.06, mesh.Mat { g0: 0.4, wear: 30, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) }, mesh.PZ | mesh.PX | mesh.NX) }
+        w.me.box(g, 0.0, 0.42, 0.0, head, -0.4, 0.06, mesh.Mat { g0: 0.4, wear: city.KEPT, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) }, mesh.PZ | mesh.PX | mesh.NX)
+        if b + 1 == nb.to_u32() { w.me.box(g, bay - 0.42, bay, 0.0, head, -0.4, 0.06, mesh.Mat { g0: 0.4, wear: city.KEPT, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) }, mesh.PZ | mesh.PX | mesh.NX) }
         // the steps, granite, along the whole of it
         for i in 0..3u32 { let y = sill - 0.14 * i.to_f32()
             w.me.box(g, 0.0, bay, 0.0, y, 0.0, 0.1 + 0.30 * i.to_f32(), mesh.Mat { wear: 60, reveal: kit.DIRTY, dens: 0.6, ..kit.mat(kit.MOSAIC, 0x6a6460) }, mesh.PZ | mesh.PY | mesh.PX | mesh.NX) }
@@ -187,7 +187,7 @@ pub fn house(mut w: kit.World, l: city.Lot, lod: u32, sides: u32, shops: u32, s:
     }
     if lod < 2 { w.cols.push(kit.Col { lo: m.v(l.x0, -1.0, l.z0), hi: m.v(l.x1, l.y, l.z1), kind: kit.STONE }) }
     city.slab(mut w, l, if r.chance(0.6) { kit.ROOF } else { kit.CRACK }, [0xd2ccc0u32, 0xc4beb2, 0xb8b4aa][r.n(3).to_u64()])
-    city.crown(mut w, l, lod, if how == 2 { s.wall } else { mesh.Mat { wear: 36, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) } }, r.r(0.9, 1.25))
+    city.crown(mut w, l, lod, if how == 2 { s.wall } else { mesh.Mat { wear: city.KEPT, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) } }, r.r(0.9, 1.25))
     city.clutter(mut w, l, s, lod, mut r)
     // up here is where the money for the house comes from: a hoarding over the road, or an operator's mast
     if lod < 2 && wx > 9.0 && wz > 9.0 {

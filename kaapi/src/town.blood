@@ -103,7 +103,7 @@ pub fn route(mut w: kit.World) {
     hose(mut w, put(l, -45.6, -21.6))
     rangoli(mut w, put(l, -33.9, 2.4), 0.72)
     for i in 0..3u32 { w.prop(1, put(l, -47.0, -16.4 - 1.1 * i.to_f32()).rot(1.57), 0.78, 0xf4f1ea) }
-    for i in 0..5u32 { w.plant(put(l, -34.6 + 0.62 * i.to_f32(), -27.9), 0.9 + 0.13 * (i % 3).to_f32()) }
+    for i in 0..5u32 { w.plant(put(l, -34.6 + 0.62 * i.to_f32(), -21.5), 0.9 + 0.13 * (i % 3).to_f32()) }
 
     // the next block: its pool behind, then the pipes from the solar heaters at the height of a chest
     l = roof(1)
@@ -173,6 +173,14 @@ pub fn route(mut w: kit.World) {
     w.solid(tf, -34.7, -28.5, 4.32, 4.42, -128.5, -124.66, kit.STONE)
     let top = l.y + 4.42
     parts.mast(mut w, m.v(-30.6, top, -127.9), 3.0)
+    // the crew's wire, 22 mm of it, made fast behind each mast
+    { let a = m.v(-30.6, top + 2.75, -127.9)
+        let b = m.v(-8.85, 15.75, -166.0)
+        let k = mesh.Mat { wear: 60, reveal: kit.RUST, ..kit.metal(0x8e9396) }
+        let z = kit.Zip { a, b, sag: 0.7 }
+        for i in 0..48u32 { w.me.rod(play.zip_at(z, i.to_f32() / 48.0), play.zip_at(z, (i + 1).to_f32() / 48.0), 0.011, 0.011, 7, k) }
+        w.me.rod(a, m.v(-31.75, top + 0.05, -125.0), 0.009, 0.009, 6, k)
+        w.me.rod(b, m.v(-7.4, metro.FLOOR + 0.05, -168.6), 0.009, 0.009, 6, k) }
     w.zips.push(kit.Zip { a: m.v(-30.6, top + 2.75, -127.9), b: m.v(-8.85, 15.75, -166.0), sag: 0.7 })
     parts.mast(mut w, m.v(-8.85, metro.FLOOR, -166.0), 4.1)
     w.tank_stand(put(l, -40.0, -126.4), 1.1, 0x1b3f70)
@@ -389,8 +397,8 @@ fn unfinished(mut w: kit.World, l: city.Lot, raw: mesh.Mat, mut r: m.Rng) {
     parts.vault(mut w, put(l, -40.4, -75.6), 7.2, 0.88, 0.22, raw)
     cement(mut w, put(l, -36.0, -77.6), 5, mut r)
     cement(mut w, put(l, -52.0, -76.0), 7, mut r)
-    w.folk.thing(mut w.me, folk.SAND, put(l, -56.0, -72.0), 1.0, 0xe8c8a0, 0, 0.0, 0.0)
-    w.folk.thing(mut w.me, folk.RUBBLE, put(l, -31.4, -76.8), 0.8, 0xffffff, 0, 0.0, 0.0)
+    w.folk.thing(mut w.me, folk.SAND, put(l, -56.0, -72.0).moved(0.0, -0.15, 0.0), 1.0, 0xe8c8a0, 0, 0.0, 0.0)
+    w.folk.thing(mut w.me, folk.RUBBLE, put(l, -31.4, -76.8).moved(0.0, -0.08, 0.0), 0.8, 0xffffff, 0, 0.0, 0.0)
     metro.drum(mut w, put(l, -47.6, -77.4), 0x2c62a4)
     metro.drum(mut w, put(l, -48.3, -77.0), 0xb8402c)
     // a rail of scaffold tube along the street side
@@ -524,8 +532,8 @@ fn works(mut w: kit.World, mut r: m.Rng) {
     road.sheets(mut w, m.v(30.3, 0.0, -431.6), m.v(30.3, 0.0, -600.0), mut r)
     container(mut w, mesh.Fr.yaw(m.v(19.4, 0.0, -441.6), 0.0))
     metro.scaffold(mut w, 17.0, 21.6, -448.7, -445.4, 0.0, 4.7, false, mut r)
-    w.folk.thing(mut w.me, folk.SAND, mesh.Fr.yaw(m.v(26.4, 0.0, -438.0), 0.4), 1.6, 0xe8c8a0, 0, 0.0, 0.0)
-    w.folk.thing(mut w.me, folk.RUBBLE, mesh.Fr.yaw(m.v(24.0, 0.0, -445.6), 1.4), 1.2, 0xffffff, 0, 0.0, 0.0)
+    w.folk.thing(mut w.me, folk.SAND, mesh.Fr.yaw(m.v(26.4, -0.24, -438.0), 0.4), 1.6, 0xe8c8a0, 0, 0.0, 0.0)
+    w.folk.thing(mut w.me, folk.RUBBLE, mesh.Fr.yaw(m.v(24.0, -0.12, -445.6), 1.4), 1.2, 0xffffff, 0, 0.0, 0.0)
     bricks(mut w, mesh.Fr.yaw(m.v(16.6, 0.0, -436.0), 1.57), 2.2, 1.1, 1.0, mut r)
     cement(mut w, mesh.Fr.yaw(m.v(24.6, 0.0, -442.0), 0.2), 7, mut r)
     for i in 0..5u32 { metro.cage(mut w, mesh.Fr.yaw(m.v(27.6, 0.0, -444.0 - 1.1 * i.to_f32()), 0.0), 4.0, 0.7, 0.7) }
@@ -539,7 +547,8 @@ fn gantry(mut w: kit.World, k: mesh.Mat) {
         let x = 5.2 * s
         for q in 0..2u32 { let z = 13.0 * q.to_f32()
             w.me.box(f, x - 0.35, x + 0.35, -1.0, 4.6, z - 0.3, z + 0.3, k, mesh.SIDES)
-            w.me.rod(f.at(x, 0.4, z + 0.3), f.at(x, 4.2, z + 2.6), 0.09, 0.09, 8, k) }
+            for e in [-1.0f32, 1.0] { w.me.rod(f.at(x, 2.3, z + 0.28 * e), f.at(x, 4.55, z + 2.5 * e), 0.085, 0.085, 8, k)
+                w.me.cbox(f, x - 0.02, x + 0.02, 4.20, 4.52, z + 2.5 * e - 0.24, z + 2.5 * e + 0.24, 0.004, k) } }
         // the two trusses along the line
         for y in [4.6f32, 6.4] { w.me.box(f, x - 0.18, x + 0.18, y - 0.14, y + 0.14, -9.0, 24.0, k, mesh.ALL) }
         for i in 0..18u32 { let z = -9.0 + 1.83 * i.to_f32()
@@ -629,11 +638,11 @@ fn nets(mut w: kit.World, l: city.Lot, mut r: m.Rng) {
     let left: u32 = 0
     let from: u32 = 0
     let bare: u32 = 0
-    let c = 0x33604au32
+    let c = 0x3f5a4cu32
     for i in 0..n {
         if left == 0 && bare == 0 { left = 3 + r.n(5)
             from = r.n(if tall > 4 { 3 } else { 1 })
-            c = [0x33604au32, 0x2e5642, 0x3b6a50, 0x2a4e3c][r.n(4).to_u64()] }
+            c = [0x3f5a4cu32, 0x3a5146, 0x486353, 0x35493e][r.n(4).to_u64()] }
         if left == 0 { bare -= 1
             continue }
         left -= 1

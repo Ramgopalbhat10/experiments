@@ -105,7 +105,7 @@ def jali():   # pierced stone: eight-pointed stars
     return k
 def shop(kind):   # looking in from the street in the evening: the room is built, stocked and lit, and its picture hung at the back of the shop
     k = Kit(2.70, 2.55); k.inside = kind; k.box(0, 2.7, 0, 2.55, 0, .001, 'photo'); return k
-for i_, n_ in enumerate(('cloth', 'pearls', 'shoes', 'books', 'attar', 'steelware')): U['shop_'+n_] = (lambda n_=n_: shop(n_))
+for i_, n_ in enumerate(('cloth', 'pearls', 'shoes', 'books', 'attar', 'steelware', 'darshini', 'bakery')): U['shop_'+n_] = (lambda n_=n_: shop(n_))
 ONE = '--one' in sys.argv
 if ONE: only = [a for a in only if not a.startswith('--')]
 if ONE:   # ---- in a process of its own: Blender, one opening at a time
@@ -270,6 +270,47 @@ if ONE:   # ---- in a process of its own: Blender, one opening at a time
                 for j in range(R.randrange(4, 15)): t = R.uniform(.012, .035); e = R.uniform(0, .02); c(x+e, x+.18+e, y, y+t-.001, -.72+e, -.42+e, m=lit(f'k{R.randrange(60)}', hue(), .5)); y += t
                 y = .42; x += .01
                 for j in range(R.randrange(4, 12)): t = R.uniform(.012, .035); e = R.uniform(0, .02); c(x+e, x+.18+e, y, y+t-.001, -1.08+e, -.78+e, m=lit(f'k{R.randrange(60)}', hue(), .5)); y += t
+        elif kind == 'darshini':   # stand-up tiffin room: steel counter, the coffee boiler, a tava under its hood, the board with the prices, high round tables to eat at
+            st = lit('ss', (.66, .66, .67), .30, 1.); br = lit('br', (.85, .60, .25), .28, 1.); tile = lit('tiles', (.80, .82, .80), .18); joint = lit('joint', (.42, .42, .40), .8); red = lit('red', (.55, .05, .04), .5); white = lit('white', (.86, .85, .80), .5); leaf = lit('leaf', (.10, .30, .05), .5); dark = lit('dark', (.05, .05, .05), .7)
+            for i in range(18): c(0, w, .15*i, .15*i+.004, -D, -D+.004, m=joint); c(.15*i, .15*i+.004, 0, h, -D, -D+.004, m=joint)
+            c(.10, w-.10, 1.86, 2.36, -D+.01, -D+.04, m=lit('board', (.06, .20, .10), .4)); c(.10, w-.10, 2.27, 2.36, -D+.04, -D+.045, m=lit('head', (.85, .60, .06), .4))
+            for q in range(3):
+                for j in range(6): x = .18+.82*q; y = 2.20-.055*j; e = x+R.uniform(.28, .46); c(x, e, y, y+.026, -D+.04, -D+.044, m=white); c(x+.56, x+.68, y, y+.026, -D+.04, -D+.044, m=lit('price', (.92, .72, .14), .5))
+            c(0, w, 0, .92, -1.55, -.95, m=st); c(0, w, .92, .96, -1.58, -.90, m=st); [c(.45*i-.004, .45*i+.004, .04, .90, -.95, -.944, m=dark) for i in range(1, 6)]; c(0, w, 0, .06, -.95, -.94, m=dark)
+            c(1.55, w, 1.30, 1.78, -D, -1.50, m=st); c(1.55, w, 1.24, 1.31, -D, -1.42, m=st); c(1.62, 2.55, .96, 1.02, -1.50, -1.02, m=dark); [rod((x, 1.02, -1.26), (x, 1.028, -1.26), .13, lit('dosa', (.62, .34, .10), .7), 24) for x in (1.84, 2.28)]
+            rod((.42, .96, -1.3), (.42, 1.44, -1.3), .16, br, 28); rod((.42, 1.44, -1.3), (.42, 1.52, -1.3), .10, br, 24); rod((.42, 1.10, -1.14), (.42, 1.10, -1.06), .012, br); rod((.42, 1.52, -1.3), (.42, 1.58, -1.3), .03, st)
+            for i in range(7):   # tumblers in their davaras, stacks of plates
+                x = .74+.105*i; rod((x, .96, -1.02), (x, .985, -1.02), .042, st, 16); rod((x, .975, -1.02), (x, 1.05, -1.02), .026, st, 14)
+            for i, n in ((0, 9), (1, 14), (2, 6)): [rod((.80+.26*i, .96+.014*j, -1.32), (.80+.26*i, .968+.014*j, -1.32), .105, st, 24) for j in range(n)]
+            for x, z in ((.62, -.42), (2.02, -.52)):   # a plate with idlis on one, a tumbler on the other
+                rod((x, 1.02, z), (x, 1.05, z), .30, st, 36); rod((x, 0, z), (x, 1.02, z), .028, st, 12); rod((x, 0, z), (x, .03, z), .20, st, 24); rod((x-.08, 1.05, z), (x-.08, 1.062, z), .11, st, 24); [rod((x-.08+.045*math.cos(a), 1.062, z+.045*math.sin(a)), (x-.08+.045*math.cos(a), 1.09, z+.045*math.sin(a)), .038, white, 16) for a in (0, 2.1, 4.2)]; rod((x+.14, 1.05, z+.04), (x+.14, 1.14, z+.04), .034, st, 16)
+            for i in range(26): a = R.uniform(0, 6.28); y = 1.55+R.uniform(0, .42); r = .05+.05*(2.0-y); rod((.10+r*math.cos(a), y, -.55+r*math.sin(a)), (.10+(r+.03)*math.cos(a), y+.12, -.55+(r+.03)*math.sin(a)), .018, lit('banana', (.80, .60, .06), .6), 8)
+            rod((.10, 1.98, -.55), (.10, h, -.55), .012, leaf); c(.02, .30, 0, .5, -.5, -.2, m=lit('crate', (.10, .22, .50), .6))
+        elif kind == 'bakery':   # Iyengar bakery: a glass counter of buns, puffs and cakes, jars of khara and biscuits, bread on the shelf, packets hung in strings
+            st = lit('ss', (.66, .66, .67), .3, 1.); pane = lit('pane', (.85, .95, .93), .03, 0, 0, 1.); crust = [lit(f'cr{i}', q, .55) for i, q in enumerate(((.46, .20, .05), (.58, .30, .08), (.38, .15, .04), (.66, .42, .14)))]; cream = lit('icing', (.88, .84, .76), .4); pink = lit('pink', (.80, .30, .36), .4); choc = lit('choc', (.10, .04, .02), .3)
+            def bun(x, y, z, r, m, flat=.62): n = 14; P = [(1., 0.), (1.04, .28), (.86, .62), (.5, .9), (.0, 1.)]; V = [(x+math.cos(math.tau*i/n)*a*r, y+b*r*flat, z+math.sin(math.tau*i/n)*a*r) for a, b in P for i in range(n)]; mesh(V, [(j*n+i, j*n+(i+1) % n, (j+1)*n+(i+1) % n, (j+1)*n+i) for j in range(4) for i in range(n)], m, True)
+            c(.05, w-.05, 0, .30, -1.05, -.30, m=lit('base', (.42, .10, .08), .35)); [c(.05, w-.05, y-.01, y, -1.0, -.36, m=st) for y in (.31, .60, .86)]; c(.05, w-.05, 1.12, 1.15, -1.08, -.26, m=st); [c(x, x+.02, .30, 1.12, -.32, -.30, m=st) for x in (.05, .92, 1.78, w-.07)]; rod((.1, 1.09, -.34), (w-.1, 1.09, -.34), .010, tube)
+            for y in (.31, .60, .86):
+                x = .16
+                while x < w-.18:
+                    k0 = R.randrange(5); n0 = R.randrange(3, 6)
+                    for i in range(n0):
+                        if x > w-.18: break
+                        for z in (-.46, -.62, -.78):
+                            if k0 < 2: bun(x, y, z, .058*R.uniform(.9, 1.08), R.choice(crust))
+                            elif k0 == 2: c(x-.05, x+.05, y, y+.045, z-.055, z+.055, m=crust[i % 4])
+                            elif k0 == 3: rod((x, y, z), (x, y+.075, z), .055, R.choice((cream, pink, choc)), 20); rod((x, y+.075, z), (x, y+.09, z), .014, lit('cherry', (.6, .02, .03), .2), 10)
+                            else: bun(x, y, z, .05, crust[3], 1.0)
+                        x += .125
+                    x += .04
+            for i in range(9): x = .20+.285*i; m = lit(f'k{i}', R.choice(((.72, .44, .08), (.62, .30, .06), (.80, .62, .26), (.46, .26, .08))), .8); rod((x, 1.15, -.62), (x, 1.36, -.62), .085, m, 20); rod((x, 1.36, -.62), (x, 1.40, -.62), .088, lit('lid', (.60, .04, .04), .4), 20)
+            def put(a, y, f, H, s):
+                if R.random() < .5: l = .24; slab(a+.01, y, f, l-.03, .13, .13, s, R.choice(crust)); return l
+                m = lit(f'pk{R.randrange(14)}', hue(.9, .7), .35); slab(a+.01, y, f, .15, R.uniform(.20, min(.28, H-.02)), .06, s, m); return .165
+            shelves(1.25, 2.30, 3, put)
+            for q in range(6):   # strings of chips and shampoo
+                x = .12+.49*q
+                for j in range(6): y = h-.06-.115*j; m = lit(f'st{q}', hue(.95, .7), .25); mesh([(x-.04, y-.10, -.12+.008*(j % 2)), (x+.04, y-.10, -.12), (x+.04, y, -.13), (x-.04, y, -.12)], [(0, 1, 2, 3)], m)
         else:
             st = lit('ss', (.72, .72, .73), .20, 1.); br = lit('br', (.85, .60, .25), .28, 1.); cu = lit('cu', (.85, .42, .25), .28, 1.)
             def pot(x, y, z, r, q, m):

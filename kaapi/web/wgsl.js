@@ -219,7 +219,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
     // vehicle glass: marked by a quarter alpha. See-through on what moves, dark from outside on what is built into the street
     if(wheels && c.a < .38){ ${alpha === 1 ? 'discard;' : ''} alb = ${alpha === 3 ? 'vec3f(.30,.27,.22)*ss(.35,.8,nz.g*.6+nz.b*.4)' : 'vec3f(.012,.015,.015)'}; rough = .04; met = 0.; nm = vec3f(0.,0.,1.); } ${alpha === 3 ? 'else { discard; }' : ''}
     ${alpha === 1 ? 'let dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who && L != HAIR){ c = vec4f(textureSampleLevel(tPAlb, sA, vUv, L, 0.).rgb, textureSampleLevel(tPAlb, sA, vUv, L, min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureSampleLevel(tPNrm, sA, vUv, L, 0.); rough = t.z; if(foliage){ alb = mix(alb, textureSampleLevel(tPAlb, sA, vUv, L, 3.).rgb*vCol.rgb, .55); } } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm = vec3f(nm.xy*.3, nm.z); }' : ''} }
-  else if(foliage){ let t = textureSample(tFol, sC, vUv); alb = t.rgb*vCol.rgb*1.15; if(vCol.r > vCol.g*1.12){ alb = vCol.rgb*vCol.rgb*clamp(.42+1.9*lum(t.rgb), .4, 1.1); } let dd = max(abs(ux),abs(uy))*vec2f(2048.,1024.); let lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
+  else if(foliage){ let t = textureSample(tFol, sC, vUv); alb = t.rgb*vCol.rgb*1.15; if(vUv.y < .5 && vCol.r > vCol.g*1.12){ alb = vCol.rgb*vCol.rgb*clamp(.42+1.9*lum(t.rgb), .4, 1.1); } let dd = max(abs(ux),abs(uy))*vec2f(2048.,2048.); let lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ let t = textureSample(tDecal, sC, vUv); alb = t.rgb*select(vCol.rgb, vec3f(1.), cloth); a = t.a; rough = .8; trans = select(0., .5, cloth); if(cloth){ let q = vUv*9.; let n0 = noise(q).r; let n1 = noise(q+vec2f(.012,0.)).r; let n2 = noise(q+vec2f(0.,.012)).r; nm = vec3f(vec2f(n1-n0,n2-n0)*.9, nm.z); alb *= .92+.16*n0; rough = .42; trans = .8; }
     if(!cloth){ let w = noise(vP.xz*.21+vP.y*.17); a *= ss(.30,.62,w.g*.6+w.b*.6)*.9; } }
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3f(.02); }
@@ -232,7 +232,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   else if(L==21 && cloth && metal){ // safety net: a weave too fine to see from afar, seams every so often, dust along its folds
     let w = noise(vUv*vec2f(.21,.11)+.3); let v2 = noise(vUv*vec2f(.9,.35)); let px = max(fwidth(vUv.x), fwidth(vUv.y)); let see = 1.-ss(.0012,.005,px); let th = abs(sin(vUv*3.14159/vec2f(.016,.013))); let hole = ss(.35,.62,min(th.x,th.y))*see;
     let seam = (1.-ss(.012,.03+px,abs(fract(vUv.y/1.95+.5)-.5)*1.95)) + (1.-ss(.012,.03+px,abs(fract(vUv.x/3.1+.5)-.5)*3.1)); alb = vCol.rgb*(.62+.62*w.g)*mix(vec3f(1.), vec3f(1.25,1.12,1.05), ss(.45,.75,v2.r)*.45); alb *= 1.-.28*min(seam,1.);
-    a = mix(.75, 1.-hole, see)+.4*min(seam,1.); rough = .8; trans = 1.; }
+    a = mix(.60, 1.-hole, see)+.4*min(seam,1.); rough = .8; trans = 1.; }
   else if(L==21){ rough = select(.66, .34, gloss); if(glass){ rough = .07; } if(gloss && metal){ met = .62; rough = .24+.10*nz.g; }   // brushed steel
     if(wear>.05){ let k = ss(.75-.5*wear,.95-.3*wear, nz.g*.7+nz.b*.4); alb = mix(alb, F.rev[RR].rgb*.5, k*.8); rough = mix(rough,.85,k); } }
   else {
@@ -268,7 +268,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
     if(abs(vN.y) < .6){ let h = vP.x+vP.z*.97;
       let s = noise(vec2f((h+(nz.b-.5)*.03)*.62, vP.y*.020)); let s2 = noise(vec2f(h*.055+.3, .4)); let s3 = noise(vec2f(h,vP.y)*.42);
       let thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; var k = ss(0.,.42, g*1.22-thr)*(.45+.35*s.b)*(.35+.65*ss(.38,.62,noise(vec2f(h*.06+.8,vP.y*.05+.3)).g)); k = max(k, ss(.80,1.02,g+(s3.g-.5)*.30)*.42);
-      let foot = ss(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ let r1 = noise(vec2f(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } k = max(k, foot);
+      let foot = ss(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ let r1 = noise(vec2f(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } if(wear > .088 && wear < .1){ k *= .30; } k = max(k, foot);
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ let s = noise(vP.xz*.043); let s2 = noise(vP.zx*.23+.2); let k = ss(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3f(1.05), vec3f(.62,.59,.55), k*select(.75,.62,floorF)); rough = mix(rough, .92, k*.4); }
   }
@@ -439,7 +439,7 @@ fn s(u: vec2f) -> vec3f { var c = C(u).rgb; if(FIRST){ c = min(c, vec3f(90.)); c
 export const UP = COMMON + POST + FULL + `
 @fragment fn fs(v: Q) -> @location(0) vec4f { let p = 1./vec2f(textureDimensions(tC)); var c = vec3f(0.); for(var i=-1;i<=1;i++){ for(var j=-1;j<=1;j++){ c += C(v.uv+vec2f(f32(i),f32(j))*p).rgb*f32((2-abs(i))*(2-abs(j))); } } return vec4f(c/16.*.9, 1.); }`;
 export const EXPO = COMMON + POST + FULL + `
-@fragment fn fs(v: Q) -> @location(0) vec4f { var s = 0.; var w = 0.; for(var i=0;i<8;i++){ for(var j=0;j<6;j++){ let u = (vec2f(f32(i),f32(j))+.5)/vec2f(8.,6.); let g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(C(u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } } let L = exp2(s/w); var t = clamp(.30/L, .62, 3.); t = mix(1., t, .72); let p = textureSampleLevel(tB, sL, vec2f(.5), 0.).r; return vec4f(select(mix(p, t, F.post.y), t, F.post.y >= 1. || p <= 0.), 0., 0., 1.); }`;
+@fragment fn fs(v: Q) -> @location(0) vec4f { var s = 0.; var w = 0.; for(var i=0;i<8;i++){ for(var j=0;j<6;j++){ let u = (vec2f(f32(i),f32(j))+.5)/vec2f(8.,6.); let g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(C(u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } } let L = exp2(s/w); var t = clamp(.30/L, .62, 3.); t = mix(1., t, .62); let p = textureSampleLevel(tB, sL, vec2f(.5), 0.).r; return vec4f(select(mix(p, t, F.post.y), t, F.post.y >= 1. || p <= 0.), 0., 0., 1.); }`;
 
 export const FINAL = COMMON + POST + FULL + `
 // filmic curve (RRT+ODT fit by Stephen Hill), then a print-like S: deep shade, white whites
