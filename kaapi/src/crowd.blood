@@ -51,6 +51,7 @@ pub struct Actor {
     pub say: bool = false
     pub gait: u32 = 0, pub mode: u32 = 0, pub f0: f32 = 0.0, pub sweep: f32 = 0.0, pub rest: f32 = 0.0
     pub to: m.V3 = m.V3 {}, pub back: bool = false, pub bow: f32 = 0.0, pub dodge: f32 = 0.0, pub speed: f32 = 0.0
+    pub slip: f32 = 0.0, pub stuck: f32 = 0.0     // turned along the side of a standing car to get round it, and for how long
     // the body
     pub vel: m.V3 = m.V3 {}, pub tilt: m.V3 = m.V3 {}, pub tv: m.V3 = m.V3 {}, pub hit: f32 = 0.0, pub cross: f32 = 0.0
     pub hy: f32 = 0.0, pub hp: f32 = 0.0, pub hv: f32 = 0.0, pub hw: f32 = 0.0, pub ey: f32 = 0.0, pub ep: f32 = 0.0, pub blink: f32 = 0.0, pub glance: f32 = 0.0
@@ -276,6 +277,7 @@ priv fn walk(mut a: Actor, s: folk.Set, block: bool, dt: f32) {
         let off = rel.dot(side)
         let line = a.bow * std.f32.sin((along / len).clamp(0.0, 1.0) * std.f32.PI) + a.dodge
         let want = head + ((line - off) * 0.9).clamp(-0.75, 0.75)
+        if a.slip != 0.0 { want = head + a.slip }
         let turn = m.wrap(want - a.face)
         let w = (turn * 3.0).clamp(-1.7, 1.7) * (if a.mode == HALT { 0.3 } else { 1.0 })
         a.face += w * dt
@@ -423,12 +425,31 @@ pub fn live(mut v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, s: f
                         let l = e.dot(left)
                         if f > 0.1 && f < 2.4 && l.abs() < 0.75 { want += (if l > 0.0 { -1.0f32 } else { 1.0 }) * (0.95 - l.abs()) }
                     }
+                    let slip = 0.0f32
+                    let on = if a.back { a.home.sub(a.to) } else { a.to.sub(a.home) }
+                    let head = std.f32.atan2(on.x, on.z)
+                    let go = m.v(std.f32.sin(head), 0.0, std.f32.cos(head))
                     for c in cars {
                         let e = c.now.sub(a.now)
-                        let f = e.dot(ahead)
-                        let l = e.dot(left)
-                        if f > -0.5 && f < 3.2 && l.abs() < 1.7 { block = true }
+                        if e.x.abs() + e.z.abs() > 11.0 { continue }
+                        if c.v > 0.5 { let f = e.dot(ahead)
+                            let l = e.dot(left)
+                            if f > -0.5 && f < 3.2 && l.abs() < 1.7 { block = true }
+                            continue }
+                        // one that stands is gone round, by whichever end of it is nearer
+                        let q = traffic.size(c.fig)
+                        let cf = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+                        let p = go.mul(0.75).sub(e)
+                        if p.dot(cf).abs() < q[0] * 0.5 + 0.24 && (p.x * cf.z - p.z * cf.x).abs() < q[1] * 0.5 + 0.24 {
+                            let k = if e.dot(cf) < 0.0 { 1.0f32 } else { -1.0 }
+                            let t = m.wrap(std.f32.atan2(cf.x * k, cf.z * k) - head)
+                            if a.slip * t < 0.0 && a.slip.abs() > 0.3 { t = m.wrap(t + std.f32.PI) }
+                            slip = t }
                     }
+                    a.slip = slip
+                    a.stuck = if slip != 0.0 { a.stuck + dt } else { (a.stuck - dt).max(0.0) }
+                    if a.stuck > 9.0 { a.stuck = 0.0
+                        a.back = !a.back }
                     let f = d.dot(ahead)
                     let l = d.dot(left)
                     if level && f > 0.0 && f < 3.4 && l.abs() < 0.9 { want += (if l > 0.0 { -1.0f32 } else { 1.0 }) * (1.1 - l.abs())
@@ -436,7 +457,8 @@ pub fn live(mut v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, s: f
                     a.dodge += (want.clamp(-0.9, 0.9) - a.dodge) * m.ease(3.5, dt)
                 }
                 if block && a.wait_out(dt) { block = false }
-                if a.loose <= 0.0 { walk(mut a, s, block, dt) } else { a.mode = STILL
+                if a.loose <= 0.0 { walk(mut a, s, block, dt)
+                    beside(mut a, cars) } else { a.mode = STILL
                     a.rest = 0.4
                     a.speed = 0.0 }
                 see = a.now.add(ahead.mul(6.0)).add(m.v(0.0, 1.3, 0.0))
@@ -561,6 +583,22 @@ pub fn live(mut v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, s: f
     what
 }
 /// Blocked, but not for ever: after a second and a half they push on.
+/// Nobody walks through a car: whoever would be in one is beside it.
+priv fn beside(mut a: Actor, cars: Vec<traffic.Car>) {
+    for c in cars {
+        let e = a.now.sub(c.now)
+        if e.x.abs() + e.z.abs() > 9.0 { continue }
+        let q = traffic.size(c.fig)
+        let hl = q[0] * 0.5 + 0.20
+        let hw = q[1] * 0.5 + 0.20
+        let f = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+        let r = m.v(f.z, 0.0, -f.x)
+        let x = e.dot(r)
+        let z = e.dot(f)
+        if x.abs() >= hw || z.abs() >= hl { continue }
+        if hw - x.abs() < hl - z.abs() { a.now = a.now.mad(r, (if x < 0.0 { -hw } else { hw }) - x) } else { a.now = a.now.mad(f, (if z < 0.0 { -hl } else { hl }) - z) }
+    }
+}
 priv fn Actor.wait_out(mut a: Actor, dt: f32) -> bool {
     a.ball = if a.speed < 0.1 { a.ball + dt } else { 0.0 }
     a.ball > 1.6
@@ -673,7 +711,9 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Ve
         if a.role == BAT && lod < 3 { hold_bat(mut me, mut s, a, f) }
         if a.brolly > 0 && far < 75.0 { umbrella(mut me, mut s, a, f, clock) }
         if a.fig == folk.GUARD && took > 0.0 { accept(mut me, mut s, a, f, gift, took) }
-        if lod < 3 { props(mut me, s, a, f)
+        if lod < 3 { let shut = match a.role { CALL => 0.50f32, TEXT | FILM => 0.40, CHAI => 0.55, KITE => 0.9, _ => 0.0 }
+            if shut > 0.0 && a.brolly == 0 { s.fist(a.fig, 20, shut) }
+            props(mut me, s, a, f)
             if a.pack > 0 { pack(mut me, s, a, f) } }
         s.done(a.fig)
         let hangs = lod == 0 && s.fl[s.tress(a.fig)] > 0.0
@@ -728,7 +768,8 @@ priv fn aboard(mut s: folk.Set, a: Actor, c: traffic.Car) -> mesh.Fr {
         let arm: u64 = if i == 0 { folk.ARM_L } else { folk.ARM_R }
         // the wrist sits behind and above what the fingers go round
         s.reach(arm, w.add(m.v(0.0, 0.045, -0.075)), 1.0)
-        s.lay(a.fig, arm + 2, m.v(-0.10 * x, -0.30, 1.0), m.v(0.0, -1.0, -0.30), 1.0) } }
+        s.lay(a.fig, arm + 2, m.v(-0.10 * x, -0.30, 1.0), m.v(0.0, -1.0, -0.30), 1.0)
+        s.fist(a.fig, arm + 2, 0.9) } }
     f
 }
 
@@ -820,11 +861,14 @@ priv fn accept(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr, gift: m
     let home = m.v(-0.10, 1.12, 0.30)
     let back = std.f32.smoothstep(1.0, 1.9, took)
     let k = std.f32.smoothstep(0.0, 0.8, took)
-    s.reach(folk.ARM_R, out.lerp(home, back), k * 0.98)
+    // the wrist stops short of it and to one side, so the palm meets the steel
+    s.reach(folk.ARM_R, out.add(m.v(-0.07, 0.0, -0.067)).lerp(home, back), k * 0.98)
     s.lay(a.fig, 20, m.v(0.35, 0.05, 1.0), m.v(1.0, 0.0, -0.3), k * 0.9)
+    s.fist(a.fig, 20, 0.10 + 0.42 * std.f32.smoothstep(0.55, 1.0, took))
     // the other hand comes up under it
     let k2 = std.f32.smoothstep(0.7, 1.7, took)
-    s.reach(folk.ARM_L, home.add(m.v(0.10, -0.12, 0.02)), k2 * 0.95)
+    s.reach(folk.ARM_L, home.add(m.v(0.13, -0.155, 0.007)), k2 * 0.95)
+    s.lay(a.fig, 17, m.v(-0.7, 0.1, 0.7), m.v(0.0, 1.0, 0.15), k2)
     if took >= 1.0 {
         let g = world(s, a, f, 20)
         let u = m.v(0.0, 1.0, 0.0).mad(f.n, 0.12).norm()
@@ -839,12 +883,13 @@ priv fn umbrella(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr, clock
     let to = m.v(sh.x * 0.62, sh.y - 0.16, sh.z + 0.25)
     s.reach(folk.ARM_R, to, 1.0)
     s.lay(a.fig, 20, m.v(0.75, 0.30, 0.60), m.v(0.45, -0.10, -0.85), 0.9)
+    s.fist(a.fig, 20, 0.95)
     let g = world(s, a, f, 20)
     let own = a.home.x * 1.7 + a.home.z
     let sw = std.f32.sin(clock * 1.3 + own) * 0.03
     let u = m.v(0.10 + sw, 1.0, -0.13 + std.f32.sin(clock * 0.9 + own * 2.0) * 0.02).mad(f.n, 0.10).norm()
     let n = f.n.mad(u, -f.n.dot(u)).norm()
-    let q = mesh.Fr { o: g.o, r: u.cross(n), u, n }
+    let q = mesh.Fr { o: g.o.mad(g.n, 0.012), r: u.cross(n), u, n }
     let steel = kit.plain(0x8a8e92, mesh.GLOSS)
     me.rod(q.at(0.0, -0.10, 0.0), q.at(0.0, 0.80, 0.0), 0.0055, 0.0055, 6, steel)
     me.rod(q.at(0.0, -0.17, 0.0), q.at(0.0, -0.05, 0.0), 0.013, 0.013, 8, kit.plain(0x18181a, 0))
@@ -884,7 +929,9 @@ priv fn hold_bat(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr) {
     let d = arm.mul(0.75).mad(two.mul(1.0 / two.len().max(0.03)), 0.65).norm()
     // the top hand is brought to the handle, not the handle to the hand
     let g = s.grip(a.fig, 20)
-    s.reach(folk.ARM_L, g.o.mad(d, -0.095).mad(g.n, -0.03).add(l.sub(s.grip(a.fig, 17).o)), 1.0)
+    s.reach(folk.ARM_L, g.o.mad(d, -0.095).add(l.sub(s.grip(a.fig, 17).o)), 1.0)
+    s.fist(a.fig, 20, 0.9)
+    s.fist(a.fig, 17, 0.9)
     let g2 = world(s, a, f, 20)
     let dw = f.dir(d)
     let w = dw.cross(f.r).norm()

@@ -381,12 +381,12 @@ pub fn Set.step(mut s: Set, a: u64, to: m.V3, k: f32) {
     s.turn[a + 2] = mesh.Fr { o, ..f }
     s.turn[a + 3] = mesh.Fr { o: o.add(b.o.sub(f.o)), ..b }
 }
-/// Which way a hand's fingers and palm look at rest.
+/// Which way a hand's fingers and palm look at rest: the palm is the side the fingers and the thumb close to.
 priv fn palm(s: Set, fig: u32, i: u64) -> (m.V3, m.V3) {
     let l = i == 17
     let f = s.rest(fig, if l { 29 } else { 30 }).sub(s.rest(fig, i)).norm()
     let a = s.rest(fig, if l { 23 } else { 24 }).sub(s.rest(fig, if l { 35 } else { 36 }))
-    (f, (if l { a.cross(f) } else { f.cross(a) }).norm())
+    (f, (if l { f.cross(a) } else { a.cross(f) }).norm())
 }
 /// Lay hand `i` (17 left, 20 right) with its fingers along `f` and its palm towards `n`.
 pub fn Set.lay(mut s: Set, fig: u32, i: u64, f: m.V3, n: m.V3, k: f32) {
@@ -398,13 +398,37 @@ pub fn Set.lay(mut s: Set, fig: u32, i: u64, f: m.V3, n: m.V3, k: f32) {
     let want = n.mad(ff, -n.dot(ff)).norm()
     aim(mut s, i, n1, n1.lerp(want, k))
 }
+/// Close hand `i` by `k`: 1 a fist round something thin, less for something thicker. Whatever the clip did with the fingers is forgotten.
+pub fn Set.fist(mut s: Set, fig: u32, i: u64, k: f32) {
+    let (f0, n0) = palm(s, fig, i)
+    let h = s.turn[i]
+    let o0 = s.rest(fig, i)
+    let ax = h.dir(f0.cross(n0)).norm()
+    let side = if i == 17 { 0u64 } else { 1 }
+    for q in 0..5u64 {
+        let first = 23 + q * 6 + side
+        for j in 0..3u64 { let b = first + j * 2
+            s.turn[b] = mesh.Fr { o: h.o.add(h.dir(s.rest(fig, b).sub(o0))), ..h } }
+        for j in 0..3u64 {
+            // the thumb only folds in over the others
+            let a = (if q == 4 { [0.10f32, 0.35, 0.55][j] } else { [1.10f32, 1.45, 0.85][j] }) * k
+            let sn = std.f32.sin(a)
+            let cs = std.f32.cos(a)
+            let p = s.turn[first + j * 2].o
+            for z in j..3u64 { let b = first + z * 2
+                let g = swung(s.turn[b], ax, sn, cs)
+                g.o = p.add(rot(g.o.sub(p), ax, sn, cs))
+                s.turn[b] = g }
+        }
+    }
+}
 /// The grip of hand `i` as posed: origin in the palm, up across it towards the forefinger, n out of the palm.
 pub fn Set.grip(s: Set, fig: u32, i: u64) -> mesh.Fr {
     let (f0, n0) = palm(s, fig, i)
     let g = s.turn[i]
     let f = g.dir(f0)
     let n = g.dir(n0)
-    let u = if i == 17 { f.cross(n) } else { n.cross(f) }
+    let u = if i == 17 { n.cross(f) } else { f.cross(n) }
     mesh.Fr { o: g.o.mad(f, 0.085).mad(n, 0.022), r: u.cross(n), u, n }
 }
 

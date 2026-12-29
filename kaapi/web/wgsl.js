@@ -439,7 +439,7 @@ fn s(u: vec2f) -> vec3f { var c = C(u).rgb; if(FIRST){ c = min(c, vec3f(90.)); c
 export const UP = COMMON + POST + FULL + `
 @fragment fn fs(v: Q) -> @location(0) vec4f { let p = 1./vec2f(textureDimensions(tC)); var c = vec3f(0.); for(var i=-1;i<=1;i++){ for(var j=-1;j<=1;j++){ c += C(v.uv+vec2f(f32(i),f32(j))*p).rgb*f32((2-abs(i))*(2-abs(j))); } } return vec4f(c/16.*.9, 1.); }`;
 export const EXPO = COMMON + POST + FULL + `
-@fragment fn fs(v: Q) -> @location(0) vec4f { var s = 0.; var w = 0.; for(var i=0;i<8;i++){ for(var j=0;j<6;j++){ let u = (vec2f(f32(i),f32(j))+.5)/vec2f(8.,6.); let g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(C(u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } } let L = exp2(s/w); var t = clamp(.30/L, .62, 3.); t = mix(1., t, .62); let p = textureSampleLevel(tB, sL, vec2f(.5), 0.).r; return vec4f(select(mix(p, t, F.post.y), t, F.post.y >= 1. || p <= 0.), 0., 0., 1.); }`;
+@fragment fn fs(v: Q) -> @location(0) vec4f { var s = 0.; var w = 0.; for(var i=0;i<8;i++){ for(var j=0;j<6;j++){ let u = (vec2f(f32(i),f32(j))+.5)/vec2f(8.,6.); let g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(C(u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } } let L = exp2(s/w); var t = clamp(.30/L, .5, 3.); t = mix(1., t, select(.62, .92, t < 1.)); let p = textureSampleLevel(tB, sL, vec2f(.5), 0.).r; return vec4f(select(mix(p, t, F.post.y), t, F.post.y >= 1. || p <= 0.), 0., 0., 1.); }`;
 
 export const FINAL = COMMON + POST + FULL + `
 // filmic curve (RRT+ODT fit by Stephen Hill), then a print-like S: deep shade, white whites

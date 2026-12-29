@@ -161,15 +161,15 @@ pub fn plumbing(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, lod: u32, mut 
     let y0 = 0.0f32
     for q in 0..(if wid > 7.0 { 2u32 } else { 1 }) {
         let px = if q == 0 { r.r(0.12, 0.35) } else { wid - r.r(0.15, 0.9) }
-        let c = [0xb4b0a4u32, 0x8b8880, 0x7a4a34, 0x5f6a70][r.n(4).to_u64()]
-        let k = if c == 0x7a4a34 { mesh.Mat { wear: 0, ..kit.mat(kit.RUST, 0xffffff) } } else { kit.plain(c, mesh.GLOSS) }
+        let c = [0x9c988cu32, 0x77746c, 0x7a4a34, 0x545e64][r.n(4).to_u64()]
+        let k = if c == 0x7a4a34 { mesh.Mat { wear: 0, ..kit.mat(kit.RUST, 0xffffff) } } else { mesh.Mat { wear: 110, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) } }
         w.me.rod(f.at(px, y0, 0.09), f.at(px, top - 0.05, 0.09), 0.052, 0.052, if lod == 0 { 9 } else { 5 }, k)
         if lod == 0 { for i in 0..(top / 1.9).to_u32() { 
             let y = 0.7 + 1.9 * i.to_f32()
             w.me.rod(f.at(px, y, 0.09), f.at(px, y + 0.09, 0.09), 0.064, 0.064, 9, k)
             w.me.box(f, px - 0.085, px + 0.085, y + 0.02, y + 0.06, 0.0, 0.10, kit.metal(0x6a625a), mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
         } }
-        if r.chance(0.5) { w.me.rod(f.at(px + 0.14, y0, 0.04), f.at(px + 0.14, top - 0.2, 0.04), 0.016, 0.016, 5, kit.plain(0x9a968c, mesh.GLOSS)) }
+        if r.chance(0.5) { w.me.rod(f.at(px + 0.14, y0, 0.04), f.at(px + 0.14, top - 0.2, 0.04), 0.016, 0.016, 5, kit.plain(0x66635a, 0)) }
     }
     if lod > 0 { return }
     for q in 0..4u32 { w.me.wire(f.at(0.0, top - 1.0 - 0.10 * q.to_f32(), 0.05), f.at(wid, top - 1.05 - 0.16 * q.to_f32(), 0.05), r.r(0.08, 0.35), r.r(0.007, 0.013), 8, kit.plain(0x1c1b1a, 0)) }

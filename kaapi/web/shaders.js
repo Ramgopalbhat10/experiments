@@ -362,7 +362,7 @@ void main(){ vec3 c = s(vec2(0))*.125 + (s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,
 export const UP_FS = COMMON + `in vec2 vUv; uniform sampler2D uC; uniform vec4 uP; layout(location=0) out vec4 o;
 void main(){ vec3 c = vec3(0); for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) c += texture(uC, vUv+vec2(i,j)*uP.xy).rgb*float((2-abs(i))*(2-abs(j))); o = vec4(c/16.*uP.z, 1.); }`;
 export const EXPO_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uPrev; uniform float uK; layout(location=0) out vec4 o;
-void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(texture(uC,u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } float L = exp2(s/w); float t = clamp(.30/L, .62, 3.); t = mix(1., t, .62); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
+void main(){ float s = 0., w = 0.; for(int i=0;i<8;i++) for(int j=0;j<6;j++){ vec2 u = (vec2(i,j)+.5)/vec2(8.,6.); float g = (1.-.5*length(u-.5))*(1.3-.6*u.y); s += log2(clamp(lum(texture(uC,u).rgb),.004,.9))*g; /* the sky may blaze: the eye looks at the street */ w += g; } float L = exp2(s/w); float t = clamp(.30/L, .5, 3.); t = mix(1., t, t < 1. ? .92 : .62); float p = texture(uPrev, vec2(.5)).r; o = vec4(uK >= 1. || p <= 0. ? t : mix(p, t, uK), 0., 0., 1.); }`;
 
 export const FINAL_FS = COMMON + `in vec2 vUv; uniform sampler2D uC, uBloom, uExp; uniform vec4 uFx; layout(location=0) out vec4 o;
 // filmic curve (RRT+ODT fit by Stephen Hill), then a print-like S: deep shade, white whites

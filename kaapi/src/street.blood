@@ -30,7 +30,7 @@ fn poles(mut w: kit.World, x: f32, z0: f32, z1: f32, mut r: m.Rng) {
 }
 /// A bus stop of the kind the city puts up: steel posts, a bowed roof, a bench of rods, an advertisement at one end.
 fn shelter(mut w: kit.World, f: mesh.Fr, wid: f32, ad: u32) {
-    let k = kit.metal(0xb4b8bc)
+    let k = mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(0x5c6468) }
     let blue = mesh.Mat { wear: 60, reveal: kit.RUST, ..kit.metal(0x2c5c94) }
     for x in [-wid * 0.5, 0.0, wid * 0.5] { w.me.rod(f.at(x, 0.0, -0.9), f.at(x, 2.55, -0.9), 0.045, 0.045, 10, k)
         w.me.rod(f.at(x, 2.5, -0.95), f.at(x, 2.85, 0.75), 0.035, 0.035, 8, k)

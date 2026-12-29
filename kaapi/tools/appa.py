@@ -24,6 +24,7 @@ while nx_:
     if len(ring) < 3 or y != s: continue
     R = V[ring].copy(); R[:, 6] = 1.545+(R[:, 0]-R[:, 0].mean())*.8; R[:, 7] = .60-(R[:, 1]-R[:, 1].mean())*.5; m = R.mean(0); near = R[np.argmin(np.linalg.norm(R[:, :3]-m[:3], axis=1))]; m[9:] = near[9:]; m[3:6] = [0, .15, .985]; R[:, 3:6] = R[:, 3:6]*.5+np.array([0, .1, .5]); R[:, 3:6] /= np.linalg.norm(R[:, 3:6], axis=1)[:, None]; b0 = len(V)+sum(len(a_) for a_ in add); add.append(np.vstack([R, m[None]])); n_ = len(R); new += [[b0+(k+1) % n_, b0+k, b0+n_] for k in range(n_)]; print('closed a hole of', n_, 'edges', R[:, :3].min(0).round(3), R[:, :3].max(0).round(3))
 if new: V = np.vstack([V]+add).astype(np.float32); F = np.vstack([F[:p0['nf']], np.array(new, np.uint32), F[p0['nf']:]]); [q_.update(f0=q_['f0']+len(new)) for q_ in J['parts'][1:]]; p0['nf'] += len(new); V.tofile(D+'.v')
+J['tint'] = [.31, .31, .32]
 F.astype(np.uint32).tofile(D+'.f'); json.dump(J, open(D+'.json', 'w'))
 lin = lambda c: np.where(c <= .04045, c/12.92, ((np.maximum(c, 0)+.055)/1.055)**2.4); srgb = lambda c: np.where(c <= .0031308, c*12.92, 1.055*np.maximum(c, 1e-9)**(1/2.4)-.055)
 im = Image.open(D+'.first_c0.png').convert('RGBA'); A = np.asarray(im).astype(float)/255; n = A.shape[0]; yy, xx = np.mgrid[:n, :n]/n; c = A[..., :3]; l = c.mean(-1); skin = np.clip((c[..., 0]-c[..., 2]-.10)/.08, 0, 1); skin = np.clip(gaussian_filter(skin, 1.2)*1.6, 0, 1)
@@ -39,3 +40,46 @@ A[..., :3] = np.clip(srgb(np.clip(C, 0, 1)), 0, 1); Image.fromarray((A*255+.5).a
 im = Image.open(D+'.first_c1.png').convert('RGBA'); A = np.asarray(im).astype(float)/255; C = lin(A[..., :3]); L = C.mean(-1); ch = C/np.maximum(L, 1e-4)[..., None]; cheek = (yy > .22) & (yy < .30) & (np.abs(np.abs(xx-.5)-.13) < .04); m = np.median(ch[cheek], 0); l0 = np.median(L[cheek])
 sk = np.clip((A[..., 0]-A[..., 2]-.09)/.07, 0, 1)*(yy < .55); lips = np.exp(-(((xx-.5)/.075)**4+((yy-.325)/.032)**4)); w = gaussian_filter(sk, 1.5)*(1-lips); red = np.clip((ch[..., 0]-m[0])/.12, 0, 1); w = w*red
 C2 = m*L[..., None]*(np.where(L > l0*1.25, (l0*1.25/np.maximum(L, 1e-4))**.6, 1.))[..., None]; C = C*(1-.85*w[..., None])+C2*.85*w[..., None]; A[..., :3] = srgb(np.clip(C, 0, 1)); Image.fromarray((A*255+.5).astype(np.uint8), 'RGBA').save(D+'_c1.png'); print('guard', len(F), 'triangles, tie', gone, 'cheeks', srgb(m*l0).round(2))
+# sixty-odd years on that face: brows and moustache hair by hair, two days of white stubble, lines on the forehead and beside eyes and mouth, sun on the skin
+if not os.path.exists(D+'.first_n1.png'): shutil.copy(D+'_n1.png', D+'.first_n1.png')
+R = np.random.default_rng(7); Z = 4; H = {}
+def strokes(name, where, count, length, lean, width=1):
+    """hairs whose roots fall where `where(u, v)` allows (0..1), `lean(u, v)` their direction"""
+    im = Image.new('L', (n*Z, n*Z)); d = ImageDraw.Draw(im); done = 0
+    while done < count:
+        u, v = R.uniform(.27, .73, 4096), R.uniform(.12, .42, 4096); k = R.uniform(size=4096) < where(u, v)
+        for a, b in zip(u[k], v[k]):
+            t = lean(a, b)+R.normal(0, .28); q = length*R.uniform(.5, 1.2); s = R.uniform(-.5, .5); p = [(a, b), (a+np.sin(t)*q*.5, b+np.cos(t)*q*.5), (a+np.sin(t+s)*q, b+np.cos(t+s)*q)]
+            d.line([(x*n*Z, y*n*Z) for x, y in p], fill=int(R.uniform(150, 255)), width=width); done += 1
+            if done >= count: break
+    H[name] = np.asarray(im.resize((n, n), Image.BOX)).astype(float)/255
+box = lambda x, a, b, s: 1/(1+np.exp(-(x-a)/s))/(1+np.exp((x-b)/s))
+lip = lambda u, v: np.exp(-(((u-.5)/.052)**4+((v-.328)/.016)**4)); sg = lambda u: np.sign(u-.5); au = lambda u: np.abs(u-.5)
+arch = lambda u: .2035-.010*np.sin(np.clip((au(u)-.028)/.075, 0, 1)*2.2)+.004*(au(u) > .09)
+brow = lambda u, v: box(au(u), .030, .102, .004)*np.exp(-((v-arch(u))/(.0062-.03*np.clip(au(u)-.07, 0, .1)))**2)
+tash = lambda u, v: box(au(u), .004, .060, .003)*np.exp(-((v-(.309+.012*(au(u)/.055)**2))/.0088)**2)
+beard = lambda u, v: np.clip(box(v, .312+.10*np.clip(.16-au(u), 0, .2)*(au(u) > .062), .400, .006)*box(au(u), -.1, .185, .010)+box(au(u), .165, .200, .006)*box(v, .25, .33, .010), 0, 1)*(1-lip(u, v))*(au(u)+(v > .335)*.2 > .058)
+strokes('brow', brow, 900, .011, lambda u, v: sg(u)*1.25); strokes('browg', brow, 260, .012, lambda u, v: sg(u)*1.2)
+strokes('tash', tash, 1700, .013, lambda u, v: sg(u)*(.25+9*au(u))); strokes('tashg', tash, 800, .013, lambda u, v: sg(u)*(.25+9*au(u)))
+strokes('beard', beard, 5200, .0042, lambda u, v: sg(u)*.5); strokes('beardd', beard, 2600, .0040, lambda u, v: sg(u)*.5)
+def crease(pts, w):                                                                    # a line pressed into the skin: how deep, by how far off
+    im = Image.new('L', (n*Z, n*Z)); ImageDraw.Draw(im).line([(x*n*Z, y*n*Z) for x, y in pts], fill=255, width=max(2, int(w*Z)), joint='curve'); return gaussian_filter(np.asarray(im.resize((n, n), Image.BOX)).astype(float)/255, w*.55)
+dent = np.zeros((n, n)); t = np.linspace(-1, 1, 40)
+for y0, w, a in ((.158, 2.0, .7), (.169, 2.4, 1.), (.181, 2.2, .8)): dent = np.maximum(dent, a*crease([(.5+q*(.070+.01*R.uniform()), y0+.004*np.cos(q*3)+.0012*np.sin(q*11+y0*900)) for q in t], w))
+for s in (-1, 1):
+    dent = np.maximum(dent, 1.1*crease([(.5+s*(.040+.030*q+.004*np.sin(q*3)), .282+.052*q) for q in (t+1)/2], 3.2))                        # nose to mouth
+    dent = np.maximum(dent, .8*crease([(.5+s*(.036+.050*q), .247+.010*np.sin(q*2.6)) for q in (t+1)/2], 2.4))                              # under the eye
+    dent = np.maximum(dent, .8*crease([(.5+s*.0125, .190+.016*q) for q in (t+1)/2], 2.0))                                                  # between the brows
+    for a in (-.35, 0., .38): dent = np.maximum(dent, .65*crease([(.5+s*(.113+.028*q), .230+a*(.012+.026*q)) for q in (t+1)/2], 1.6))       # crow's feet
+A = np.asarray(Image.open(D+'_c1.png').convert('RGBA')).astype(float)/255; C = lin(A[..., :3]); face = gaussian_filter(((au(xx) < .235) & (yy > .14) & (yy < .47)).astype(float), 8)*gaussian_filter((C[..., 0] > C[..., 2]*1.25).astype(float), 1)
+g = C.mean(-1, keepdims=True); C = C*(1-face[..., None])+(g+(C-g)*.90)*np.array([.80, .80, .84])*face[..., None]                              # darker, less orange
+mott = gaussian_filter(R.normal(size=(n, n)), 9); mott /= mott.std(); fine = gaussian_filter(R.normal(size=(n, n)), 1.1); fine /= fine.std(); C *= 1+face[..., None]*(.055*mott+.045*fine)[..., None]
+spots = gaussian_filter((R.uniform(size=(n, n)) > .9994).astype(float), 1.6)*9; C *= 1-.35*np.clip(spots, 0, 1)[..., None]*face[..., None]
+eye = np.exp(-(((au(xx)-.067)/.045)**2+((yy-.243)/.016)**2)); C *= 1-.24*eye[..., None]*np.array([.8, 1., .95]); C *= 1-.30*np.clip(dent, 0, 1)[..., None]*face[..., None]
+low = beard(xx, yy); C = C*(1-.20*low[..., None])+np.array([.115, .118, .122])*.20*low[..., None]*1.15
+old = tash(xx, yy); C *= 1-.0*old[..., None]; under = np.clip(brow(xx, yy)*.55+old*.75, 0, .8)[..., None]; C = C*(1-under)+np.array([.030, .024, .020])*under
+for k_, col, a in (('beardd', (.035, .030, .027), .55), ('beard', (.36, .36, .36), .62), ('brow', (.014, .012, .011), .95), ('browg', (.24, .24, .24), .45), ('tash', (.013, .011, .010), .95), ('tashg', (.27, .27, .265), .55)): m_ = np.clip(H[k_]*a, 0, 1)[..., None]; C = C*(1-m_)+np.array(col)*m_
+A[..., :3] = srgb(np.clip(C, 0, 1)); Image.fromarray((np.clip(A, 0, 1)*255+.5).astype(np.uint8), 'RGBA').save(D+'_c1.png')
+N = np.asarray(Image.open(D+'.first_n1.png').convert('RGBA')).astype(float); pore = gaussian_filter(R.normal(size=(n, n)), .8)-gaussian_filter(R.normal(size=(n, n)), 2.0); pore /= pore.std()
+h = (-1.9*dent+.10*pore+.5*(H['tash']+H['tashg']+H['brow']+H['browg'])+.10*(H['beard']+H['beardd']))*face; gy, gx = np.gradient(h); N[..., 0] = np.clip(N[..., 0]-gx*127, 6, 250); N[..., 1] = np.clip(N[..., 1]+gy*127, 6, 250)
+Image.fromarray(N.astype(np.uint8), 'RGBA').save(D+'_n1.png')
