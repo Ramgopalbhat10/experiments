@@ -579,6 +579,7 @@ pub fn Rig.wear(r: Rig, b: play.Body, cam: mesh.Fr, mut me: mesh.Mesh, mut s: fo
     let sunk = chest.at(in_.x, in_.y, in_.z)
     let z = m.v(0.0, 0.0, 0.0)
     for i in 13..s.parent.len() { s.bone[i] = mesh.Fr { o: sunk, r: z, u: z, n: z } }
+    let sole = [mid; 4]
     for q in 0..2u64 {
         let j = 2 + q * 4
         let h0 = s.rest(FIG, j)
@@ -591,6 +592,8 @@ pub fn Rig.wear(r: Rig, b: play.Body, cam: mesh.Fr, mut me: mesh.Mesh, mut s: fo
         let a = g.a
         let hinge = g.hinge
         let toe = g.toe
+        sole[q * 2] = a
+        sole[q * 2 + 1] = a.mad(toe.norm(), t0.sub(a0).len())
         s.bone[j] = carry(h0, basis(k0.sub(h0), x0), h, basis(k.sub(h), hinge))
         s.bone[j + 1] = carry(k0, basis(a0.sub(k0), x0), k, basis(a.sub(k), hinge))
         // the foot keeps its own way up when the knee turns out
@@ -599,5 +602,18 @@ pub fn Rig.wear(r: Rig, b: play.Body, cam: mesh.Fr, mut me: mesh.Mesh, mut s: fo
         s.bone[j + 3] = carry(a0, basis(t0.sub(a0), x0), a, flat)
     }
     s.wear(mut me, FIG, f, 1.0, folk.Dress { top: 0xd9a645, low: 0x8f939c, acc: 0xffffff }, 0, false)
-    s.tread(mut me, f, 1.0, true)
+    // what the body hides of the sky from the ground: under each shoe, between the legs, under the hips; feet that are up take their darkness along
+    let low = mid.y - 0.13
+    for q in 0..2u64 {
+        let a = sole[q * 2]
+        let t = sole[q * 2 + 1]
+        let d = t.sub(a)
+        let l = (d.x * d.x + d.z * d.z).max(0.0001).sqrt()
+        let y = (a.y - 0.088).min(t.y - 0.018)
+        me.spot(f.at((a.x + t.x) * 0.5 + 0.012 * d.x / l, y, (a.z + t.z) * 0.5 + 0.012 * d.z / l), f.dir(m.v(d.x / l, 0.0, d.z / l)).mul(0.135), 0.046, 0.10, 0.006, 0.92)
+        low = low.min(y)
+    }
+    let a = sole[0].lerp(sole[2], 0.5).lerp(mid, 0.3)
+    me.spot(f.at(a.x, low.max(0.0), a.z), f.r.mul(0.16), 0.13, 0.42, 0.35, 0.55)
+    me.spot(f.at(mid.x, mid.y - 0.13, mid.z), f.r.mul(0.20), 0.17, 0.30, 0.02, 0.85)
 }
