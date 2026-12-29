@@ -1,6 +1,32 @@
 /// Rooftop furniture: water tanks, dishes, clotheslines, charpais, plants, trees. Every piece takes a frame.
 namespace kit
 
+/// Green safety net hung from `a` along `d`, `h` deep: tied at the top every couple of metres, bellied by the wind, its foot uneven.
+pub fn net(mut w: World, a: m.V3, d: m.V3, h: f32, tint: u32, mut r: m.Rng) {
+    let l = d.len()
+    let e = d.mul(1.0 / l)
+    let n = e.cross(m.v(0.0, 1.0, 0.0))
+    let k = mesh.Mat { flags: mesh.CLOTH | mesh.METAL, wear: 0, wind: 0.05, layer: FLAT, tint: m.hex(tint) }
+    let nx = (l / 0.42).round().clamp(4.0, 40.0).to_u32()
+    let ny = (h / 0.45).round().clamp(2.0, 20.0).to_u32()
+    let p1 = r.r(0.0, 6.0)
+    let p2 = r.r(0.0, 6.0)
+    let big = r.r(0.10, 0.30) * (h * 0.25).min(1.0)
+    let base = w.me.v.len().to_u32()
+    for j in 0..=ny { let t = j.to_f32() / ny.to_f32()           // 0 at the top
+        for i in 0..=nx { let x = l * i.to_f32() / nx.to_f32()
+            let tie = (x * 3.1416 / 2.1).sin().abs()                 // 0 where it is tied
+            let fold = (x * 9.1 + p1 + (t * 2.0 + p2).sin() * 1.4).sin() * 0.6 + (x * 4.3 + p2 - t * 3.0).sin()
+            let belly = big * (t * 3.1416).sin() * (0.7 + 0.5 * (x * 0.9 + p1).sin()) + 0.045 * fold * (0.35 + 0.65 * t)
+            let y = -h * t - 0.16 * tie * (h * 0.2).min(1.0) * (1.0 - t) + 0.10 * (x * 1.7 + p2).sin() * t * (h * 0.2).min(1.0)
+            let slope = 0.045 * (9.1 * 0.6 * (x * 9.1 + p1 + (t * 2.0 + p2).sin() * 1.4).cos() + 4.3 * (x * 4.3 + p2 - t * 3.0).cos()) * (0.35 + 0.65 * t)
+            let up = big * 3.1416 * (t * 3.1416).cos() / h
+            w.me.vl(a.mad(e, x).mad(n, belly).add(m.v(0.0, y, 0.0)), n.mad(e, -slope).add(m.v(0.0, up, 0.0)).norm(), x, h * t, k, 0.0) } }
+    for j in 0..ny { for i in 0..nx { let q = base + j * (nx + 1) + i
+        w.me.tri(q, q + nx + 1, q + nx + 2, k)
+        w.me.tri(q, q + nx + 2, q + 1, k) } }
+}
+
 /// Solid axis-aligned box the runner can stand on. `dz` raises the far (-z) edge to make a ramp.
 @derive(Copy)
 pub struct Col { pub lo: m.V3, pub hi: m.V3, pub kind: u32 = 0, pub dz: f32 = 0.0
@@ -414,6 +440,7 @@ pub fn World.tree(mut w: World, p: m.V3, h: f32, spread: f32, tile: u32, lod: u3
     let c = p.add(m.v(0.0, h * 0.60, 0.0))
     let nb: u32 = if near { 11 } else if lod == 1 { 9 } else { 6 }
     let greens = [0xc8d2b4u32, 0xb4c49c, 0xd2d6b0, 0xa6b892]
+    let pinks = [0xf7a3c7u32, 0xf28bb6, 0xfbbcd6, 0xea78a8, 0xfdd0e2]
     for i in 0..nb {
         let a = i.to_f32() * 2.399 + w.rng.r(-0.35, 0.35)
         let k = (i.to_f32() + 0.5) / nb.to_f32()
@@ -440,8 +467,31 @@ pub fn World.tree(mut w: World, p: m.V3, h: f32, spread: f32, tile: u32, lod: u3
             let sz = if near { lot.r(0.85, 1.35) } else if lod == 1 { lot.r(0.90, 1.40) } else { lot.r(2.2, 3.2) }
             let sd = g.cross(m.v(lot.r(-1.0, 1.0), lot.r(-1.0, 1.0), lot.r(-1.0, 1.0)))
             if near && j % 9 == 0 { w.me.rod(e, q, r0 * 0.12, 0.010, 4, bark) }
-            w.leaf(q.mad(g, -0.45 * sz), g, sd, sz, tile + lot.n(2), e.lerp(c, 0.45).add(m.v(0.0, -lobe * 0.4, 0.0)), greens[lot.n(4).to_u64()], 0.35)
+            w.leaf(q.mad(g, -0.45 * sz), g, sd, sz, tile + lot.n(2), e.lerp(c, 0.45).add(m.v(0.0, -lobe * 0.4, 0.0)), if w.bloom { if lot.chance(0.05) { 0xc8d2b4 } else { pinks[lot.n(5).to_u64()] } } else { greens[lot.n(4).to_u64()] }, 0.35)
         }
+    }
+}
+
+/// What has come down from it already: petals on the ground, thick near the trunk and thinning out along the wind.
+pub fn World.fallen(mut w: World, p: m.V3, spread: f32, n: u32) {
+    let r = m.Rng { s: (p.x.abs() * 31.0 + p.z.abs() * 17.0).to_u32() | 1 }
+    for _i in 0..n {
+        let a = r.r(0.0, 6.283)
+        let d = spread * 1.25 * r.f().sqrt() * r.r(0.5, 1.15)
+        let q = p.add(m.v(std.f32.cos(a) * d + 0.5, 0.0, std.f32.sin(a) * d + 0.8))
+        let b = r.r(0.0, 6.283)
+        let l = r.r(0.022, 0.044)
+        let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, layer: FLAT, tint: m.hex([0xf4a3c4u32, 0xe98bb0, 0xf9c3d8, 0xc97a96][r.n(4).to_u64()]) }
+        let e = m.v(std.f32.cos(b) * l, 0.0, std.f32.sin(b) * l)
+        let s = m.v(-std.f32.sin(b) * l * 0.7, r.r(0.0, 0.010), std.f32.cos(b) * l * 0.7)
+        let y = q.add(m.v(0.0, road.level(q.x, q.z) + 0.007, 0.0))
+        let up = m.v(0.0, 1.0, 0.0)
+        let i0 = w.me.vl(y.mad(e, -1.0), up, 0.0, 0.0, k, 0.0)
+        w.me.vl(y.mad(e, 0.2).add(s), up, 0.0, 0.0, k, 0.0)
+        w.me.vl(y.add(e), up, 0.0, 0.0, k, 0.0)
+        w.me.vl(y.mad(e, 0.2).add(s.mul(-1.0)), up, 0.0, 0.0, k, 0.0)
+        w.me.tri(i0, i0 + 1, i0 + 2, k)
+        w.me.tri(i0, i0 + 2, i0 + 3, k)
     }
 }
 

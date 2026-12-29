@@ -570,6 +570,9 @@ pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tin
             let t = mesh.Fr { r: up.dir(w.r), u: up.dir(w.u), n: up.dir(w.n), ..still }
             part[i] = mesh.Fr { o: c.sub(t.dir(c)), ..t }
         }
+        // and a lorry's hindmost axle
+        let hind = joint(s, g.j.to_u64(), 7)
+        part[6] = mesh.Fr { o: hind.sub(w.dir(hind)), ..w }
     }
     if moving {
         send(mut me, l)

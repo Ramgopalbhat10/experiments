@@ -10,7 +10,7 @@ pub const END: f32 = -210.0         // where it stops for now
 pub const BEAM: f32 = 11.0          // top of the portal beams
 pub const PORTALS: [f32; 6] = [-239.0, -262.0, -285.0, -315.0, -345.0, -374.0]
 
-fn conc(c: u32) -> mesh.Mat { mesh.Mat { wear: 70, reveal: kit.CRACK, g0: 0.2, g1: 0.35, ..kit.mat(kit.CONC, c) } }
+fn conc(c: u32) -> mesh.Mat { mesh.Mat { wear: 14, reveal: kit.CRACK, g0: 0.2, g1: 0.35, ..kit.mat(kit.CONC, c) } }
 fn steel(c: u32) -> mesh.Mat { mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(c) } }
 fn bar() -> mesh.Mat { mesh.Mat { wear: 0, ..kit.mat(kit.RUST, 0xd8b8a0) } }
 
@@ -401,8 +401,10 @@ pub fn fence(mut w: kit.World, a: m.V3, b: m.V3, _s: f32) {
     for i in 0..=n.to_u32() { let p = a.mad(e, l * i.to_f32() / n)
         w.me.rod(p, p.add(m.v(0.0, 1.12, 0.0)), 0.022, 0.022, 6, k) }
     for y in [0.55f32, 1.08] { w.me.rod(a.add(m.v(0.0, y, 0.0)), b.add(m.v(0.0, y, 0.0)), 0.02, 0.02, 6, k) }
-    let net = mesh.Mat { flags: mesh.CLOTH, wear: 0, wind: 0.02, ..kit.mat(kit.LINEN, 0x3f8f5a) }
-    w.me.quad(a.add(m.v(0.0, 0.04, 0.0)), d, m.v(0.0, 0.98, 0.0), net)
+    // in pieces that bend with the road
+    let q = (l / 10.0).ceil().max(1.0)
+    let r = m.Rng { s: ((a.z.abs() * 13.0).to_u32() + (a.x.abs() * 7.0).to_u32()) | 1 }
+    for i in 0..q.to_u32() { kit.net(mut w, a.mad(e, l * i.to_f32() / q).add(m.v(0.0, 1.06, 0.0)), d.mul(1.0 / q), 1.02, 0x33604a, mut r) }
     w.cols.push(kit.Col { lo: m.v(a.x.min(b.x) - 0.05, a.y, a.z.min(b.z) - 0.05), hi: m.v(a.x.max(b.x) + 0.05, a.y + 1.1, a.z.max(b.z) + 0.05), kind: kit.WOOD })
 }
 

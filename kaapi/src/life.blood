@@ -117,26 +117,23 @@ pub fn petals(mut me: mesh.Mesh, kz: f32, eye: m.V3, t: f32, gust: f32, down: f3
             let z = (c * 83.0 + (v.z * t - eye.z) / q).fract()
             p = eye.add(m.v((x - 0.5) * q, (y - 0.5) * q, (z - 0.5) * q)).add(m.v(0.4 * std.f32.sin(t * 2.0 + a * 40.0), 0.3 * std.f32.sin(t * 2.6 + b * 40.0), 0.0))
         }
-        if p.sub(eye).len() < 0.55 { continue }
+        let far = p.sub(eye).len()
+        if far < 0.9 { continue }
         // each tumbles about an axis of its own
         let w = t * (3.0 + 5.0 * b) + a * 40.0
         let ax = m.v(a - 0.5, 0.8, c - 0.5).norm()
         let r0 = ax.cross(m.v(std.f32.sin(w), 0.3, std.f32.cos(w))).norm()
         let u0 = r0.cross(ax).mul(std.f32.cos(w * 0.7)).mad(ax, std.f32.sin(w * 0.7))
         let n = r0.cross(u0)
-        let l = 0.016 + 0.012 * b
-        let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, tint: m.hex([0xf4a6c4u32, 0xeb8ab2, 0xf7bfd2, 0xe47aa6][(h & 3).to_u64()]), ..kit.mat(kit.FLAT, 0xffffff) }
-        // two halves with a fold down the middle
-        let tip = p.mad(u0, l * 1.5)
-        let base = p.mad(u0, -l * 1.3)
-        let e0 = p.mad(r0, l).mad(n, l * 0.45)
-        let e1 = p.mad(r0, -l).mad(n, l * 0.45)
-        let i0 = me.vl(base, n, 0.0, 0.0, k, 0.0)
-        let i1 = me.vl(e0, n.mad(r0, -0.4).norm(), 0.0, 0.0, k, 0.0)
-        let i2 = me.vl(tip, n, 0.0, 0.0, k, 0.0)
-        let i3 = me.vl(e1, n.mad(r0, 0.4).norm(), 0.0, 0.0, k, 0.0)
-        me.tri(i0, i1, i2, k)
-        me.tri(i0, i2, i3, k)
+        let l = (0.013 + 0.008 * b) * std.f32.smoothstep(0.9, 1.6, far)
+        let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, tint: m.hex([0xffc4dau32, 0xf9accb, 0xffd8e6, 0xf49cc2][(h & 3).to_u64()]), ..kit.mat(kit.FLAT, 0xffffff) }
+        // a crinkled, rounded lobe on a narrow foot, folded a little down the middle
+        let base = me.vl(p.mad(u0, -l * 1.4), n, 0.0, 0.0, k, 0.0)
+        for j in 0..7u32 { let w1 = (j.to_f32() - 3.0) * 0.62
+            let q1 = l * (1.0 + 0.10 * std.f32.sin(j.to_f32() * 2.3 + a * 20.0))
+            let sx = std.f32.sin(w1)
+            me.vl(p.mad(r0, q1 * sx).mad(u0, q1 * std.f32.cos(w1) * 0.9).mad(n, l * 0.40 * sx.abs()), n.mad(r0, -0.4 * sx).norm(), 0.0, 0.0, k, 0.0) }
+        for j in 0..6u32 { me.tri(base, base + 1 + j, base + 2 + j, k) }
     }
 }
 

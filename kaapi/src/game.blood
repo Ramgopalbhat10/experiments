@@ -14,7 +14,9 @@ pub struct Game {
     la: hands.Pose, ra: hands.Pose      // with the arms fitted to them
     rig: runner.Rig, amp: f32, fov: f32, cut: bool, seen_deaths: u32
     kz: f32, burst: u32, wind: f32       // how far down the line the blossom is
-    spilt: u32, heat: f32, handed: f32               // the coffee, in degrees; and seconds since it was handed over
+    spilt: u32, heat: f32, handed: f32, face: f32     // the coffee, in degrees; seconds since it was handed over, and which way they turned to do it
+    flash: f32, bolts: u32                            // sheet lightning in the cloud
+    title: f32                                        // the title picture: seconds into it, or less than nothing
     folk: folk.Set, cast: Vec<crowd.Actor>, cars: Vec<traffic.Car>, brush: u32, horn: u32
     lot: phys.Lot
 }
@@ -25,7 +27,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false), la: rest(true), ra: rest(false), lv: m.v(0.0, 0.0, 0.0), rv: m.v(0.0, 0.0, 0.0), eyes: mesh.Fr.yaw(play.spawn(0), 0.0), tuck: 0.0
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
-        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, spilt: 0
+        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, flash: 0.0, bolts: 0, title: -1.0, spilt: 0
         folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0, lot: phys.Lot.new() }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
@@ -51,6 +53,8 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
 
 const DT: f32 = 0.008333333
 pub const HOT: f32 = 86.0       // straight off the stove
+const APPA: m.V3 = m.V3 { x: 20.0, y: 13.4, z: -469.0 }
+const TAKEN: f32 = 1.35          // seconds until it changes hands
 
 
 /// Advance by a frame. `inp`: strafe, forward, yaw, pitch, jump, duck, autoplay, running clock, level head.
@@ -91,8 +95,8 @@ pub fn peek(h: u64, mut out: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
     defer { std.hot.box_put<Game>(h, move g) }
     let b = g.b
-    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.handed, b.zv, g.brush.to_f32(), g.horn.to_f32(), crowd.knocks(g.clock), g.lot.count[0].to_f32(), g.lot.count[1].to_f32(), g.lot.count[2].to_f32(), g.lot.count[3].to_f32(), g.lot.loud, g.lot.kicks.to_f32(), g.heat, wet(b.p.z)]
-    for i in 0..39u64 { out[i] = r[i] }
+    let r = [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z, state_id(b.st), b.stage.to_f32(), b.time, b.n.deaths.to_f32(), b.speed, g.clock, b.n.rolls.to_f32(), b.n.hard.to_f32(), b.n.slides.to_f32(), b.n.climbs.to_f32(), b.n.bounces.to_f32(), b.n.zips.to_f32(), b.n.jumps.to_f32(), b.t, b.n.steps.to_f32(), b.n.lands.to_f32(), b.n.ground.to_f32(), g.burst.to_f32(), b.fallv, b.fade, g.handed, b.zv, g.brush.to_f32(), g.horn.to_f32(), crowd.knocks(g.clock), g.lot.count[0].to_f32(), g.lot.count[1].to_f32(), g.lot.count[2].to_f32(), g.lot.count[3].to_f32(), g.lot.loud, g.lot.kicks.to_f32(), g.heat, wet(if g.title >= 0.0 { -330.0 } else { b.p.z }), if g.title >= 0.0 { 1.0 } else { open(b.p) }, g.flash, g.bolts.to_f32()]
+    for i in 0..42u64 { out[i] = r[i] }
 }
 
 /// The hand model, as packed by tools/folk.py.
@@ -122,6 +126,12 @@ priv fn rest(left: bool) -> hands.Pose {
 /// How hard it rains there, 0 to 1: the shower comes down the road to meet the runner.
 pub fn wet(z: f32) -> f32 { std.f32.smoothstep(-120.0, -330.0, z) }
 
+/// How much of the sky is over the runner's head: under the station's platform the rain stays out.
+pub fn open(p: m.V3) -> f32 {
+    if p.y > 11.5 { return 1.0 }
+    1.0 - std.f32.smoothstep(-447.0, -450.5, p.z) * 0.96
+}
+
 /// Once per physics step: things with momentum of their own.
 priv fn after(mut g: Game) {
     let b = g.b
@@ -139,15 +149,39 @@ priv fn after(mut g: Game) {
     g.kz += (want - g.kz) * m.ease(if want < g.kz { 2.2 } else { 0.5 }, dt)
     // a flask loses little; what falls hard spills some, and the rain takes its share
     if b.on && g.handed == 0.0 {
-        g.heat -= dt * (0.060 + 0.055 * wet(b.p.z))
-        if b.n.hard != g.spilt { g.heat -= 1.2
+        g.heat = (g.heat - dt * (0.10 + 0.09 * wet(b.p.z))).max(24.0)
+        if b.n.hard != g.spilt { g.heat -= 1.5
             g.spilt = b.n.hard }
-        if b.stage >= 12 && b.p.y > 13.0 && b.p.x < 14.4 && b.p.z < -466.4 {
+        if b.stage >= 12 && b.p.y > 13.0 && m.v(b.p.x - APPA.x, 0.0, b.p.z - APPA.z).len() < 2.4 {
             g.handed = dt
+            g.face = b.yaw
             g.b.st = play.Move.Won
             g.b.t = 0.0
         }
-    } else if g.handed > 0.0 { g.handed += dt }
+    } else if g.handed > 0.0 {
+        g.handed += dt
+        // up to arm's length of the old man, eyes on him
+        let d = b.p.sub(APPA)
+        let l = (d.x * d.x + d.z * d.z).max(0.01).sqrt()
+        let k = m.ease(3.2, dt)
+        g.b.p.x += (APPA.x + d.x / l * 1.02 - b.p.x) * k
+        g.b.p.z += (APPA.z + d.z / l * 1.02 - b.p.z) * k
+        g.face += m.wrap(std.f32.atan2(-d.x, d.z) - g.face) * m.ease(5.0, dt)
+        g.b.yaw = g.face
+        for i in 0..g.cast.len() { let a = g.cast[i]
+            if a.fig == folk.GUARD { g.cast[i].face += m.wrap(std.f32.atan2(g.b.p.x - a.now.x, g.b.p.z - a.now.z) + 0.18 - a.face) * m.ease(4.5, dt)
+                g.cast[i].yaw = g.cast[i].face
+                g.cast[i].f0 = g.cast[i].face } }
+        g.b.pitch += (-0.10 - g.b.pitch) * m.ease(4.0, dt)
+    }
+    // lightning a long way off, inside the cloud: a double flicker every so often
+    let slot = (g.clock / 6.7).floor()
+    let h0 = m.unit(m.hash(slot.to_u32() * 7 + 5))
+    let at = 6.7 * (slot + 0.12 + 0.6 * h0)
+    let past = g.clock - at
+    if past >= 0.0 && past < dt * 1.01 && wet(if g.title >= 0.0 { -330.0 } else { b.p.z }) > 0.12 { g.bolts += 1
+        g.flash = 0.0001 }
+    if g.flash > 0.0 { g.flash = if past > 0.0 && past < 1.2 { (0.45 + 0.55 * m.unit(m.hash(slot.to_u32() * 13 + 1))) * ((past * 40.0).min(1.0) * std.f32.exp(-past * 7.5) + (if past > 0.21 { ((past - 0.21) * 30.0).min(1.0) * 0.8 * std.f32.exp(-(past - 0.21) * 4.6) } else { 0.0 })) } else { 0.0 } }
     g.rig.update(mut g.b, g.clock, g.amp, dt)
     // hands
     let l = pose(g, true)
@@ -401,7 +435,7 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
             hands.Pose { p, f: m.v(-0.30 * s, 0.90, -0.20).norm(), n: m.v(-0.75 * s, -0.1, -0.60).norm(), e: m.v(0.33 * s, -0.62, -0.10), curl: 0.95, thumb: 0.9, spread: 0.0 }
         }
         .Down => hands.Pose { p: m.v(0.30 * s, -0.05, -0.45), f: m.v(0.3 * s, 0.6, -0.7).norm(), n: m.v(0.0, -0.4, -0.9).norm(), e: m.v(0.38 * s, -0.33, -0.18), curl: 0.2, thumb: 0.1, spread: 1.0 },
-        .Won => if left { q } else { hands.Pose { p: m.v(0.13, -0.20, -0.50), f: m.v(-0.20, 0.80, -0.55).norm(), n: m.v(-0.75, 0.1, -0.6).norm(), e: m.v(0.30, -0.45, -0.20), curl: 0.72, thumb: 0.95, spread: 0.0 } },
+        .Won => if left { q } else { if g.handed < TAKEN + 0.10 { hands.Pose { p: m.v(0.12, -0.27, -0.47), f: m.v(-0.16, 0.10, -1.0).norm(), n: m.v(-1.0, 0.05, 0.12).norm(), e: m.v(0.30, -0.50, -0.14), curl: 0.62, thumb: 0.75, spread: 0.0 } } else { hands.Pose { curl: 0.25, thumb: 0.2, ..q } } },
     }
 }
 
@@ -419,17 +453,41 @@ priv fn frame(g: Game) -> mesh.Fr {
     mesh.Fr { o: r.eye, r: r0.mul(c).mad(u0, -s), u: u0.mul(c).mad(r0, s), n: f.mul(-1.0) }
 }
 
+/// The title picture: over the queue under the storm, drifting.
+priv fn title(t: f32) -> mesh.Fr {
+    let yaw = -0.05 + 0.05 * std.f32.sin(t * 0.06)
+    let pitch = -0.045 + 0.012 * std.f32.sin(t * 0.09)
+    let f = m.v(std.f32.sin(yaw) * std.f32.cos(pitch), std.f32.sin(pitch), -std.f32.cos(yaw) * std.f32.cos(pitch))
+    let r = m.v(std.f32.cos(yaw), 0.0, std.f32.sin(yaw))
+    mesh.Fr { o: m.v(8.6 + 0.8 * std.f32.sin(t * 0.05), 4.6 + 0.2 * std.f32.sin(t * 0.08), -322.0 - 1.5 * std.f32.sin(t * 0.04)), r, u: r.cross(f), n: f.mul(-1.0) }
+}
+/// Where the right fist has the flask, upright.
+priv fn held(c: mesh.Fr, q: hands.Pose) -> mesh.Fr {
+    let p = q.p.mad(q.f, 0.082).mad(q.n, 0.040)
+    let u = m.v(0.0, 1.0, 0.0).mad(c.n, 0.10).norm()
+    let r = u.cross(c.n).norm()
+    mesh.Fr { o: c.at(p.x, p.y, p.z), r, u, n: r.cross(u) }
+}
+/// The title picture on, `t` seconds into it, or off.
+@export("kaapi_game_title")
+pub fn set_title(h: u64, t: f32) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    defer { std.hot.box_put<Game>(h, move g) }
+    g.title = t
+}
+
 /// Rebuild moving geometry and report the camera: eye, right, up, back, fov, cut, fade, blur, counts.
 @export("kaapi_game_draw")
 pub fn draw(h: u64, mut out: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
     defer { std.hot.box_put<Game>(h, move g) }
-    let c = frame(g)
+    let c = if g.title >= 0.0 { title(g.title) } else { frame(g) }
     g.dyn.reset()
-    if g.b.on || g.b.st == play.Move.Won { g.rig.wear(g.b, c, mut g.dyn, mut g.folk) }
+    if g.title < 0.0 && (g.b.on || g.b.st == play.Move.Won) { g.rig.wear(g.b, c, mut g.dyn, mut g.folk) }
     let l = g.la
     let r = g.ra
-    if g.hand.v.len() > 0 {
+    if g.handed > 0.0 && g.handed < TAKEN { crowd.flask(mut g.dyn, held(c, r)) }
+    if g.hand.v.len() > 0 && g.title < 0.0 {
         hands.emit(mut g.dyn, g.hand, l, true, c, g.clock)
         hands.emit(mut g.dyn, g.hand, r, false, c, g.clock)
     }
@@ -440,11 +498,10 @@ pub fn draw(h: u64, mut out: [f32]) {
         let rh = r.p.mad(r.f, 0.085).mad(r.n, 0.03)
         hands.towel(mut g.dyn, c.at(lh.x, lh.y, lh.z), top, c.at(rh.x, rh.y, rh.z), z.b.sub(z.a).norm())
     }
-    life.petals(mut g.dyn, g.kz, c.o, g.clock, 1.0, std.f32.smoothstep(-300.0, -440.0, c.o.z))
-    life.sky_kites(mut g.dyn, g.fl, c.o, g.clock)
+    life.petals(mut g.dyn, if g.title >= 0.0 { c.o.z - 9.0 } else { g.kz }, c.o, g.clock, 1.0, std.f32.smoothstep(-300.0, -440.0, c.o.z))
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
     let n0 = g.dyn.cast
-    crowd.show(mut g.dyn, mut g.folk, mut g.heads, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0))
+    crowd.show(mut g.dyn, mut g.folk, mut g.heads, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0), if g.handed > 0.0 { held(c, r).o } else { c.o }, g.handed / TAKEN)
     let n1 = g.dyn.cast
     traffic.show(mut g.dyn, g.folk, g.cars, c.o, c.n.mul(-1.0))
     let n2 = g.dyn.cast
@@ -490,6 +547,8 @@ pub fn reset(h: u64) {
     g.b = play.Body.new()
     g.bot = play.Bot {}
     g.handed = 0.0
+    g.flash = 0.0
+    g.title = -1.0
     g.heat = HOT
     g.spilt = 0
     g.seen_deaths = 0

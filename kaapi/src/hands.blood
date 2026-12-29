@@ -80,7 +80,8 @@ pub const UPPER: f32 = 0.295        // shoulder to elbow of somebody 1.75 m tall
 const GIVE: f32 = 0.095             // how far a shoulder blade slides towards what the hand is after
 const LEAN: f32 = 0.17
 
-const SWING: f32 = 0.15             // how far an elbow turns about the line from shoulder to wrist in one step
+const FOLD: f32 = 0.35
+const SWING: f32 = 0.125            // how far an elbow turns about the line from shoulder to wrist in one step
 
 /// Bones do not stretch. The shoulder gives a little, the wrist stops where the arm ends, and the elbow bends towards where the pose wanted it,
 /// from where it was a step ago in `was`.
@@ -102,9 +103,18 @@ priv fn bend(h: Model, q: Pose, sh: m.V3, was: Pose) -> Pose {
     let o = q
     let s = sh
     let d = q.p.sub(s)
+    // a free hand does not fold up against its own shoulder: it goes by in front of it, and the elbow stays down
+    if q.held < 0.5 {
+        let l = d.len()
+        if l < FOLD {
+            let k = (1.0 - l / FOLD) * FOLD * 1.6
+            d = d.add(m.v(0.0, -0.42 * k, -0.90 * k)).norm().mul(FOLD)
+            o.p = s.add(d)
+        }
+    }
     // with weight on the hand the whole trunk leans to it
     if d.len() > long { s = s.mad(d.norm(), (d.len() - long).min(GIVE + LEAN * q.held)) }
-    d = q.p.sub(s)
+    d = o.p.sub(s)
     if d.len() > long { o.p = s.mad(d.norm(), long) }
     d = o.p.sub(s)
     let l = d.len().max(0.08)
@@ -133,6 +143,24 @@ priv fn bend(h: Model, q: Pose, sh: m.V3, was: Pose) -> Pose {
     }
     o.s = s
     o.e = s.mad(u, along).mad(way, off)
+    // a wrist bends only so far, further with weight on it: past that the hand comes round with the forearm
+    let fore = o.p.sub(o.e).norm()
+    let hf = q.f.norm()
+    let ang = hf.dot(fore).clamp(-1.0, 1.0).acos()
+    let most = 0.95 + 0.62 * q.held
+    if ang > most {
+        let ax = fore.cross(hf)
+        if ax.len() > 0.02 {
+            let c = ax.norm().cross(fore)
+            let g = fore.mul(std.f32.cos(most)).mad(c, std.f32.sin(most))
+            // the palm turns by the same amount about the same line
+            let k = ax.norm()
+            let by = most - ang
+            let n = q.n
+            o.n = n.mul(std.f32.cos(by)).add(k.cross(n).mul(std.f32.sin(by))).mad(k, k.dot(n) * (1.0 - std.f32.cos(by)))
+            o.f = g
+        }
+    }
     o
 }
 /// The point of the sleeved part of an arm that is nearest to the eye.

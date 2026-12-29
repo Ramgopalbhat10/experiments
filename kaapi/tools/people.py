@@ -365,7 +365,7 @@ CAST = dict(
   g_tee=dict(body='Female_Child_01', tail=.165, wear=dict(style='knot', knot=.0, long=.07, body=.002, back=dict(kind='plait', long=.24, r=.0115, tie=2)), tone=BR(1.0), hair=(18, 15, 14), hairline=.046, light=1, crop=.186, comb=(0, 0, 0), dye=((lambda q, a: (q[..., 1] > .85) & (q[..., 1] < 1.0) & (np.abs(q[..., 0]) < .1), above(.62), .75, .8),)),
   m_crew=dict(body='Construction_Male_07', tone=BR(.86), hair=INK, mous=.9),
   m_crew2=dict(body='Construction_Male_08', tone=BR(.80), hair=INK),
-  m_guard=dict(body='Security_Male_01', tone=BR(.93), hair=(156, 153, 150), mous=1., brim=.016),
+  m_guard=dict(body='Security_Male_01', tone=BR(.70), hair=(156, 153, 150), mous=1., brim=.016),
   w_jeans=dict(body='Female_Adult_08', head='Female_Adult_03', bib=3, wear=dict(style='fall', part=-.03, long=.115, sides=.115, body=.008, gap=.0115, wide=.016, wave=.003), tone=BR(1.08), hair=(18, 15, 14), dye=((chest, above(.898), .35, .80),)),
 )
 if __name__ == '__main__':

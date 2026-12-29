@@ -52,7 +52,7 @@ export const spotAt = (cam) => { const l = Math.hypot(cam.z[0], cam.z[2]) || 1, 
 export function createEye(sky, SM, fd) {
   const west = (sky.az ?? 65) * Math.PI / 180, az = Math.atan2(-Math.sin(west), -Math.cos(west)), el = sky.el * Math.PI / 180, sun = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
   const lx = (() => { const l = Math.hypot(sun[0], sun[2]); return [sun[2] / l, 0, -sun[0] / l]; })(), ly = [sun[1] * lx[2] - sun[2] * lx[1], sun[2] * lx[0] - sun[0] * lx[2], sun[0] * lx[1] - sun[1] * lx[0]];
-  const splits = [13, 52, 190], casc = splits.map(() => ({ m: null, c: null, age: 0 })); let prevVP = null;
+  const splits = [13, 52, 190], casc = splits.map(() => ({ m: null, c: null, age: 0 })); let prevVP = null; const was = { t: 0, e: [0, 0, 0], v: [0, 0, 0] };
   const camVP = (cam, w, h) => { const th = Math.tan(cam.fov / 2), ta = th * w / h; return M4.mul(new Float32Array([1 / ta, 0, 0, 0, 0, 1 / th, 0, 0, 0, 0, -(FAR + NEAR) / (FAR - NEAR), -1, 0, 0, -2 * FAR * NEAR / (FAR - NEAR), 0]), M4.view(cam.eye, cam.x, cam.y, cam.z)); };
   return {
     sun, casc, from(cam, w, h) { prevVP = camVP(cam, w, h); },
@@ -68,8 +68,9 @@ export function createEye(sky, SM, fd) {
         c.r = r; c.c = ctr; c.tx = tx; c.m = new Float32Array([lx[0] / r, ly[0] / r, -sun[0] / Z, 0, lx[1] / r, ly[1] / r, -sun[1] / Z, 0, lx[2] / r, ly[2] / r, -sun[2] / Z, 0, -a / r, -b / r, d / Z, 1]); todo.push(i);
       });
       fd.set(vp, 0); fd.set(prevVP, 16); casc.forEach((c, i) => fd.set(c.m, 32 + i * 16)); let o = 80; const v4 = (...a) => { fd.set(a, o); o += 4; };
-      v4(...e, cam.time); v4(...sun, q.expo); v4(...sky.E_sun, .00052); v4(...cam.x.map((v) => v * ta), 1 / w); v4(...cam.y.map((v) => v * th), 1 / h); v4(...cam.z, NEAR);
-      v4(...splits, casc[0].tx); v4(...casc.map((c) => c.tx), 2 * th / h); v4(lmMax, q.static ? 0 : frame, cam.amb ?? .8, q.debug || 0); for (const c of sky.sh) v4(...c, 0);
+      v4(...e, cam.time); v4(...sun, q.expo); v4(...sky.E_sun, .00052 * (1 + 2.6 * (cam.rain || 0))); v4(...cam.x.map((v) => v * ta), 1 / w); v4(...cam.y.map((v) => v * th), 1 / h); v4(...cam.z, NEAR);
+      v4(...splits, casc[0].tx); v4(...casc.map((c) => c.tx), 2 * th / h); v4(lmMax, q.static ? 0 : frame, cam.amb ?? .8, q.debug || 0); { const dt = cam.time - was.t; if (dt > 0 && dt < .2 && !cam.cut) { const k = 1 - Math.exp(-dt / .12); for (let a = 0; a < 3; a++) was.v[a] += ((e[a] - was.e[a]) / dt - was.v[a]) * k; } else if (dt) was.v = [0, 0, 0]; was.t = cam.time; was.e = [...e]; } // how fast the eye moves, for the slant of the rain
+      const more = [cam.rain || 0, ...was.v, cam.open ?? 1, 1, 1, cam.flash || 0, 0]; sky.sh.forEach((c, i) => v4(...c, more[i]));
       prevVP = vp; return { vp, todo };
     },
   };

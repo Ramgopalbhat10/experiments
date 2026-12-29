@@ -70,8 +70,8 @@ const ENV = `
 fn env(d: vec3f, r: f32) -> vec3f { let l = select(select(select(3.+(r-.75)/.25, 2.+(r-.5)/.25, r<.75), 1.+(r-.3)/.2, r<.5), r/.3, r<.3);
   let u = eqUv(d); return textureSampleLevel(tEnv, sE, vec2f(fract(u.x), u.y), l).rgb; }
 // distant air takes the colour of the sky just above the horizon in that direction
-fn haze(d: vec3f) -> vec3f { let h = normalize(vec3f(d.x, max(d.y,0.)*.6+.10, d.z)); return env(h, .75)*vec3f(1.02,.98,.93); }
-fn airmass(y0: f32, y1: f32, dist: f32) -> f32 { let H = 55.; let a = exp(-max(y0,0.)/H); let b = exp(-max(y1,0.)/H); return F.sunE.w*dist*(a+b)*.5; }
+fn haze(d: vec3f) -> vec3f { let h = normalize(vec3f(d.x, max(d.y,0.)*.6+.10, d.z)); return env(h, .42)*vec3f(.98,.99,1.); }
+fn airmass(y0: f32, y1: f32, dist: f32) -> f32 { let H = 55.+60.*F.SH[0].w; let a = exp(-max(y0,0.)/H); let b = exp(-max(y1,0.)/H); return F.sunE.w*dist*(a+b)*.5; }
 `;
 
 const SHADOW = (SM) => `
@@ -194,6 +194,11 @@ fn slot(L: i32) -> i32 { return select(L, L-4, L > 20); }
 // Walls are wider than any scan. Where a surface has no courses to keep, wander between shifted copies of it, changing over where the two agree, and nothing repeats.
 fn plaster(L: i32) -> bool { return L < 3 || L == 5 || L == 6 || L == 19 || L == 27 || (L > 28 && L < 33) || L == 35; }   // whole coats of paint and plaster, no brick showing
 fn loose(L: i32) -> bool { return L < 9 || L == 11 || L == 19 || (L > 26 && L < 33) || L == 34 || L == 35; }
+// the shower comes down the road: how wet things are by how far along it they stand
+fn soaked(z: f32) -> f32 { return ss(-70., -290., z)*F.SH[5].w; }
+// rings from single drops: xy what they do to the surface, z the splash itself
+fn rings(q: vec2f, t: f32) -> vec3f { var o = vec3f(0.); for(var k=0;k<3;k++){ let s = f32(k); let g = q*(4.3+s*1.13)+s*17.3; let c = floor(g); let h = fract(sin(vec3f(dot(c,vec2f(127.1,311.7)), dot(c,vec2f(269.5,183.3)), dot(c,vec2f(419.2,371.9)))+s*3.1)*43758.5453);
+    let ph = t*(1.25+.5*h.z)+h.z*7.; let a = fract(ph); let m = .32+.36*fract(h.xy+floor(ph)*vec2f(.618,.414)); let d = fract(g)-m; let l = length(d)+1e-4; let r = .02+a*.28; o += vec3f(d/l*sin((l-r)*62.)*exp(-abs(l-r)*24.)*(1.-a)*(1.-a), (1.-ss(.0,.045,l))*ss(.10,.02,a)); } return o; }
 struct Tile { a: vec3f, n: vec3f };
 fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   if(!loose(L)){ return Tile(textureSample(tAlb, sA, q, l).rgb, textureSample(tNrm, sA, q, l).rgb); }
@@ -209,22 +214,29 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   let ux = dpdx(vUv); let uy = dpdy(vUv);
   var alb = vCol.rgb*.86; var rough = .72; var met = 0.; var a = 1.; var trans = 0.; var nm = vec3f(0.,0.,1.); var emit = vec3f(0.);
   var flod = 0.; var sss = 0.; var fuzz = 0.; var strand = false; let nz = noise(vec2f(vP.x+vP.z*.7, vP.y*1.1+vP.z*.31)*.043);
-  if(prop){ var c = textureSample(tPAlb, sA, vUv, L); alb = c.rgb*vCol.rgb; var t = textureSample(tPNrm, sA, vUv, L); nm = vec3f((t.xy*2.-1.)*vec2f(1.,-1.), nm.z); rough = t.z; strand = L == HAIR && !(fract(vUv.x) > .667 && vUv.y > .8125); let who = L>=WHO; let wheels = wear > .5; let room = wear > .75 && wear < .82; if(L>=WHO+3 || wheels){ alb = c.rgb*mix(vec3f(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); } if(L == HAIR){ if(strand){ alb = mix(c.rgb*2.2, vec3f(.5)+c.rgb*1.1, ss(.10,.35,lum(vCol.rgb)))*vCol.rgb; } else { alb = c.rgb; } } /* on grey hair the same shades between strands would look like blades */ if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==WHO+1 || L==WHO+2){ alb *= mix(vec3f(1.), vec3f(.84,.97,1.06), sss); } met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else { met = t.a; } if(room){ emit = alb*F.misc.z*.55; alb *= .35; }
+  if(prop){ var c = textureSample(tPAlb, sA, vUv, L); alb = c.rgb*vCol.rgb; var t = textureSample(tPNrm, sA, vUv, L); nm = vec3f((t.xy*2.-1.)*vec2f(1.,-1.), nm.z); rough = t.z; strand = L == HAIR && !(fract(vUv.x) > .667 && vUv.y > .8125); let who = L>=WHO; let wheels = wear > .5; let room = wear > .75 && wear < .82; if(L>=WHO+3 || wheels){ alb = c.rgb*mix(vec3f(1.), vCol.rgb, clamp((1.-c.a)*2.5,0.,1.)); } if(L == HAIR){ if(strand){ alb = mix(c.rgb*2.2, vec3f(.5)+c.rgb*1.1, ss(.10,.35,lum(vCol.rgb)))*vCol.rgb; } else { alb = c.rgb; } } /* on grey hair the same shades between strands would look like blades */ if(who){ sss = clamp(t.a*2.-1.,0.,1.); if(L==WHO+1 || L==WHO+2){ alb *= mix(vec3f(1.), vec3f(.84,.97,1.06), sss); } met = clamp(1.-t.a*2.,0.,1.); if(sss < .1 && met < .1 && rough > .6){ fuzz = 1.; rough = max(rough,.8); } } else { met = t.a; } if(room){ emit = alb*F.misc.z*.55; alb *= .35; } else if(!who && wear > .83 && wear < .92){ emit = alb*alb*1.9+alb*.35; alb *= .5; rough = .35; }
     // vehicle glass: marked by a quarter alpha. See-through on what moves, dark from outside on what is built into the street
     if(wheels && c.a < .38){ ${alpha === 1 ? 'discard;' : ''} alb = ${alpha === 3 ? 'vec3f(.30,.27,.22)*ss(.35,.8,nz.g*.6+nz.b*.4)' : 'vec3f(.012,.015,.015)'}; rough = .04; met = 0.; nm = vec3f(0.,0.,1.); } ${alpha === 3 ? 'else { discard; }' : ''}
     ${alpha === 1 ? 'let dd = max(abs(ux),abs(uy))*1024.; flod = max(0., log2(max(dd.x,dd.y))); if(who && L != HAIR){ c = vec4f(textureSampleLevel(tPAlb, sA, vUv, L, 0.).rgb, textureSampleLevel(tPAlb, sA, vUv, L, min(flod,1.5)).a); alb = c.rgb*vCol.rgb; t = textureSampleLevel(tPNrm, sA, vUv, L, 0.); rough = t.z; if(foliage){ alb = mix(alb, textureSampleLevel(tPAlb, sA, vUv, L, 3.).rgb*vCol.rgb, .55); } } a = c.a*(1.+min(flod,3.)*.22); if(foliage){ trans = .85; rough = .6; nm = vec3f(nm.xy*.3, nm.z); }' : ''} }
-  else if(foliage){ let t = textureSample(tFol, sC, vUv); alb = t.rgb*vCol.rgb*1.15; let dd = max(abs(ux),abs(uy))*vec2f(2048.,1024.); let lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
+  else if(foliage){ let t = textureSample(tFol, sC, vUv); alb = t.rgb*vCol.rgb*1.15; if(vCol.r > vCol.g*1.12){ alb = vCol.rgb*vCol.rgb*clamp(.42+1.9*lum(t.rgb), .4, 1.1); } let dd = max(abs(ux),abs(uy))*vec2f(2048.,1024.); let lod = max(0., log2(max(dd.x,dd.y))); a = t.a*(1.+min(lod,3.)*.16); trans = .85; rough = .64; flod = lod; }
   else if(decal){ let t = textureSample(tDecal, sC, vUv); alb = t.rgb*select(vCol.rgb, vec3f(1.), cloth); a = t.a; rough = .8; trans = select(0., .5, cloth); if(cloth){ let q = vUv*9.; let n0 = noise(q).r; let n1 = noise(q+vec2f(.012,0.)).r; let n2 = noise(q+vec2f(0.,.012)).r; nm = vec3f(vec2f(n1-n0,n2-n0)*.9, nm.z); alb *= .92+.16*n0; rough = .42; trans = .8; }
     if(!cloth){ let w = noise(vP.xz*.21+vP.y*.17); a *= ss(.30,.62,w.g*.6+w.b*.6)*.9; } }
   else if(L==22){ emit = vCol.rgb*14.; alb = vec3f(.02); }
   else if(L==24){ emit = vCol.rgb*.9; alb = vCol.rgb*.9; rough = .45; trans = .6; }
   else if(L==23){ let k = noise(vUv*.55); let k2 = noise(vUv*2.3+.4); alb = vCol.rgb*(.80+.30*k.g)*mix(vec3f(1.), vec3f(1.10,.93,.88), ss(.45,.85,k.r)*.6); rough = .44+.16*k2.b; trans = 0.; }
+  else if(L==21 && cloth && metal){ // safety net: a weave too fine to see from afar, seams every so often, dust along its folds
+    let w = noise(vUv*vec2f(.21,.11)+.3); let v2 = noise(vUv*vec2f(.9,.35)); let px = max(fwidth(vUv.x), fwidth(vUv.y)); let see = 1.-ss(.0012,.005,px); let th = abs(sin(vUv*3.14159/vec2f(.016,.013))); let hole = ss(.35,.62,min(th.x,th.y))*see;
+    let seam = (1.-ss(.012,.03+px,abs(fract(vUv.y/1.95+.5)-.5)*1.95)) + (1.-ss(.012,.03+px,abs(fract(vUv.x/3.1+.5)-.5)*3.1)); alb = vCol.rgb*(.62+.62*w.g)*mix(vec3f(1.), vec3f(1.25,1.12,1.05), ss(.45,.75,v2.r)*.45); alb *= 1.-.28*min(seam,1.);
+    a = mix(.75, 1.-hole, see)+.4*min(seam,1.); rough = .8; trans = 1.; }
   else if(L==21){ rough = select(.66, .34, gloss); if(glass){ rough = .07; }
     if(wear>.05){ let k = ss(.75-.5*wear,.95-.3*wear, nz.g*.7+nz.b*.4); alb = mix(alb, F.rev[RR].rgb*.5, k*.8); rough = mix(rough,.85,k); } }
   else {
-    let tl = tile(L, vUv); var t = tl.a; var n = tl.n;
+    let tl = tile(L, vUv); var t = tl.a; var n = tl.n; let poured = L==5;
+    if(poured){ // concrete out of the shutter: the grain of the scan without its clouds
+      let q = vec2f(vUv.x,-vUv.y); let av = textureSampleLevel(tAlb, sA, vec2f(.5), 5, 9.).rgb; let hi = textureSample(tAlb, sA, q, 5).rgb; let lo = textureSampleLevel(tAlb, sA, q, 5, 5.3).rgb; let lod = log2(max(length(ux),length(uy))*1024.+1e-4); let c0 = noise(vUv*.11+.3); let c1 = noise(vUv*.47+.1);
+      t = av*mix(vec3f(1.), clamp(hi/max(lo,vec3f(.02)),vec3f(.55),vec3f(1.5)), (1.-ss(3.,4.8,lod))*.9)*(.94+.07*c0.g+.05*c1.g); n = textureSample(tNrm, sA, q, 5).rgb; }
     // a house front is not equally worn all over: stretches somebody has painted since, stretches nobody has, and long pale and dark runs where the rain goes
-    if(plaster(L) && !cloth && abs(vN.y) < .6){ let h = vP.x+vP.z*.97; let c0 = noise(vec2f(h*.019,vP.y*.031)+.37); let c1 = noise(vec2f(h*.13,vP.y*.09)+.11); let m = ss(.40,.62,c0.r*.62+c1.r*.38);
+    if(plaster(L) && !poured && !cloth && abs(vN.y) < .6){ let h = vP.x+vP.z*.97; let c0 = noise(vec2f(h*.019,vP.y*.031)+.37); let c1 = noise(vec2f(h*.13,vP.y*.09)+.11); let m = ss(.40,.62,c0.r*.62+c1.r*.38);
       let av = textureSampleLevel(tAlb, sA, vec2f(.5), slot(L), 9.).rgb; t = mix(av*(.94+.14*c1.g), t, mix(.20,1.,m)); n = vec3f(mix(vec2f(.5), n.xy, mix(.35,1.,m)), n.z);
       let hw = h+(c1.b-.5)*.30; let gate = ss(.44,.66,noise(vec2f(h*.045+.6,vP.y*.055+.1)).g); let run = noise(vec2f(hw*.42,vP.y*.026+.2)).g; let fine = noise(vec2f(hw*1.7,vP.y*.07)).g;
       let blot = ss(.48,.74,noise(vec2f(h*.21+.4,vP.y*.17)).r*.7+c1.g*.3); t = t*(1.-.30*ss(.54,.80,run*.7+fine*.3)*gate)*(1.-.20*blot)+.05*ss(.46,.25,run)*gate; }
@@ -239,21 +251,28 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
     }
     alb *= .955+.09*nz.r;
   }
+  // new works: cast against steel shutters. Each pour its own shade, a fine line where two sheets met, plugged holes where the ties went through
+  let fresh = L==5 && wear < .08 && !prop && !foliage && !decal;
+  if(fresh && dist < 90.){ let q = vUv/vec2f(2.4,1.2); let c = floor(q); let h = fract(sin(dot(c,vec2f(127.1,311.7)))*43758.5453); let d2 = abs(fract(q+.5)-.5)*vec2f(2.4,1.2); let px = max(fwidth(vUv.x),fwidth(vUv.y))+1e-5; let near = 1.-ss(.004,.02,px);
+    let line = 1.-ss(.004,.010+px,min(d2.x,d2.y)); let tie = length(abs(fract(vUv/vec2f(1.2,.6))-.5)*vec2f(1.2,.6)); let hole = 1.-ss(.016,.019+px,tie); let ring = (1.-ss(.032,.036+px,tie))-hole;
+    alb *= (.93+.13*h)*(1.-.30*line*near)*(1.-.45*hole*near+.07*ring*near); nm = vec3f(nm.xy*.6, nm.z); }
   // monsoon staining: every ledge sends dark runs of its own length down the wall; damp climbs from the ground
   if(!prop && !foliage && !glass && !cloth && L!=22){
     let g = vCol.a;
     if(abs(vN.y) < .6){ let h = vP.x+vP.z*.97;
       let s = noise(vec2f((h+(nz.b-.5)*.25)*.36, vP.y*.020)); let s2 = noise(vec2f(h*.055+.3, .4)); let s3 = noise(vec2f(h,vP.y)*.42);
       let thr = .16+.62*s.g+.34*s.b+(s2.r-.5)*.5; var k = ss(0.,.42, g*1.22-thr)*(.45+.35*s.b)*(.35+.65*ss(.38,.62,noise(vec2f(h*.06+.8,vP.y*.05+.3)).g)); k = max(k, ss(.80,1.02,g+(s3.g-.5)*.30)*.42);
-      let foot = ss(.95,0.,vP.y+(s3.r-.5)*.9)*.6; k = max(k, foot);
+      let foot = ss(.95,0.,vP.y+(s3.r-.5)*.9)*.6; if(fresh){ let r1 = noise(vec2f(h*1.9, vP.y*.03+.6)); k = ss(.58,.86,r1.g)*.20*ss(.2,.8,g+.25); } k = max(k, foot);
       alb = mix(alb, alb*GRIME*1.25+GRIME*.018, k); rough = mix(rough,.9,k); }
     else if(vN.y > .5){ let s = noise(vP.xz*.043); let s2 = noise(vP.zx*.23+.2); let k = ss(.36,.80, s.r*.7+s2.g*.36+g*.22-.10); alb *= mix(vec3f(1.05), vec3f(.62,.59,.55), k*select(.75,.62,floorF)); rough = mix(rough, .92, k*.4); }
   }
-  ${alpha === 1 ? `let afw = max(fwidth(a), 1e-3); let cut = select(.5, mix(.42,.10,ss(2.,8.,dist)), prop && L>=WHO+3); let sh = clamp((a-cut)/select(afw, min(afw,.12), cut < .3)+.5, 0., 1.); a = select(sh, mix(sh, min(a*1.25,1.), ss(1.2,3.,flod)), foliage); if(a < .02){ discard; }` : ''}
+  let netF = L==21 && cloth && metal; ${alpha === 1 ? `let a0n = clamp(a,0.,1.); let afw = max(fwidth(a), 1e-3); let cut = select(.5, mix(.42,.10,ss(2.,8.,dist)), prop && L>=WHO+3); let sh = clamp((a-cut)/select(afw, min(afw,.12), cut < .3)+.5, 0., 1.); a = select(sh, mix(sh, min(a*1.25,1.), ss(1.2,3.,flod)), foliage); if(netF){ a = a0n; } if(a < .02){ discard; }` : ''}
   // after the shower: water stands in the low spots of terraces and roads, and the concrete round it is dark and damp
   var pud = 0.; let pool = floorF && metal; if(pool){ pud = 1.; met = 0.; rough = .05; alb = vCol.rgb*(.7+.5*nz.g); nm = vec3f(0.,0.,1.); }
-  if(floorF && !pool && vN.y > .9 && !prop && !decal && (vP.y > -.3 || vP.y < -1.03)){ let w0 = noise(vP.xz*.047+.13); let w1 = noise(vP.xz*.21); let hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-ss(.325,.375,hgt); let damp = 1.-ss(.35,.58,hgt+(w1.b-.5)*.11);
-    alb *= mix(vec3f(1.), vec3f(.50,.48,.46), damp*.9); rough = mix(mix(rough,.40,damp*.75), .035, pud); alb = mix(alb, alb*.62, pud); nm = vec3f(nm.xy*(1.-pud)*(1.-pud), nm.z); }
+  let W = soaked(vP.z); var film = 0.;
+  if(W > .01 && !glass && !foliage && !pool && L != 22 && L != 24){ let kw = W*ss(-.35,.25,vN.y+.25); if(prop){ alb *= 1.-.16*kw; if(L < WHO){ rough = mix(rough, max(rough*.55,.12), kw*.7); } } else if(cloth){ alb *= 1.-.25*kw; } else { let runs = .65+.5*nz.b; alb *= 1.-min(.38*kw*runs,.5); rough = mix(rough, max(rough*.42,.13), kw*.85); } }
+  if(floorF && !pool && vN.y > .9 && !prop && !decal && (vP.y > -.3 || vP.y < -1.03)){ let w0 = noise(vP.xz*.047+.13); let w1 = noise(vP.xz*.21); let hgt = w0.r*.74+w1.g*.13+w0.b*.18+(lum(alb)-.25)*.10; pud = 1.-ss(.325+.085*W,.375+.085*W,hgt); let damp = max(1.-ss(.35,.58,hgt+(w1.b-.5)*.11), W); film = W*.42*(1.-pud)*ss(.75,.35,rough+.0)*(1.-ss(18.,42.,dist));
+    alb *= mix(vec3f(1.), vec3f(.50,.48,.46), damp*.9); rough = mix(mix(rough,mix(.40,.20,W),damp*.75), .035, pud); alb = mix(alb, alb*.62, pud); nm = vec3f(nm.xy*(1.-pud)*(1.-pud), nm.z); }
   // normal mapping from screen-space derivatives
   if(!foliage && dist < 60. && dot(nm.xy,nm.xy) > 1e-5){
     let r1 = cross(dy, N); let r2 = cross(N, dx); let T = r1*ux.x + r2*uy.x; let B = r1*ux.y + r2*uy.y; let inv = inverseSqrt(max(dot(T,T),dot(B,B))+1e-20);
@@ -273,6 +292,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   if(v.dyn > .5){ E = shE(N)*F.misc.z; bv = 1.; if(vP.y < 2.2 && F.eye.y < 40.){ let g = ss(-.1,1.5,vP.y); E *= mix(vec3f(.62,.58,.53), vec3f(1.10,1.07,1.03), g)*(.86+.14*N.y); } }
   else { if(v.pt > .5){ E = v.E.rgb*F.misc.x; bv = v.E.a; } else { E = pow(textureSampleLevel(tLM, sL, v.lm, 0.).rgb, vec3f(2.6))*F.misc.x; bv = textureSampleLevel(tLV, sL, v.lm, 0.).r; }
     if(foliage){ E = mix(E, shE(N)*.8, .22); } else { let q = clamp(lum(shE(N))/max(lum(shE(select(Nb, N, cloth))),.05), .55, 1.6); E *= mix(1., q, .8); } }
+  E += shE(vec3f(N.x*.3,1.,N.z*.3))*vec3f(.80,.95,1.25)*F.SH[7].w*(.35+.65*clamp(bv,0.,1.))*1.5;   // sheet lightning comes from the whole cloud
   E *= 1.+.5*exp(-lum(E)*2.5);   // light that has been round more corners than the bake follows
   if(!thin || cloth){ E *= under(vP, normalize(vN), v.dyn > .5); }
   E = mix(vec3f(lum(E)), E, .78)*vec3f(1.04,1.,.95); var vis = 0.; if(ngl > 0. || thin){ var sn = Nb; if(foliage){ sn = S*.6; } else if(cloth){ sn = S*2.2+Nb*sign(dot(Nb,S))*1.2; } vis = sunVis(vP, sn, clamp(ngl,0.,1.), dist, bv); }
@@ -299,8 +319,8 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
   let rf = reflect(-VV,N); let occ = clamp(lum(E)/max(lum(shE(Nb))*.75,.05), 0., 1.); let rr = rough*vec4f(-1.,-.0275,-.572,.022)+vec4f(1.,.0425,1.04,-.04); let a4 = min(rr.x*rr.x, exp2(-9.28*ndv))*rr.x+rr.y; let ab = vec2f(-1.04,1.04)*a4+rr.zw;
   var dull = 1.; if(fuzz > .5){ dull = .35; } else if(lock){ dull = .22; } else if(strand){ dull = vCol.a*vCol.a*(.25+.55*lum(alb)/max(lum(vCol.rgb),1e-4)); }
   var sp = env(rf, rough)*(F0*ab.x+ab.y)*select(occ, mix(1.,occ,.5), glass)*dull;
-  if(pud > .02 && dist < 70.){ var rip = (noise(vP.xz*.9+F.eye.w*.012).rg-.5)*.008; if(pool){ rip = (noise(vP.xz*.55+F.eye.w*vec2f(.021,.013)).rg+noise(vP.zx*.83-F.eye.w*vec2f(.017,.024)).gr-1.)*.085*(1.-ss(10.,50.,dist)*.6); } let fw = normalize(VV.xz+1e-4); let sd = vec2f(-fw.y,fw.x); let rr2 = reflect(-VV, normalize(vec3f(rip.x,1.,rip.y))); var h2 = vec4f(0.);
-    for(var i=0;i<3;i++){ let q = rip+(fw*(f32(i)-1.)+sd*select(.18,-.35,i==1))*.0032; let h = ssr(vP, reflect(-VV, normalize(vec3f(q.x,1.,q.y))), .3+.3*f32(i)); h2 += vec4f(h.rgb/(1.+lum(h.rgb))*h.a, h.a); } var hc = h2.rgb/max(h2.a,1e-3); hc /= max(1.-lum(hc),.02); let ha = h2.a/3.; let fr = .02+.98*pow(1.-max(VV.y,0.),5.); let sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, hc, ha*(1.-.85*ss(16.,34.,dist)))*fr, pud); }
+  let wetm = max(pud, film); if(wetm > .02 && dist < 70.){ var rip = (noise(vP.xz*.9+F.eye.w*.012).rg-.5)*.008; if(pool){ rip = (noise(vP.xz*.55+F.eye.w*vec2f(.021,.013)).rg+noise(vP.zx*.83-F.eye.w*vec2f(.017,.024)).gr-1.)*.085*(1.-ss(10.,50.,dist)*.6); } if(W > .02 && dist < 16. && !pool){ let q = rings(vP.xz, F.eye.w); let near = 1.-ss(7.,16.,dist); rip += q.xy*.11*W*near; col += shE(vec3f(0.,1.,0.))*.14*q.z*W*(1.-ss(3.,8.,dist)); } let fw = normalize(VV.xz+1e-4); let sd = vec2f(-fw.y,fw.x); let rr2 = reflect(-VV, normalize(vec3f(rip.x,1.,rip.y))); var h2 = vec4f(0.);
+    for(var i=0;i<3;i++){ let q = rip+(fw*(f32(i)-1.)+sd*select(.18,-.35,i==1))*.0032; let h = ssr(vP, reflect(-VV, normalize(vec3f(q.x,1.,q.y))), .3+.3*f32(i)); h2 += vec4f(h.rgb/(1.+lum(h.rgb))*h.a, h.a); } var hc = h2.rgb/max(h2.a,1e-3); hc /= max(1.-lum(hc),.02); let ha = h2.a/3.; let fr = .02+.98*pow(1.-max(VV.y,0.),5.); let sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, hc, ha*(1.-.85*ss(16.,34.,dist)))*fr, wetm); }
   if(glass){ sp *= 1.25; } if(foliage){ sp *= .45; }
   ${alpha === 3 ? `if(!prop){ discard; } let fr1 = .04+.96*pow(1.-ndv,5.); a = clamp(fr1+.10+lum(alb)*.5,0.,1.); col = (dif/PI*nl*vis*sunC+dif/PI*E)*.6 + sp + min(D*G,40.)*Fr*nl*vis*sunC; let T3 = exp(-airmass(F.eye.y, vP.y, dist)); col = max(mix(haze(-VV)*a, col, T3), vec3f(0.)); return vec4f(col/(1.+lum(col)), a);`
     : `col += sp + emit; let T = exp(-airmass(F.eye.y, vP.y, dist)); col = max(mix(haze(-VV), col, T), vec3f(0.)); return vec4f(col/(1.+lum(col)), ${alpha === 0 ? 'select(1., 0., v.dyn > .5 && dist < 1.3)' : 'a'});`}
@@ -327,11 +347,15 @@ const FULL = `struct Q { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
 @vertex fn vsUp(@builtin(vertex_index) i: u32) -> Q { let p = vec2f(f32((i<<1u)&2u), f32(i&2u)); return Q(vec4f(p*2.-1., 1., 1.), p); }
 `;
 export const SKY = COMMON + WORLD + ENV + FULL + `
+// the bow stands opposite the sun, 42 degrees round from its own shadow; a second, fainter and turned about, outside it
+fn hue(t: f32) -> vec3f { let q = (vec3f(t)-vec3f(.86,.55,.20))/vec3f(.23,.21,.22); return exp(-q*q); }
+fn bow(d: vec3f) -> vec3f { let a = degrees(acos(clamp(-dot(d,F.sun.xyz),-1.,1.))); return lum(F.sunE.rgb)*F.SH[6].w*(hue((a-40.4)/2.0)*vec3f(.021,.018,.016)+hue((53.4-a)/3.2)*.0055+vec3f(.0050)*(1.-ss(37.5,41.5,a))); }
 @fragment fn fs(v: Q) -> @location(0) vec4f { let s = v.uv*2.-1.; let d = normalize(F.x.xyz*s.x + F.y.xyz*s.y - F.z.xyz); let u = eqUv(d); var gx = dpdx(u); var gy = dpdy(u); gx.x -= round(gx.x); gy.x -= round(gy.x);
   var c = pow(textureSampleGrad(tSky, sY, vec2f(u.x, clamp(u.y*2., .001, .9985)), gx*vec2f(1.,2.), gy*vec2f(1.,2.)).rgb, vec3f(2.6))*6.;
   let h = ss(.16, -.005, d.y); c = mix(c, haze(d), h*h*.92);
   let m = dot(d, F.sun.xyz); let disc = ss(.99994, .999968, m); c += F.sunE.rgb*(disc*900. + 1.6*pow(max(m,0.),6000.) + .34*pow(max(m,0.),900.) + .05*pow(max(m,0.),110.));
-  c = min(c, vec3f(1500.)); return vec4f(c/(1.+lum(c)), 1.); }`;
+  c += F.SH[7].w*vec3f(.62,.72,1.)*lum(shE(vec3f(0.,1.,0.)))*(.35+1.6*pow(max(dot(normalize(vec2f(d.x,d.z)),normalize(vec2f(.75,-.66))),0.),6.)*ss(.75,.05,d.y))*(.4+1.4*lum(c/(1.+c)));
+  c += bow(d)*(.30+.7*ss(.45,.10,d.y)); c = min(c, vec3f(1500.)); return vec4f(c/(1.+lum(c)), 1.); }`;
 
 /** WebGPU does not resolve depth, so take each pixel's first sample. */
 export const RESOLVE = FULL + `@group(0) @binding(0) var ms: texture_depth_multisampled_2d; @fragment fn fs(v: Q) -> @location(0) vec4f { return vec4f(textureLoad(ms, vec2i(v.pos.xy), 0), 0., 0., 1.); }`;
@@ -379,6 +403,16 @@ export const VOL = (SM) => COMMON + POST + DEPTHU + SHADOW(SM) + FULL + `
   if(D > 130.){ let y = F.eye.y+dir.y*(130.+min(D,500.))*.5; s += exp(-max(y,0.)/55.)*(exp(-F.sunE.w*130.)-exp(-F.sunE.w*D))/F.sunE.w*.8; }
   return vec4f(F.sunE.rgb*ph*s*F.sunE.w*.42, d); }`;
 
+const RAIN = `
+// Rain as it is seen by somebody running through it: every drop comes along the difference between its fall and the runner's own speed, so the streaks lean in from ahead.
+// Four sleeves of it round that line, near to far, each hidden by whatever stands closer than itself.
+fn rain(dir: vec3f, dist: f32) -> f32 { let k = F.SH[0].w; if(k < .01){ return 0.; } let v = vec3f(-1.1,-8.6,1.4)-vec3f(F.SH[1].w,F.SH[2].w,F.SH[3].w); let sp = length(v); let a = v/sp; let e1 = normalize(cross(a, vec3f(0.,.12,1.))); let e2 = cross(a,e1);
+  let al = dot(dir,a); let p = dir-a*al; let pl = max(length(p),1e-4); let ph = atan2(dot(p,e2), dot(p,e1))/(2.*PI)+.5; var o = 0.; let px = F.y.w*2.*length(F.y.xyz);
+  for(var i=0;i<4;i++){ let R = 1.3*exp2(f32(i)*1.05); let t = R/pl; if(t > dist || t > R*7.){ continue; } let open = mix(F.SH[4].w, 1., ss(3.,9.,t)); let n = floor(2.*PI*R/(.115+.035*f32(i))); let x = ph*n+f32(i)*.37; let c = floor(x);
+    let h = fract(sin(vec3f(c*12.9898+f32(i)*7.1, c*78.233+f32(i)*3.7, c*37.719+f32(i)*9.2))*43758.5453); let P = 1.5+1.3*h.x; let y = (al*t-F.eye.w*sp*(.92+.16*h.y))/P+h.z*31.; let g = fract(y); let hr = fract(sin(floor(y)*41.3+c*3.17+h.x*91.)*9871.7); if(hr > .86*k+.05){ continue; }
+    let w = .0011+.0011*h.y; let wp = max(w, px*t*.55); let u = abs(fract(x)-.5-(h.x-.5)*.6)*(2.*PI*R/n); let len = (.20+.10*h.y)/P; o += open*(w/wp)*(1.-ss(.35*wp,wp,u))*ss(0.,.25*len,g)*ss(len,.6*len,g)*(1.-.12*f32(i)); }
+  return min(o,1.5); }
+`;
 export const COMBINE = COMMON + POST + DEPTHU + FULL + `
 @fragment fn fs(v: Q) -> @location(0) vec4f { let s = C(v.uv); var c = s.rgb/max(1.-lum(s.rgb), 1e-4); let d = lin(raw(v.uv));
   let h = vec2f(F.x.w,F.y.w)*2.; var ao = 0.; var w = 0.; var vol = vec3f(0.);
@@ -386,8 +420,10 @@ export const COMBINE = COMMON + POST + DEPTHU + FULL + `
   let l = lum(c); c *= mix(1., ao, mix(.9,.35,ss(.25,1.2,l))); let e = h*.5; let n = lin(max(raw(v.uv), max(max(raw(v.uv+vec2f(e.x,0.)), raw(v.uv-vec2f(e.x,0.))), max(raw(v.uv+vec2f(0.,e.y)), raw(v.uv-vec2f(0.,e.y))))));   // the rim of a hand is part hand: ask the neighbours too
   return vec4f(min(c+vol, vec3f(800.)), select(1., s.a, n < 1.4)); }`;
 
-export const BLUR = COMMON + POST + DEPTHU + FULL + `
-@fragment fn fs(p: Q) -> @location(0) vec4f { let vUv = p.uv; let d = lin(raw(vUv)); let c4 = C(vUv); var c = c4.rgb; if(c4.a < .02 || F.post.x <= 0.){ return vec4f(c,1.); } let q = F.prevVP*vec4f(F.eye.xyz+ray(vUv)*d,1.); var v = (vUv-(q.xy/q.w*.5+.5))*F.post.x; let l = length(v/vec2f(F.x.w,F.y.w)); v *= min(1., 34./max(l,.001)); if(l < .7){ return vec4f(c,1.); }
+export const BLUR = COMMON + POST + DEPTHU + RAIN + FULL + `
+// the rain goes on last: a drop is a streak already, and must not be smeared along with what is behind it
+@fragment fn fs(p: Q) -> @location(0) vec4f { var o = smear(p); if(F.SH[0].w > .01){ let r = ray(p.uv); let rl = length(r); let dir = r/rl; let k = rain(dir, lin(raw(p.uv))*rl); let m = max(dot(dir,F.sun.xyz),0.); let light = shE(normalize(dir+vec3f(0.,.8,0.)))*.46 + F.sunE.rgb*(.05*pow(m,5.)+.010); o = vec4f(mix(o.rgb, light, min(k*.44,.75)), 1.); } return o; }
+fn smear(p: Q) -> vec4f { let vUv = p.uv; let d = lin(raw(vUv)); let c4 = C(vUv); var c = c4.rgb; if(c4.a < .02 || F.post.x <= 0.){ return vec4f(c,1.); } let q = F.prevVP*vec4f(F.eye.xyz+ray(vUv)*d,1.); var v = (vUv-(q.xy/q.w*.5+.5))*F.post.x; let l = length(v/vec2f(F.x.w,F.y.w)); v *= min(1., 34./max(l,.001)); if(l < .7){ return vec4f(c,1.); }
   let j = ign(p.pos.xy,F.misc.y)-.5; var w = 1.; for(var i=0;i<16;i++){ let t = (f32(i)+j+.5)/16.-.5; let k = C(vUv+v*t); let h = k.a*k.a; c += min(k.rgb, vec3f(60.))*h; w += h; } return vec4f(mix(c4.rgb, c/w, ss(.02,1.,c4.a)),1.); }`;
 
 export const DOWN = COMMON + POST + FULL + `override FIRST: bool = false;

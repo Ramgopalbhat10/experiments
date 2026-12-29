@@ -68,6 +68,8 @@ pub const BOARDS: u32 = 20
 /// The last board is the bus stop's.
 pub const SHOPS: u32 = 19
 const BILLS: u32 = joinery.SIGNS + 4
+/// The `wear` of a sheet with light behind it.
+pub const GLOWS: u32 = 222
 /// A shop's board. Two shops of one name do not stand next to each other: if this one is up nearby, whichever is furthest off.
 pub fn board(mut w: kit.World, f: mesh.Fr, wid: f32, pick: u32) {
     let id = pick
@@ -82,7 +84,9 @@ pub fn board(mut w: kit.World, f: mesh.Fr, wid: f32, pick: u32) {
     let l = w.folk.page(joinery.SIGNS + id / 5)
     if l == 0 { return }
     let v = (id % 5).to_f32() * 204.0 / 1024.0
-    w.me.quad_uv(f.at(0.0, 0.0, 0.006), f.r.mul(wid), f.u.mul(h), 0.001, v + 0.1945, 0.999, v + 0.001, mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: 0, flags: mesh.PROP })
+    // most have their tubes on already; `wear` tells the shader
+    let on = m.unit(m.hash((f.o.x * 40.0 + 9000.0).to_u32() * 31 + (-f.o.z * 40.0 + 40000.0).to_u32())) < 0.68
+    w.me.quad_uv(f.at(0.0, 0.0, 0.006), f.r.mul(wid), f.u.mul(h), 0.001, v + 0.1945, 0.999, v + 0.001, mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: if on { GLOWS } else { 0 }, flags: mesh.PROP })
 }
 /// Paper on a wall: 0 to 7 are bills, 8 and 9 wide hoardings.
 pub fn bill(mut w: kit.World, p: m.V3, a: m.V3, b: m.V3, id: u32) {
@@ -111,7 +115,7 @@ pub fn blade(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, id: u32) {
     if l == 0 { return }
     let u = 0.667 + (id % 2).to_f32() * 0.1665
     let v = (id / 2 % 2).to_f32() * 0.5
-    let c = mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: 0, flags: mesh.PROP }
+    let c = mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: GLOWS, flags: mesh.PROP }
     w.me.quad_uv(f.at(-0.115, 0.02, 0.18), f.n.mul(wid), f.u.mul(h - 0.04), u + 0.001, v + 0.499, u + 0.1655, v + 0.001, c)
     w.me.quad_uv(f.at(0.115, 0.02, 0.18 + wid), f.n.mul(-wid), f.u.mul(h - 0.04), u + 0.001, v + 0.499, u + 0.1655, v + 0.001, c)
 }

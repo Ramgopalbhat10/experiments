@@ -111,8 +111,6 @@ pub fn build(mut w: kit.World) {
     for i in 0..14u32 { let id = [folk.BIKE, folk.SCOOTER, folk.SCOOTER, folk.SPORT][(i % 4).to_u64()]
         w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(-24.6 + r.r(-0.1, 0.1), 0.18, -96.0 - 0.9 * i.to_f32()), 1.9 + r.r(-0.08, 0.08)), 1.0, folk.paint(id, i + 2), 2, r.r(-0.4, 0.4), 0.01) }
     // the bus that broke down, and what its conductor has put behind it
-    branch(mut w, m.v(12.2, road.level(12.8, -317.0), -316.6), 1.2)
-    branch(mut w, m.v(13.4, road.level(12.8, -317.4), -317.0), 2.4)
     let y = road.level(12.8, -303.5)
     w.cols.push(kit.Col { lo: m.v(11.55, -2.0, -309.2), hi: m.v(14.05, y + 3.06, -297.8), kind: kit.SHEET })
     let q = road.level(13.2, -314.0)
@@ -304,7 +302,7 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     see(mut v, mut r, folk.CREW, crowd.AUDIENCE, m.v(-9.2, metro.FLOOR, -223.0), m.v(-3.2, 13.4, -212.0))
     see(mut v, mut r, folk.CREW2, crowd.CALL, m.v(-8.3, metro.FLOOR, -226.0), m.v(-3.2, 13.4, -212.0))
     // and the one all this is for
-    see(mut v, mut r, folk.GUARD, crowd.WAIT, m.v(12.3, metro.PLAT, -469.4), m.v(13.0, 14.6, -462.0))
+    see(mut v, mut r, folk.GUARD, crowd.WAIT, m.v(20.0, metro.PLAT, -469.0), m.v(17.4, 14.6, -466.4))
     crowd.last(mut v, crowd.Actor { r: 0.0, ..v[v.len() - 1] })
 
     // the cross road, solid from kerb to kerb

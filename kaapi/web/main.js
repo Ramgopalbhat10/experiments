@@ -13,7 +13,7 @@ async function boot() {
   let n = 0; const wasm = await ab('web/kaapi.wasm'); step(6);
   const half = !shots && (set.qual === 'low' || set.qual === 'auto' && (navigator.deviceMemory ?? 8) < 8);
   const pick = Q.get('gpu') || set.gpu || 'auto', adapter = pick === 'webgl' ? null : await findGpu(); if (pick === 'webgpu' && !adapter) console.warn('WebGPU is not available here; using WebGL 2'); // one canvas can only ever speak to one of them
-  gfx = await (adapter ? createGpu : createGfx)(canvas, A, () => step(6 + ++n), half, adapter, +Q.get('shadow') || (set.qual === 'high' ? 4096 : 2048)); step(80, 'Laying out the terraces'); await new Promise((r) => setTimeout(r, 30));
+  gfx = await (adapter ? createGpu : createGfx)(canvas, A, () => step(6 + ++n), half, adapter, +Q.get('shadow') || (set.qual === 'high' ? 4096 : 2048)); step(80, 'Laying out the ring road'); await new Promise((r) => setTimeout(r, 30));
   let city = await load(wasm); const np = city.alloc(512 * 512 * 4); city.x.kaapi_noise(np, 512 * 512 * 4, 512); gfx.setNoise(city.u8(np, 512 * 512 * 4), 512);
   const fj = await js(A + 'folk.json'), fb = await ab(A + 'folk.bin'); const w = buildCity(city, await js(A + 'props.json'), await ab(A + 'props.bin'), fj, fb); gfx.setWorld(w); const lev = w.level; step(90, 'Lighting the evening');
   const lm = await js(A + 'lm.json'); if (lm.w === w.lw && lm.h === w.lh && lm.nv === w.nv) gfx.setLightmap(await img('lm.webp'), await img('lmv.webp'), await img('lmp.webp'), await img('lmpv.webp'), lm.max); else console.warn('lightmap does not match this build of the city; run tools/bake.mjs');
@@ -25,18 +25,18 @@ async function boot() {
 function apply() { store.set('settings', set); $('sens').value = set.sens; $('vol').value = set.vol; $('qual').value = set.qual; $('gpu').value = set.gpu === 'webgl' ? 'webgl' : 'auto'; $('bobc').checked = set.bob; audio?.volume(set.vol); if (set.qual !== 'auto') scale = set.qual === 'high' ? 1 : .6; gfx.q.msaa = set.qual === 'low' ? 2 : 4; }
 function setMode(m) {
   const was = mode; mode = m; show('menu', m === 'menu'); show('hud', m === 'run' || m === 'watch'); show('pause', m === 'pause'); show('end', m === 'end'); show('touch', m === 'run' && matchMedia('(pointer:coarse)').matches);
-  if (m === 'menu') { game.reset(); menuT = 0; const b = store.get('best', 0); $('best').textContent = b ? `Best ${fmt(b)}` : ''; if (document.pointerLockElement) document.exitPointerLock(); }
+  if (m === 'menu') { game.reset(); game.title(menuT = 0); const b = store.get('best', 0); $('best').textContent = b ? `Best ${fmt(b)}` : ''; if (document.pointerLockElement) document.exitPointerLock(); }
   if ((m === 'run' || m === 'watch') && was !== 'pause') { game.reset(); yaw = 0; pitch = -.05; lastHint = -1; }
   $('dot').style.display = m === 'run' ? '' : 'none'; audio?.scene(m); if (m === 'menu') $('run').focus({ preventScroll: true });
 }
 const lock = () => { if (!matchMedia('(pointer:coarse)').matches) { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } };
 
-const HINTS = [[-3, -13, 'Follow the string. Take a run-up and <b>Space</b> at the edge'], [-20, -29, '<b>Shift</b> to slide under the tanks'], [-34, -36.4, 'Run at a ledge to climb it'], [-50, -59, 'A long drop rolls you if the way is clear. Tap <b>Shift</b> just before you land to keep your speed'], [-61, -66, 'Run at a low wall to vault it'], [-68, -72, 'Jump along the tall wall and hold forward to run on it'], [-73, -80, '<b>Space</b> to kick off the wall'], [-88, -91, 'Slide'], [-93, -98, 'Jump off the rope cot. It throws you a storey up'], [-103, -109.6, 'Too high to jump. Keep running and go up it'], [-110.5, -114.5, 'Jump for the cable'], [-240, -250, 'Down the scaffold, a lift at a time'], [-256, -266, 'Into the street. They will not all get out of your way']]; let lastHint = -1;
+const HINTS = [[3, -19, 'Run at the edge and press <b>Space</b> to jump across'], [-29, -35.5, '<b>Shift</b> to slide under the tank'], [-39.6, -43.4, 'Run at a ledge to climb it'], [-47, -53.2, 'A long drop. Tap <b>Shift</b> just before you land to roll out of it'], [-61, -70, 'Down two storeys. Keep your speed'], [-88, -91, 'Run at a low wall to go over it'], [-96, -101.6, 'Too high to jump. Jump at it and pull yourself up'], [-114, -126.4, 'Up the water tank, then jump for the cable'], [-128, -150, '<b>Space</b> lets go of the cable'], [-167, -175, 'The new metro line. Follow it north'], [-228, -237.6, 'Mind the gap'], [-274, -284.6, 'Down the scaffold, on to the bus, on to the car'], [-309, -317, 'Over the divider'], [-321, -338, 'Straight up through the jam. Not everybody is looking'], [-420, -436, 'In at the gate, up the container and the scaffold'], [-450, -461, 'Appa is up on the platform']]; let lastHint = -1;
 function hud(p) {
-  $('time').textContent = fmt(p[8]); const k = Math.min(1, Math.max(0, (7 - p[2]) / 341)); $('line').firstElementChild.style.width = $('line').lastElementChild.style.left = k * 100 + '%';
+  $('time').textContent = fmt(p[8]); { const h = Math.round(p[37]); if (h !== shown) { shown = h; $('deg').textContent = h + '\u00b0'; $('deg').style.color = `color-mix(in oklab, #ffb765 ${Math.max(0, Math.min(100, (h - 50) * 3))}%, #dfe9f2)`; } const s = Math.max(0, Math.min(1, (p[37] - 48) / 34)); $('steam').style.opacity = s; if (!calm) $('steam').style.transform = `translateY(${-1.5 + 1.5 * Math.sin(p[11] * 2.1)}px) skewX(${5 * Math.sin(p[11] * 1.3)}deg)`; } const k = Math.min(1, Math.max(0, (4.2 - p[2]) / 470.8)); $('line').firstElementChild.style.width = $('line').lastElementChild.style.left = k * 100 + '%';
   const i = mode === 'run' ? HINTS.findIndex(([a, b]) => p[2] < a && p[2] > b) : -1; if (i !== lastHint) { if (i >= 0) $('hint').innerHTML = matchMedia('(pointer:coarse)').matches ? HINTS[i][2].replace('Space', 'Jump').replace('Shift', 'Slide') : HINTS[i][2]; $('hint').style.opacity = i >= 0 ? 1 : 0; lastHint = i; }
 }
-let padJump = false, padDuck = false;
+let shown = -1; const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; let padJump = false, padDuck = false;
 function pad(dt) { const g = navigator.getGamepads?.().find?.((x) => x); if (!g) return null; const d = (v) => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84; const lx = d(g.axes[2] || 0), ly = d(g.axes[3] || 0); if (mode === 'run') { yaw += lx * Math.abs(lx) * dt * 3.4 * set.sens; pitch -= ly * Math.abs(ly) * dt * 2.2 * set.sens; } padJump = g.buttons[0]?.pressed || g.buttons[5]?.pressed; padDuck = g.buttons[1]?.pressed || g.buttons[7]?.pressed; return [d(g.axes[0]), -d(g.axes[1])]; }
 
 let watched = false; // the end card came from a watched run, so the bot keeps the camera
@@ -47,17 +47,15 @@ function frame(dt, W, H) {
     const i = { mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touch.mx + (gp ? gp[0] : 0), mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') + touch.mz + (gp ? gp[1] : 0), yaw, pitch, jump: keys.has('Space') || touch.jump || padJump, duck: keys.has('ShiftLeft') || keys.has('KeyC') || keys.has('ControlLeft') || touch.duck || padDuck, auto: mode === 'watch' || (mode === 'end' && watched), clock: mode !== 'end', level: !set.bob };
     if (mode === 'end') i.mx = i.mz = i.jump = i.duck = 0; pitch = Math.max(-1.45, Math.min(1.45, pitch));
     game.tick(i, dt); const p = game.peek(); if (mode !== 'end') hud(p); audio?.update(p, dt);
-    if (p[6] === 7 && p[26] > 1.6 && mode !== 'end') finish(p);
-  } else if (mode === 'menu') { menuT += dt; game.tick({ yaw: .16, pitch: -.02 }, dt); }
+    if (p[6] === 7 && p[26] > 3.0 && mode !== 'end') finish(p);
+  } else if (mode === 'menu') { menuT += dt; game.tick({ yaw: 0, pitch: 0 }, dt); game.title(menuT); audio?.weather(game.peek(), dt); }
   cam = game.draw(gfx, mode === 'pause' ? 0 : dt);
-  if (mode === 'menu') { // slow drift over the starting terrace
-    const a = Math.sin(menuT * .07) * .10, y = .10 + a * .6; cam.eye = [-3.4 + Math.sin(menuT * .05) * .5, 11.75 + Math.sin(menuT * .09) * .06, 5.4]; cam.x = [Math.cos(y), 0, Math.sin(y)]; cam.y = [0, 1, 0]; cam.z = [-Math.sin(y), .03, Math.cos(y)]; cam.fov = .98; cam.noDyn = false; }
-  if (!set.bob) cam.blur = 0;
+  { const p = game.peek(); cam.rain = p[38]; cam.open = p[39]; cam.flash = calm ? 0 : p[40]; } if (!set.bob) cam.blur = 0;
   gfx.q.scale = shots ? (gfx.q.shotScale || 1) : scale; gfx.render(cam, W, H);
 }
 function finish(p) {
   const w = watched = mode === 'watch'; setMode('end'); if (document.pointerLockElement) document.exitPointerLock(); const best = store.get('best', 0), rec = !w && (!best || p[8] < best); if (rec) store.set('best', p[8]);
-  $('eh').textContent = p[9] === 0 ? 'Caught it.' : 'Caught it, eventually.'; $('stats').innerHTML = `<dt>Time</dt><dd>${fmt(p[8])}${rec ? ', your best' : ''}</dd>${best && !rec && !w ? `<dt>Best</dt><dd>${fmt(best)}</dd>` : ''}<dt>Falls</dt><dd>${p[9]}</dd><dt>Clean landings</dt><dd>${p[21] - p[13]} of ${p[21]}</dd>`; $('e1').focus();
+const h = Math.round(p[37]); $('eh').textContent = h >= 68 ? 'Still hot.' : h >= 55 ? 'Warm enough.' : 'Gone cold. He drinks it anyway.'; $('stats').innerHTML = `<dt>Coffee</dt><dd>${h}\u00b0</dd><dt>Time</dt><dd>${fmt(p[8])}${rec ? ', your best' : ''}</dd>${best && !rec && !w ? `<dt>Best</dt><dd>${fmt(best)}</dd>` : ''}<dt>Falls</dt><dd>${p[9]}</dd><dt>Clean landings</dt><dd>${p[21] - p[13]} of ${p[21]}</dd>`; $('e1').focus();
 }
 function loop(t) {
   requestAnimationFrame(loop); const dt = Math.min(.05, (t - last) / 1000 || .016); last = t; const r = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(innerWidth * r), h = Math.round(innerHeight * r); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

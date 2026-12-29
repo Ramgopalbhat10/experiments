@@ -80,9 +80,9 @@ export function makeGame(b, lev) {
   return {
     b, h,
     tick(i, dt) { b.f32(ip, 9).set([i.mx || 0, i.mz || 0, i.yaw || 0, i.pitch || 0, i.jump ? 1 : 0, i.duck ? 1 : 0, i.auto ? 1 : 0, i.clock ? 1 : 0, i.level ? 1 : 0]); b.guard(() => x.kaapi_game_tick(h, ip, 9, dt)); },
-    peek() { b.guard(() => x.kaapi_game_peek(h, op, 39)); return b.f32(op, 39).slice(); },
+    peek() { b.guard(() => x.kaapi_game_peek(h, op, 42)); return b.f32(op, 42).slice(); },
     /** The rigged figures: to the game, and their skins to the renderer if there is one. */
-    setFolk(meta, bin, gfx) { const [f, i] = giveFolk(b, h, 'kaapi_game_folk', meta, bin); gfx?.setCast(f, i, meta); }, reset() { x.kaapi_game_reset(h); }, respawn() { x.kaapi_game_respawn(h); },
+    setFolk(meta, bin, gfx) { const [f, i] = giveFolk(b, h, 'kaapi_game_folk', meta, bin); gfx?.setCast(f, i, meta); }, reset() { x.kaapi_game_reset(h); }, title(t) { x.kaapi_game_title(h, t); }, respawn() { x.kaapi_game_respawn(h); },
     setHand(ab) { const p = b.alloc(ab.byteLength); b.u8(p, ab.byteLength).set(new Uint8Array(ab)); const n = ab.byteLength >> 2; b.guard(() => x.kaapi_game_hand(h, p, n, p, n)); },
     /** Rebuild the moving geometry, hand it to the renderer and return the camera. */
     draw(gfx, dt) {

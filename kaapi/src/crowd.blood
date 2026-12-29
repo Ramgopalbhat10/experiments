@@ -571,21 +571,21 @@ priv fn fall(p: m.V3, q: m.V3, k: f32, n: f32) -> m.V3 { p.lerp(q, k).add(m.v(0.
 /// A tennis ball on the bowler's clock: out of the hand, one bounce, off the bat, up, down, and rolling till someone throws it back.
 pub fn pitch(clock: f32) -> m.V3 {
     let t = clock - (clock / OVER).floor() * OVER
-    let hand = m.v(0.12, 1.55, -313.35)
-    let b = m.v(0.3, 0.035, -304.2)
-    let at = m.v(0.55, 0.62, -301.9)
+    let hand = m.v(23.32, 1.55, -332.75)
+    let b = m.v(23.45, 0.035, -323.6)
+    let at = m.v(23.80, 0.62, -321.3)
     if t < 2.07 { return hand }
     if t < 2.67 { return fall(hand, b, (t - 2.07) / 0.60, 0.60) }
     if t < HIT { return fall(b, at, (t - 2.67) / 0.24, 0.24) }
-    let c = m.v(5.4, 0.035, -311.0)
+    let c = m.v(19.4, 0.035, -330.4)
     let e = t - HIT
     if e < 1.30 { return fall(at, c, e / 1.30, 1.30) }
     // two dying hops and a roll
-    let d = m.v(7.2, 0.035, -314.0)
+    let d = m.v(18.2, 0.035, -333.4)
     if e < 1.75 { return fall(c, d, (e - 1.30) / 0.45, 0.45) }
-    let g = m.v(7.9, 0.035, -315.2)
+    let g = m.v(17.7, 0.035, -334.6)
     if e < 2.0 { return fall(d, g, (e - 1.75) / 0.25, 0.25) }
-    g.lerp(m.v(8.3, 0.035, -315.9), ((e - 2.0) / 0.8).min(1.0).sqrt())
+    g.lerp(m.v(17.4, 0.035, -335.3), ((e - 2.0) / 0.8).min(1.0).sqrt())
 }
 pub fn knocks(clock: f32) -> f32 { ((clock - HIT) / OVER).floor() + 1.0 }
 
@@ -629,7 +629,7 @@ priv fn pose(mut s: folk.Set, a: Actor, fine: bool) {
 }
 
 /// Stamp whoever can be seen from `eye`, looking along `fwd`.
-pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, clock: f32, eye: m.V3, fwd: m.V3) {
+pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, clock: f32, eye: m.V3, fwd: m.V3, gift: m.V3, took: f32) {
     if s.figs.len() == 0 { return }
     let l = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
     let fx = fwd.x / l
@@ -655,6 +655,7 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Ve
             s.reach(folk.ARM_R, t, 0.96)
             s.lay(a.fig, 20, t.sub(s.turn[19].o).mad(m.v(0.0, 1.0, 0.0), -0.1), m.v(0.0, -1.0, 0.1), 0.85) }
         if a.role == BAT && lod < 3 { hold_bat(mut me, mut s, a, f) }
+        if a.fig == folk.GUARD && took > 0.0 { accept(mut me, mut s, a, f, gift, took) }
         if lod < 3 { props(mut me, s, a, f) }
         s.done(a.fig)
         let hangs = lod == 0 && s.fl[s.tress(a.fig)] > 0.0
@@ -751,6 +752,32 @@ priv fn props(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {
                 me.quad(mid.mad(xn, if q == 0 { 0.0 } else { -w * 0.5 }).mad(up, -0.28).mad(n, if q == 0 { 0.05f32 } else { 0.0 }), xn.mul(w * 0.5).mad(n, -0.05 * x), up.mul(0.56), k) }
         }
         _ => {}
+    }
+}
+/// A steel flask, standing on `f`: its cap is the cup.
+pub fn flask(mut me: mesh.Mesh, f: mesh.Fr) {
+    let steel = kit.plain(0xb4b8bb, mesh.METAL | mesh.GLOSS)
+    me.lathe(f, [0.001, -0.125, 0.034, -0.125, 0.037, -0.119, 0.037, 0.058, 0.035, 0.068, 0.026, 0.080, 0.026, 0.086], 22, steel)
+    me.lathe(f, [0.0295, 0.083, 0.0305, 0.086, 0.0305, 0.122, 0.028, 0.129, 0.001, 0.130], 20, kit.plain(0x9a1f24, mesh.GLOSS))
+    me.lathe(f, [0.0374, -0.106, 0.0382, -0.104, 0.0382, -0.096, 0.0374, -0.094], 22, kit.plain(0x9a1f24, mesh.GLOSS))
+}
+/// The night watchman's hand goes out for it; from `took` 1 it is his, and comes in to his chest.
+priv fn accept(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr, gift: m.V3, took: f32) {
+    let d = gift.sub(a.now)
+    let out = m.v(d.dot(f.r), d.y - 0.02, d.dot(f.n)).mul(1.0 / a.size)
+    let home = m.v(-0.10, 1.12, 0.30)
+    let back = std.f32.smoothstep(1.0, 1.9, took)
+    let k = std.f32.smoothstep(0.0, 0.8, took)
+    s.reach(folk.ARM_R, out.lerp(home, back), k * 0.98)
+    s.lay(a.fig, 20, m.v(0.35, 0.05, 1.0), m.v(1.0, 0.0, -0.3), k * 0.9)
+    // the other hand comes up under it
+    let k2 = std.f32.smoothstep(0.7, 1.7, took)
+    s.reach(folk.ARM_L, home.add(m.v(0.10, -0.12, 0.02)), k2 * 0.95)
+    if took >= 1.0 {
+        let g = world(s, a, f, 20)
+        let u = m.v(0.0, 1.0, 0.0).mad(f.n, 0.12).norm()
+        let r = u.cross(f.n).norm()
+        flask(mut me, mesh.Fr { o: g.o.mad(g.n, 0.02), r, u, n: r.cross(u) })
     }
 }
 /// Both fists on the handle, the right one nearer the blade, and the blade where they send it.

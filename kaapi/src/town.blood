@@ -53,7 +53,7 @@ fn gate(mut w: kit.World, l: city.Lot, k: mesh.Mat, z: f32, xa: f32, xb: f32, h:
 pub fn route(mut w: kit.World) {
     let r = m.Rng { s: 90210 }
     let conc = mesh.Mat { wear: 100, reveal: kit.CRACK, ..kit.mat(kit.DIRTY, 0xb9b4a8) }
-    let raw = mesh.Mat { wear: 60, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xc0bbb0) }
+    let raw = mesh.Mat { wear: 16, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xc0bbb0) }
     let paints = [0xecdcbcu32, 0xe8e2d6, 0xc8c2b6, 0xc9ccc8, 0xf2efe8, 0xe6d2b4]
     let st: Vec<city.Style> = []
     for i in 0..6u32 {
@@ -229,7 +229,7 @@ pub fn heater(mut w: kit.World, f: mesh.Fr) {
 }
 /// Concrete frame of an unfinished building: `fh` a floor, columns about every six metres.
 pub fn frame(mut w: kit.World, l: city.Lot, y0: f32, y1: f32, brick: u32, fh: f32, lod: u32, mut r: m.Rng) {
-    let k = mesh.Mat { wear: 60, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb9b4a9) }
+    let k = mesh.Mat { wear: 16, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb9b4a9) }
     let n = ((y1 - y0) / fh).round().max(1.0)
     let h = (y1 - y0) / n
     let wx = l.x1 - l.x0
@@ -528,7 +528,6 @@ fn houses(mut w: kit.World) {
 }
 /// Green safety net down the street side of a frame, torn in places, and a hoist on its rails.
 fn nets(mut w: kit.World, l: city.Lot, mut r: m.Rng) {
-    let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, wind: 0.02, scale: 0.8, ..kit.mat(kit.LINEN, 0x3a8a58) }
     let n = ((l.z1 - l.z0) / 6.0).to_u32()
     for i in 0..n {
         let z = l.z1 - 6.0 * i.to_f32()
@@ -536,7 +535,7 @@ fn nets(mut w: kit.World, l: city.Lot, mut r: m.Rng) {
             if r.chance(0.42) { continue }
             let y = 3.9 + 7.8 * j.to_f32()
             let a = m.v(l.x0 - 0.35, y, z - 6.0)
-            w.me.quad(a, m.v(0.0, 0.0, 6.0), m.v(r.r(-0.2, 0.1), 7.6, 0.0), k)
+            kit.net(mut w, a.add(m.v(0.0, 7.6, 0.0)), m.v(0.0, 0.0, 6.0), r.r(7.0, 8.2), [0x33604au32, 0x2e5642, 0x3b6a50, 0x2a4e3c][r.n(4).to_u64()], mut r)
         }
     }
     let s = mesh.Mat { wear: 80, reveal: kit.RUST, ..kit.metal(0xd8a828) }
@@ -631,8 +630,9 @@ fn greenery(mut w: kit.World) {
         if !free { continue }
         let d = away(x, x, z, z)
         // April: the pink trumpet trees have dropped their leaves and are nothing but flowers
-        w.bloom = r.chance(0.2)
+        w.bloom = r.chance(if d < 60.0 { 0.42 } else { 0.2 })
         w.tree(m.v(x, 0.0, z), (4.5 + c * 1.55).min(17.0), (c * 1.05).min(7.0), if w.bloom || r.chance(0.6) { 0 } else { 4 }, if d < 70.0 { 1 } else { 2 })
+        if w.bloom && d < 60.0 { w.fallen(m.v(x, 0.0, z), (c * 1.05).min(7.0), 170) }
         w.bloom = false
     }
 }

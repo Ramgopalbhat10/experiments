@@ -63,65 +63,162 @@ priv fn skin(mut out: [f32], at: f32, hz: f32, drop: f32, dur: f32, amp: f32, sl
         out[(start + i) % out.len()] += (tone * e + click) * amp * (t * 900.0).min(1.0)
     }
 }
-priv fn note(deg: i32) -> f32 {
-    // D, on a minor scale with a raised sixth
-    let st = [0.0f32, 2.0, 3.0, 5.0, 7.0, 9.0, 10.0]
-    let o = (deg + 70) / 7 - 10
-    let k = ((deg + 70) % 7).to_u64()
-    146.83 * std.f32.exp2(o.to_f32() + st[k] / 12.0)
+/// Semitones above the tonic, a D.
+priv fn note(st: i32) -> f32 { 146.83 * std.f32.exp2(st.to_f32() / 12.0) }
+
+/// A long-necked lute: plucked, then the string pulled across the fret, so that the note slides in from `from` and shakes a little as it stays.
+priv fn lute(mut out: [f32], at: f32, hz: f32, from: f32, shake: f32, dur: f32, amp: f32, mut r: m.Rng) {
+    let len = (dur * SR).to_u64()
+    let raw: Vec<f32> = Vec.with_capacity<f32>(len * 2)
+    for _i in 0..len * 2 { raw.push(0.0) }
+    pluck(mut raw, 0.0, hz, dur * 1.9, 1.0, 0.55, mut r)
+    // the gourd: a warm resonance under the bridge
+    let g = Svf {}
+    let start = (at * SR).to_u64()
+    let x = 0.0f32
+    for i in 0..len {
+        let t = i.to_f32() / SR
+        let bend = std.f32.exp2((from * std.f32.exp(-t * 26.0) + shake * std.f32.sin(t * 34.0) * std.f32.smoothstep(0.10, 0.22, t)) / 12.0)
+        x += bend
+        let q = x.to_u64()
+        if q + 2 >= len * 2 { break }
+        let f = x - q.to_f32()
+        let y = raw[q] * (1.0 - f) + raw[q + 1] * f
+        let _ = g.run(y, 310.0, 0.8)
+        out[(start + i) % out.len()] += (y * 0.75 + g.bd * 0.55) * amp * (1.0 - t / dur) * (t * 700.0).min(1.0)
+    }
+}
+/// A clay pot: a short hollow boom at its belly, or a ringing tap at its neck.
+priv fn pot(mut out: [f32], at: f32, neck: bool, amp: f32, mut r: m.Rng) {
+    let start = (at * SR).to_u64()
+    let hz = if neck { [1040.0f32, 2230.0, 3710.0] } else { [128.0f32, 392.0, 1010.0] }
+    let die = if neck { [60.0f32, 80.0, 120.0] } else { [17.0f32, 40.0, 90.0] }
+    let k = r.r(0.985, 1.015) * std.f32.TAU
+    for i in 0..9000u64 {
+        let t = i.to_f32() / SR
+        out[(start + i) % out.len()] += (std.f32.sin(t * hz[0] * k) * std.f32.exp(-t * die[0]) + 0.5 * std.f32.sin(t * hz[1] * k) * std.f32.exp(-t * die[1]) + 0.3 * std.f32.sin(t * hz[2] * k) * std.f32.exp(-t * die[2]) + white(mut r) * 0.25 * std.f32.exp(-t * 420.0)) * amp
+    }
 }
 
-pub const BPM: f32 = 128.0
-/// 0 drone and strings, 1 drums. 16 bars of 4/4.
+/// An eighth, in seconds; the bar has seven of them, felt as three, two and two.
+pub const EIGHTH: f32 = 0.196
+/// 0 drone and lute, 1 drums. Sixteen bars, in the raga that shares its name with the coffee: up by R M P N, down by way of n D n P M g R.
 priv fn music(mut out: [f32], layer: u32, mut r: m.Rng) {
-    let b = 60.0 / BPM
+    let bar = EIGHTH * 7.0
     if layer == 0 {
-        // the drone: four strings in slow rotation
-        let k: u32 = 0
-        while k < 32 {
-            let hz = [73.42f32, 146.83, 146.4, 110.0][(k & 3).to_u64()]
-            pluck(mut out, k.to_f32() * b * 2.0, hz, 6.5, 0.15, 0.35, mut r)
-            k += 1
-        }
-        // melody in eighths; 99 rests. Two phrases answered twice.
+        // the drone: fifth, two tonics, low tonic, over and over
+        for k in 0..32u32 { pluck(mut out, k.to_f32() * bar * 0.5, [110.0f32, 146.83, 146.5, 73.42][(k & 3).to_u64()], 4.6, 0.13, 0.35, mut r) }
+        // 99 rests
         let mel = [
-            7i32, 99, 9, 10, 11, 99, 10, 9, 7, 99, 8, 9, 7, 99, 99, 4, 5, 99, 7, 8, 9, 99, 8, 7, 5, 99, 4, 5, 7, 99, 99, 99,
-            7, 99, 9, 10, 11, 99, 12, 11, 14, 99, 13, 11, 12, 11, 9, 99, 11, 9, 10, 8, 9, 7, 8, 5, 7, 99, 7, 99, 7, 99, 99, 99,
-            14, 99, 14, 13, 11, 99, 12, 11, 9, 99, 11, 12, 11, 99, 99, 9, 10, 99, 9, 8, 7, 99, 9, 8, 7, 5, 4, 5, 7, 99, 99, 99,
-            4, 5, 7, 99, 5, 7, 8, 99, 7, 8, 9, 99, 8, 9, 11, 99, 14, 13, 11, 9, 12, 11, 9, 8, 11, 9, 8, 7, 7, 99, 99, 99,
+            0i32, 99, 2, 5, 99, 7, 99,       5, 7, 10, 9, 10, 7, 99,       5, 99, 3, 2, 99, 0, 99,         2, 5, 3, 2, 0, -2, 0,
+            0, 99, 2, 5, 99, 7, 99,          11, 99, 12, 14, 99, 12, 99,   10, 9, 10, 7, 99, 5, 7,         5, 3, 2, 3, 2, 0, 99,
+            12, 99, 12, 14, 99, 15, 14,      12, 99, 10, 9, 10, 7, 99,     7, 10, 9, 10, 7, 5, 99,         3, 99, 5, 3, 2, 0, 2,
+            5, 7, 11, 12, 99, 14, 12,        10, 9, 10, 7, 5, 3, 5,        7, 99, 5, 3, 99, 2, 3,          2, 99, 0, -1, 99, 0, 99,
         ]
-        for i in 0..128u32 {
+        let was = 0i32
+        for i in 0..112u32 {
             let d = mel[i.to_u64()]
             if d == 99 { continue }
-            let at = i.to_f32() * b * 0.5 + (if (i & 1) == 1 { 0.012 } else { 0.0 }) + r.r(0.0, 0.006)
-            let acc = if (i & 3) == 0 { 1.0f32 } else { 0.76 }
-            pluck(mut out, at, note(d), 1.1, 0.20 * acc, 0.62, mut r)
-            pluck(mut out, at + 0.004, note(d) * 2.004, 0.7, 0.055 * acc, 0.8, mut r)
+            // held until the next one is struck
+            let held = if mel[((i + 1) % 112).to_u64()] == 99 { 2.6f32 } else { 1.5 }
+            let on = i % 7
+            let acc = if on == 0 { 1.0f32 } else if on == 3 || on == 5 { 0.88 } else { 0.70 }
+            let step = (was - d).to_f32().clamp(-2.0, 2.0)
+            let sway = if d % 12 == 3 || d % 12 == 10 { 0.42f32 } else if held > 2.0 { 0.10 } else { 0.0 }     // the third and the seventh are never held still
+            lute(mut out, i.to_f32() * EIGHTH + r.r(0.0, 0.007), note(d), if on == 0 { step * 0.5 } else { step }, sway, held * EIGHTH + 0.35, 0.24 * acc, mut r)
+            if i >= 56 { pluck(mut out, i.to_f32() * EIGHTH + 0.006, note(d + 12), 0.6, 0.040 * acc, 0.8, mut r) }
+            was = d
         }
+        // a low string leans on the one of every bar
+        for k in 0..16u32 { pluck(mut out, k.to_f32() * bar, note([-12i32, -12, -7, -12, -12, -5, -7, -12, 0, -5, -7, -9, -7, -12, -9, -12][k.to_u64()]), 1.5, 0.30, 0.22, mut r) }
     } else {
-        // frame-drum street band: a low skin, a mid skin and iron castanets
-        for bar in 0..16u32 {
-            let t0 = bar.to_f32() * b * 4.0
-            let lowp = [1.0f32, 0.0, 0.0, 0.7, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.8, 0.0, 1.0, 0.0, 0.0, 0.0]
-            let midp = [0.0f32, 0.0, 0.8, 0.0, 0.9, 0.0, 0.3, 0.7, 0.0, 0.5, 0.0, 0.7, 0.0, 0.4, 0.9, 0.5]
-            for s in 0..16u32 {
-                let at = t0 + s.to_f32() * b * 0.25 + (if (s & 1) == 1 { 0.010 } else { 0.0 }) + r.r(0.0, 0.004)
-                let q = s.to_u64()
-                if lowp[q] > 0.0 { skin(mut out, at, 71.0, 0.9, 0.42, 0.52 * lowp[q], 0.35, mut r) }
-                if midp[q] > 0.0 { skin(mut out, at, r.r(236.0, 246.0), 0.25, 0.16, 0.17 * midp[q] * r.r(0.8, 1.1), 1.1, mut r) }
-                if bar % 4 == 3 && s >= 12 { skin(mut out, at, 180.0 + 22.0 * (s - 12).to_f32(), 0.3, 0.2, 0.24, 0.8, mut r) }
-                if (s & 1) == 0 || bar % 2 == 1 {
-                    // castanet: two detuned metal partials
-                    let st = (at * SR).to_u64()
-                    let a = if (s & 3) == 2 { 0.050f32 } else { 0.026 }
-                    for i in 0..2600u64 {
-                        let t = i.to_f32() / SR
-                        out[(st + i) % out.len()] += (std.f32.sin(t * 27100.0) + std.f32.sin(t * 38650.0) * 0.8 + white(mut r) * 0.5) * a * std.f32.exp(-t * 95.0)
-                    }
-                }
-            }
-        }
+        // a two-headed drum and a clay pot, fourteen strokes to the bar
+        let low = [1.0f32, 0.0, 0.0, 0.5, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.85, 0.0, 0.4, 0.0]
+        let ring = [0.0f32, 0.0, 0.8, 0.0, 0.7, 0.0, 0.0, 0.5, 0.9, 0.0, 0.0, 0.6, 0.0, 0.8]
+        let neck = [0.5f32, 0.25, 0.35, 0.25, 0.5, 0.3, 0.55, 0.25, 0.35, 0.3, 0.55, 0.25, 0.4, 0.35]
+        for b in 0..16u32 { for s in 0..14u32 {
+            let q = s.to_u64()
+            let at = b.to_f32() * bar + s.to_f32() * EIGHTH * 0.5 + (if (s & 1) == 1 { 0.006 } else { 0.0 }) + r.r(0.0, 0.004)
+            let fill = b % 4 == 3 && s >= 8
+            if low[q] > 0.0 && !fill { skin(mut out, at, 73.4, 0.55, 0.40, 0.55 * low[q], 0.25, mut r) }
+            if ring[q] > 0.0 && !fill { skin(mut out, at, 293.7, 0.05, 0.17, 0.16 * ring[q] * r.r(0.85, 1.1), 1.0, mut r) }
+            if fill { skin(mut out, at, if s % 3 == 2 { 73.4 } else { 293.7 }, 0.2, 0.2, 0.26 + 0.02 * (s - 8).to_f32(), 0.9, mut r) }
+            if b % 8 != 0 || b >= 8 { pot(mut out, at, true, 0.10 * neck[q] * r.r(0.8, 1.15), mut r)
+                if s == 0 || s == 6 || s == 11 { pot(mut out, at, false, 0.16, mut r) } }
+        } }
     }
+}
+/// Rain: a hiss with no edge to it, and nearer drops, each its own small tap on tin, tar or leaf.
+priv fn rain(mut out: [f32], mut r: m.Rng) {
+    let n = out.len()
+    let f = Svf {}
+    let g = Svf {}
+    for i in 0..n {
+        let a = i.to_f32() / n.to_f32() * std.f32.TAU
+        let w = white(mut r)
+        let _ = f.run(w, 3400.0, 0.9)
+        let _ = g.run(w, 620.0, 0.8)
+        out[i] = (w - f.lo) * 0.10 * (0.9 + 0.1 * std.f32.sin(a * 5.0)) + f.bd * 0.12 + g.bd * 0.10 * (0.85 + 0.15 * std.f32.sin(a * 3.0 + 1.0))
+    }
+    let x: u64 = 6000
+    for i in 0..x { let k = i.to_f32() / x.to_f32()
+        out[n - x + i] = out[n - x + i] * (1.0 - k) + out[x - 1 - i] * k }
+    for _k in 0..(n.to_f32() / SR * 150.0).to_u32() {
+        let at = (r.f() * n.to_f32()).to_u64()
+        let hz = r.r(900.0, 5200.0) * std.f32.TAU
+        let a = r.f() * r.f() * r.f() * 0.55 + 0.02
+        let die = r.r(160.0, 520.0)
+        for i in 0..900u64 { let t = i.to_f32() / SR
+            out[(at + i) % n] += (std.f32.sin(t * hz * (1.0 + 2.0 * t)) * 0.6 + white(mut r) * 0.4) * a * std.f32.exp(-t * die) }
+    }
+}
+/// Thunder a few miles off: it breaks, then rolls away along the cloud in lumps.
+priv fn thunder(mut out: [f32], mut r: m.Rng) {
+    let f = Svf {}
+    let g = Svf {}
+    let h = Svf {}
+    let lump = [0.0f32, r.r(0.4, 0.8), r.r(1.1, 1.6), r.r(1.9, 2.6), r.r(3.0, 3.9)]
+    let loud = [0.8f32, 1.0, r.r(0.5, 0.9), r.r(0.4, 0.7), 0.35]
+    for i in 0..out.len() {
+        let t = i.to_f32() / SR
+        let e = 0.0f32
+        for k in 0..5u64 { let q = t - lump[k]
+            if q > 0.0 { e += loud[k] * (q * 9.0).min(1.0) * std.f32.exp(-q * 1.5) } }
+        let w = white(mut r)
+        let _ = f.run(w, 62.0 + 60.0 * e, 0.55)
+        let _ = g.run(w, 210.0, 0.7)
+        let _ = h.run(w, 1300.0, 0.9)
+        let end = std.f32.smoothstep(out.len().to_f32() / SR, out.len().to_f32() / SR - 1.2, t)
+        out[i] = (f.lo * 5.0 + g.lo * 1.1 * std.f32.exp(-t * 0.9) + h.bd * 0.18 * std.f32.exp(-t * 3.4)) * e * end
+    }
+}
+/// The horn of a city bus: air through two long trumpets.
+priv fn airhorn(mut out: [f32], seed: u32, mut r: m.Rng) {
+    let lo = [233.0f32, 262.0, 208.0][(seed % 3).to_u64()]
+    let hi = lo * 1.26
+    let f = Svf {}
+    let g = Svf {}
+    let n = out.len()
+    for i in 0..n {
+        let t = i.to_f32() / SR
+        let e = std.f32.smoothstep(0.0, 0.05, t) * std.f32.smoothstep(n.to_f32() / SR, n.to_f32() / SR - 0.09, t)
+        let sag = 1.0 - 0.03 * std.f32.exp(-t * 18.0)
+        let p = t * lo * sag
+        let q = t * hi * sag
+        let x = (p - p.floor()) * 2.0 - 1.0 + ((q - q.floor()) * 2.0 - 1.0) * 0.8 + white(mut r) * 0.08
+        let _ = f.run(x, 760.0, 0.4)
+        let _ = g.run(x, 1900.0, 0.5)
+        out[i] = (f.bd * 0.55 + f.lo * 0.30 + g.bd * 0.25) * e
+    }
+}
+/// Steel cup set down in its steel saucer.
+priv fn cup(mut out: [f32], at: f32, amp: f32, mut r: m.Rng) {
+    let start = (at * SR).to_u64()
+    let hz = [2093.0f32, 3380.0, 5210.0, 7440.0, 9020.0]
+    for k in 0..5u64 { let w = hz[k] * r.r(0.995, 1.005) * std.f32.TAU
+        let d = 5.0 + 3.2 * k.to_f32()
+        for i in 0..out.len() - start { let t = i.to_f32() / SR
+            out[start + i] += std.f32.sin(t * w) * (1.0 + 0.3 * std.f32.sin(t * 41.0)) * std.f32.exp(-t * d) * amp / (1.0 + 0.6 * k.to_f32()) } }
 }
 
 /// A street full of people: throats buzzing through two resonances, a syllable at a time, each voice its own pitch and place.
@@ -209,7 +306,7 @@ priv fn putter(mut out: [f32], mut r: m.Rng) {
 
 /// kind: 0 step on concrete, 1 step on sheet metal, 2 step on wood, 3 landing, 4 slide loop, 5 cloth,
 /// 6 wind loop, 7 wings, 8 cable loop, 9 city loop, 10 strings, 11 drums, 12 spring, 13 climb, 14 catch,
-/// 15 horn, 16 crowd loop, 17 engine loop, 18 bat on ball, 19 plastic, 20 tin, 21 clay, 22 something soft
+/// 15 horn, 16 crowd loop, 17 engine loop, 18 bat on ball, 19 plastic, 20 tin, 21 clay, 22 something soft, 23 rain loop, 24 thunder, 25 a bus's horn
 @export("kaapi_synth")
 pub fn render(kind: u32, seed: u32, mut out: [f32]) {
     let r = m.Rng { s: 7919 * (seed + 1) + kind * 131 }
@@ -218,7 +315,7 @@ pub fn render(kind: u32, seed: u32, mut out: [f32]) {
     let g = Svf {}
     let dur = n.to_f32() / SR
     for i in 0..n { out[i] = 0.0 }
-    if kind == 10 { music(mut out, 0, mut r) } else if kind == 11 { music(mut out, 1, mut r) } else if kind == 15 { horn(mut out, seed, mut r) } else if kind == 16 { murmur(mut out, mut r) } else if kind == 17 { putter(mut out, mut r) } else if kind == 18 {
+    if kind == 23 { rain(mut out, mut r) } else if kind == 24 { thunder(mut out, mut r) } else if kind == 25 { airhorn(mut out, seed, mut r) } else if kind == 10 { music(mut out, 0, mut r) } else if kind == 11 { music(mut out, 1, mut r) } else if kind == 15 { horn(mut out, seed, mut r) } else if kind == 16 { murmur(mut out, mut r) } else if kind == 17 { putter(mut out, mut r) } else if kind == 18 {
         for i in 0..n { let t = i.to_f32() / SR
             out[i] = (std.f32.sin(t * 470.0 * std.f32.TAU) * 0.7 + std.f32.sin(t * 1130.0 * std.f32.TAU) * 0.4) * std.f32.exp(-t * 75.0) + white(mut r) * 0.6 * std.f32.exp(-t * 400.0) }
     } else if kind >= 19 {
@@ -353,7 +450,10 @@ pub fn render(kind: u32, seed: u32, mut out: [f32]) {
             out[i] = f.bd * slap * 0.8 + f.lo * 0.25 * std.f32.exp(-(t - 0.2).abs() * 14.0)
         }
     } else {
-        for k in 0..5u32 { pluck(mut out, k.to_f32() * 0.085, note([7i32, 9, 11, 14, 18][k.to_u64()]), 2.2, 0.26, 0.7, mut r) }
-        skin(mut out, 0.0, 71.0, 0.9, 0.5, 0.4, 0.3, mut r)
+        // handed over: a run up to the tonic, and the cup is set down
+        for k in 0..5u32 { lute(mut out, k.to_f32() * 0.105, note([2i32, 5, 7, 11, 12][k.to_u64()]), -1.0, if k == 4 { 0.12 } else { 0.0 }, if k == 4 { 2.2 } else { 0.9 }, 0.32, mut r) }
+        cup(mut out, 0.62, 0.10, mut r)
+        cup(mut out, 0.78, 0.05, mut r)
+        skin(mut out, 0.42, 73.4, 0.6, 0.5, 0.4, 0.3, mut r)
     }
 }
