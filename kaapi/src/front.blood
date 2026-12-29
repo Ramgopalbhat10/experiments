@@ -1,0 +1,513 @@
+/// The faces of the houses: what fills the holes in their walls, what hangs off them, and the shops underneath.
+/// The pieces themselves are made by tools/openings.py and tools/signs.html.
+namespace front
+
+@derive(Copy)
+pub struct Unit { pub w: f32, pub h: f32, pub shape: u32, pub page: u32, pub u0: f32, pub v0: f32, pub u1: f32, pub v1: f32 }
+pub fn unit(i: u32) -> Unit {
+    let q = i.to_u64() * 8
+    let a = joinery.ALL
+    Unit { w: a[q], h: a[q + 1], shape: a[q + 2].to_u32(), page: a[q + 3].to_u32(), u0: a[q + 4], v0: a[q + 5], u1: a[q + 6], v1: a[q + 7] }
+}
+const DYED: u32 = 255   // its paint takes the tint
+const LIT: u32 = 200    // and the same with a lamp on inside
+
+/// The picture of a piece, `wid` x `h`, its lower left corner at `f`.
+pub fn card(mut w: kit.World, f: mesh.Fr, i: u32, wid: f32, h: f32, tint: u32, lit: bool) { crop(mut w, f, i, wid, h, 0.0, 1.0, tint, lit) }
+/// The part of the picture between two heights, 0 at its foot and 1 at its top.
+pub fn crop(mut w: kit.World, f: mesh.Fr, i: u32, wid: f32, h: f32, a: f32, b: f32, tint: u32, lit: bool) {
+    let q = unit(i)
+    let l = w.folk.page(q.page)
+    if l == 0 { 
+        w.me.panel(f, 0.0, 0.0, wid, h, 0.0, kit.plain(tint, 0))
+        return
+    }
+    let d = q.v0 - q.v1
+    w.me.quad_uv(f.o, f.r.mul(wid), f.u.mul(h), q.u0, q.v1 + d * a, q.u1, q.v1 + d * b, mesh.Mat { layer: l, tint: m.hex(tint), wear: if lit { LIT } else { DYED }, flags: mesh.PROP })
+}
+/// The same with its top cut to a pointed arch.
+priv fn lancet(mut w: kit.World, f: mesh.Fr, i: u32, wid: f32, h: f32, tint: u32) {
+    let q = unit(i)
+    let k = mesh.Mat { layer: std.num.max<u32>(w.folk.page(q.page), 1), tint: m.hex(tint), wear: DYED, flags: mesh.PROP }
+    let c = w.me.chart(f.o, f.r.mul(wid), f.u.mul(h), f.n, w.me.dens)
+    let base = w.me.v.len().to_u32()
+    for j in 0..=8u32 {
+        let t = j.to_f32() / 8.0
+        let y = SPRING + (1.0 - SPRING) * mesh.arch((t * 2.0 - 1.0).abs())
+        let u = q.u0 + (q.u1 - q.u0) * t
+        w.me.vert(f.at(wid * t, 0.0, 0.0), f.n, u, q.v1, k, 0.0, mesh.Ref { chart: c, s: t })
+        w.me.vert(f.at(wid * t, h * y, 0.0), f.n, u, q.v1 + (q.v0 - q.v1) * y, k, 0.0, mesh.Ref { chart: c, s: t, t: y })
+    }
+    for j in 0..8u32 {
+        let e = base + j * 2
+        w.me.tri(e, e + 2, e + 3, k)
+        w.me.tri(e, e + 3, e + 1, k)
+    }
+}
+const SPRING: f32 = 0.66
+
+/// The piece itself, in the round, stretched to fit a hole `wid` x `h` whose lower left corner is `f`.
+pub fn piece(mut w: kit.World, f: mesh.Fr, i: u32, wid: f32, h: f32, tint: u32) {
+    let q = unit(i)
+    if q.shape == 0 || w.folk.figs.len() == 0 { 
+        card(mut w, f.moved(0.0, 0.0, -0.12), i, wid, h, tint, false)
+        return
+    }
+    let g = f.moved(wid * 0.5, 0.0, 0.0)
+    w.folk.thing(mut w.me, q.shape, mesh.Fr { r: g.r.mul(wid / q.w), u: g.u.mul(h / q.h), ..g }, 1.0, tint, 0, 0.0, 0.0)
+}
+/// How far the nearest board with this name on it is.
+priv fn twin(w: kit.World, p: m.V3, id: u32) -> f32 {
+    let d = 999.0f32
+    for b in w.boards { if b.y == id.to_f32() { d = d.min((b.x - p.x).abs() + (b.z - p.z).abs()) } }
+    d
+}
+
+/// How many boards are painted, five to a sheet; after them a sheet of bills and hoardings, and one of posters and tall signs.
+pub const BOARDS: u32 = 20
+const BILLS: u32 = joinery.SIGNS + 4
+/// A shop's board. Two shops of one name do not stand next to each other: if this one is up nearby, whichever is furthest off.
+pub fn board(mut w: kit.World, f: mesh.Fr, wid: f32, pick: u32) {
+    let id = pick
+    let best = twin(w, f.o, pick)
+    if best < 40.0 { for i in 0..BOARDS { let j = (pick + i * 7) % BOARDS
+        let d = twin(w, f.o, j)
+        if d > best + 2.0 { best = d
+            id = j } } }
+    w.boards.push(m.v(f.o.x, id.to_f32(), f.o.z))
+    let h = wid * 0.1953
+    w.me.box(f, -0.03, wid + 0.03, -0.03, h + 0.03, -0.06, 0.0, kit.metal(0x54504a), mesh.SIDES | mesh.PY | mesh.NY)
+    let l = w.folk.page(joinery.SIGNS + id / 5)
+    if l == 0 { return }
+    let v = (id % 5).to_f32() * 204.0 / 1024.0
+    w.me.quad_uv(f.at(0.0, 0.0, 0.006), f.r.mul(wid), f.u.mul(h), 0.001, v + 0.1945, 0.999, v + 0.001, mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: 0, flags: mesh.PROP })
+}
+/// Paper on a wall: 0 to 7 are bills, 8 and 9 wide hoardings.
+pub fn bill(mut w: kit.World, p: m.V3, a: m.V3, b: m.V3, id: u32) {
+    let l = w.folk.page(BILLS)
+    if l == 0 { return }
+    let big = id > 7
+    let x = if big { (id - 8).to_f32() * 0.5 } else { (id % 4).to_f32() * 0.25 }
+    let y = if big { 684.0 / 1024.0 } else { (id / 4).to_f32() * 340.0 / 1024.0 }
+    w.me.quad_uv(p, a, b, x + 0.001, y + 0.329, x + (if big { 0.497 } else { 0.247 }), y + 0.001, mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: 0, flags: mesh.PROP })
+}
+/// One of the four big advertisements, 8 by 3, cut from one sheet with the tall signs beside them.
+pub fn poster(mut w: kit.World, p: m.V3, a: m.V3, b: m.V3, id: u32) {
+    let l = w.folk.page(BILLS + 1)
+    if l == 0 { return }
+    let v = (id % 4).to_f32() * 0.25
+    // in a few pieces, so that it bends with the road
+    for i in 0..4u32 { let t = i.to_f32() / 4.0
+        w.me.quad_uv(p.mad(a, t), a.mul(0.25), b, 0.001 + t * 0.664, v + 0.249, 0.001 + (t + 0.25) * 0.664, v + 0.001, mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: 0, flags: mesh.PROP }) }
+}
+/// A tall sign standing out from a wall, read from both ends of the road; `f` is where it is fixed, on the wall.
+pub fn blade(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, id: u32) {
+    let l = w.folk.page(BILLS + 1)
+    let k = kit.metal(0x2c2e32)
+    w.me.box(f, -0.11, 0.11, 0.0, h, 0.18, 0.18 + wid, k, mesh.PX | mesh.NX | mesh.PZ | mesh.NZ | mesh.PY | mesh.NY)
+    for y in [h * 0.12, h * 0.88] { w.me.box(f, -0.04, 0.04, y - 0.04, y + 0.04, 0.0, 0.2, k, mesh.PX | mesh.NX | mesh.PY | mesh.NY) }
+    if l == 0 { return }
+    let u = 0.667 + (id % 2).to_f32() * 0.1665
+    let v = (id / 2 % 2).to_f32() * 0.5
+    let c = mesh.Mat { layer: l, tint: m.hex(0xffffff), wear: 0, flags: mesh.PROP }
+    w.me.quad_uv(f.at(-0.115, 0.02, 0.18), f.n.mul(wid), f.u.mul(h - 0.04), u + 0.001, v + 0.499, u + 0.1655, v + 0.001, c)
+    w.me.quad_uv(f.at(0.115, 0.02, 0.18 + wid), f.n.mul(-wid), f.u.mul(h - 0.04), u + 0.001, v + 0.499, u + 0.1655, v + 0.001, c)
+}
+
+// ---------------------------------------------------------------- walls
+
+priv fn grime(y: f32, top: f32) -> f32 { ((y - top + 2.6) / 2.6).clamp(0.0, 1.0) * 0.95 }
+/// Wall piece split where the monsoon staining under the parapet begins.
+pub fn wall(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, top: f32, k: mesh.Mat) {
+    if y1 - y0 < 0.002 || x1 - x0 < 0.002 { return }
+    let c = top - 2.6
+    if y0 < c && y1 > c + 0.3 {
+        w.me.panel(f, x0, y0, x1, c, 0.0, k)
+        w.me.panel(f, x0, c, x1, y1, 0.0, mesh.Mat { g1: grime(y1, top), ..k })
+    } else { w.me.panel(f, x0, y0, x1, y1, 0.0, mesh.Mat { g0: grime(y0, top), g1: grime(y1, top), ..k }) }
+}
+/// Inside faces of a hole in the wall `d` deep.
+priv fn reveal(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, ww: f32, wh: f32, d: f32, k: mesh.Mat) {
+    w.me.quad(f.at(x, y, 0.0), f.r.mul(ww), f.n.mul(-d), mesh.Mat { g0: 0.5, g1: 0.5, ..k })
+    w.me.quad(f.at(x, y + wh, -d), f.r.mul(ww), f.n.mul(d), k)
+    w.me.quad(f.at(x, y, 0.0), f.n.mul(-d), f.u.mul(wh), k)
+    w.me.quad(f.at(x + ww, y, -d), f.n.mul(d), f.u.mul(wh), k)
+}
+/// Stepped moulding along the top of a wall or a storey.
+const BROW: f32 = 0.02
+/// How far the top course of a front stands out, two centimetres under the roof.
+pub fn brow(s: city.Style, street: u32) -> f32 { if s.age == 0 || street == 2 { 0.26 } else { 0.14 } }
+priv fn course(mut w: kit.World, f: mesh.Fr, wid: f32, y: f32, size: f32, lod: u32, k: mesh.Mat) {
+    let t = mesh.Mat { g0: 0.35, g1: 0.75, dens: 0.4, ..k }
+    w.me.box(f, -size * 0.7, wid + size * 0.7, y - size * 0.45, y, 0.0, size, t, mesh.PZ | mesh.PY | mesh.NY)
+    if lod < 2 { w.me.box(f, -size * 0.4, wid + size * 0.4, y - size * 0.9, y - size * 0.45, 0.0, size * 0.6, t, mesh.PZ | mesh.NY) }
+    if lod == 0 { w.me.box(f, -size * 0.2, wid + size * 0.2, y - size * 1.3, y - size * 0.9, 0.0, size * 0.3, t, mesh.PZ | mesh.NY) }
+}
+
+/// What the rain and the neighbours have added: pipes, meters, wires, cables.
+pub fn plumbing(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, lod: u32, mut r: m.Rng) {
+    let y0 = 0.0f32
+    for q in 0..(if wid > 7.0 { 2u32 } else { 1 }) {
+        let px = if q == 0 { r.r(0.12, 0.35) } else { wid - r.r(0.15, 0.9) }
+        let c = [0xb4b0a4u32, 0x8b8880, 0x7a4a34, 0x5f6a70][r.n(4).to_u64()]
+        let k = if c == 0x7a4a34 { mesh.Mat { wear: 0, ..kit.mat(kit.RUST, 0xffffff) } } else { kit.plain(c, mesh.GLOSS) }
+        w.me.rod(f.at(px, y0, 0.09), f.at(px, top - 0.05, 0.09), 0.052, 0.052, if lod == 0 { 9 } else { 5 }, k)
+        if lod == 0 { for i in 0..(top / 1.9).to_u32() { 
+            let y = 0.7 + 1.9 * i.to_f32()
+            w.me.rod(f.at(px, y, 0.09), f.at(px, y + 0.09, 0.09), 0.064, 0.064, 9, k)
+            w.me.box(f, px - 0.085, px + 0.085, y + 0.02, y + 0.06, 0.0, 0.10, kit.metal(0x6a625a), mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+        } }
+        if r.chance(0.5) { w.me.rod(f.at(px + 0.14, y0, 0.04), f.at(px + 0.14, top - 0.2, 0.04), 0.016, 0.016, 5, kit.plain(0x9a968c, mesh.GLOSS)) }
+    }
+    if lod > 0 { return }
+    for q in 0..4u32 { w.me.wire(f.at(0.0, top - 1.0 - 0.10 * q.to_f32(), 0.05), f.at(wid, top - 1.05 - 0.16 * q.to_f32(), 0.05), r.r(0.08, 0.35), r.r(0.007, 0.013), 8, kit.plain(0x1c1b1a, 0)) }
+}
+
+/// Window ledge, hood or mouldings round an opening whose lower left corner is (x, y).
+priv fn dressing(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, ww: f32, wh: f32, s: city.Style, hood: u32, lod: u32, mut r: m.Rng) {
+    let t = mesh.Mat { dens: 0.5, g0: 0.45, g1: 0.7, ..s.trim }
+    let far = mesh.PZ | mesh.PY | mesh.NY
+    if hood == 3 {
+        // the old houses: a moulded pointed arch on slim pilasters, a keystone, a ledge on brackets
+        let g = f.moved(x + ww * 0.5, y, 0.0)
+        parts.arch_ring(mut w.me, g, ww + 0.04, wh * SPRING, wh, 0.085, 0.07, if lod == 0 { 16 } else { 8 }, t)
+        for q in [-1.0f32, 1.0] { 
+            let c = (ww * 0.5 + 0.07) * q
+            w.me.box(g, c - 0.05, c + 0.05, 0.0, wh * SPRING, 0.0, 0.065, t, mesh.PZ | mesh.PX | mesh.NX)
+            if lod == 0 { 
+                w.me.box(g, c - 0.08, c + 0.08, wh * SPRING - 0.10, wh * SPRING, 0.0, 0.095, t, mesh.ALL)
+                w.me.box(g, c - 0.08, c + 0.08, 0.0, 0.14, 0.0, 0.095, t, mesh.ALL)
+            }
+        }
+        if lod == 0 { w.me.cbox(g, -0.06, 0.06, wh - 0.03, wh + 0.19, 0.0, 0.12, 0.012, t) }
+        w.me.box(f, x - 0.18, x + ww + 0.18, y - 0.09, y, 0.0, 0.16, t, mesh.ALL)
+        return
+    }
+    // sill
+    if lod < 2 { w.me.box(f, x - 0.07, x + ww + 0.07, y - 0.08, y, -0.02, 0.08, t, if lod == 0 { mesh.ALL } else { far }) }
+    let y1 = y + wh
+    if hood == 1 {
+        // a slab cast with the wall, its edge black and crumbling
+        if lod == 0 { w.me.cbox(f, x - 0.18, x + ww + 0.18, y1 + 0.05, y1 + 0.135, -0.02, 0.50, 0.012, mesh.Mat { g0: 0.8, g1: 0.9, ..t }) } else { w.me.box(f, x - 0.18, x + ww + 0.18, y1 + 0.05, y1 + 0.135, 0.0, 0.50, mesh.Mat { g0: 0.8, g1: 0.9, ..t }, mesh.ALL) }
+    } else if hood == 2 {
+        // a sheet of tin or asbestos on two brackets
+        let sheet = if r.chance(0.55) { mesh.Mat { wear: 150, reveal: kit.RUST, ..kit.mat(kit.RUST, 0xffffff) } } else { mesh.Mat { wear: 60, reveal: kit.DIRTY, g0: 0.3, g1: 0.6, ..kit.mat(kit.DIRTY, 0xa8a49a) } }
+        if lod == 0 { w.me.sheet(f.at(x - 0.22, y1 - 0.02, 0.66), f.r.mul(ww + 0.44), f.n.mul(-0.68).mad(f.u, 0.30), 0.018, 0.12, sheet) } else { w.me.quad(f.at(x - 0.22, y1 - 0.02, 0.66), f.r.mul(ww + 0.44), f.n.mul(-0.66).mad(f.u, 0.30), sheet) }
+        for q in [x - 0.12, x + ww + 0.12] { w.me.rod(f.at(q, y1 - 0.20, 0.0), f.at(q, y1 + 0.02, 0.60), 0.012, 0.012, 4, kit.metal(0x5a524a)) }
+    } else if lod == 0 {
+        // plain plaster band
+        w.me.box(f, x - 0.10, x, y, y1 + 0.10, 0.0, 0.03, t, mesh.PZ | mesh.PX | mesh.NX)
+        w.me.box(f, x + ww, x + ww + 0.10, y, y1 + 0.10, 0.0, 0.03, t, mesh.PZ | mesh.PX | mesh.NX)
+        w.me.box(f, x, x + ww, y1, y1 + 0.10, 0.0, 0.03, t, mesh.PZ | mesh.PY | mesh.NY)
+    }
+}
+
+/// Storeys of windows from `g` up to `top`.
+pub fn storeys(mut w: kit.World, f: mesh.Fr, wid: f32, g: f32, top: f32, s: city.Style, lod: u32, mut r: m.Rng) {
+    let nf = ((top - g) / 3.1).round()
+    if nf < 1.0 { 
+        wall(mut w, f, 0.0, wid, g, top, top, s.wall)
+        return
+    }
+    let fh = (top - g) / nf
+    let main = unit(s.win)
+    let lanced = s.win == joinery.ARCHED || s.win == joinery.ARCHGLASS
+    // the hole: for shutters thrown back it is narrower than the piece
+    let wide = if s.win == joinery.FOLDED { 1.06 } else { main.w }
+    let wh = main.h.min(fh - 0.55)
+    let nb = ((wid - 0.4) / (main.w + s.gap)).floor()
+    if nb < 1.0 { 
+        wall(mut w, f, 0.0, wid, g, top, top, s.wall)
+        if wid > 1.4 { for i in 0..nf.to_u32() { hole(mut w, f, wid * 0.5 - 0.31, g + fh * i.to_f32() + 1.7, joinery.VENT, 0.62, 0.50, s, std.num.max<u32>(lod, 1), 1, mut r) } }
+        return
+    }
+    let bay = wid / nb
+    let hood = if lanced { 3 } else if s.shade { 1 } else { 0u32 }
+    for fi in 0..nf.to_u32() {
+        let y = g + fi.to_f32() * fh
+        // whoever owns this floor had it painted, or did not
+        let k = if r.chance(0.16) { mesh.Mat { tint: m.hex(city.PAINTS[r.n(18).to_u64()]), ..s.wall } } else { s.wall }
+        let y0 = y + (if lanced { 0.20 } else { (fh - wh - 0.42).min(s.sill) })
+        wall(mut w, f, 0.0, wid, y, y0, top, k)
+        wall(mut w, f, 0.0, wid, y0 + wh, y + fh, top, k)
+        if lod > 0 { wall(mut w, f, 0.0, wid, y0, y0 + wh, top, k) }
+        let x = 0.0f32
+        for b in 0..nb.to_u32() {
+            let wx = (b.to_f32() + 0.5) * bay - wide * 0.5
+            let pick = r.f()
+            let id = if pick < 0.70 || lanced && pick < 0.85 { s.win } else if pick < 0.86 { s.alt } else if pick < 0.94 { joinery.BOARDED } else { 99 }
+            if lod == 0 { wall(mut w, f, x, if id == 99 { wx + wide } else { wx }, y0, y0 + wh, top, k) }
+            x = wx + wide
+            if id == 99 { 
+                // bricked up when the room was divided
+                w.me.panel(f, wx, y0, wx + wide, y0 + wh, 0.004, mesh.Mat { wear: 0, ..kit.mat(kit.OLDBRICK, 0xffffff) })
+                continue
+            }
+            if lanced && lod == 0 { w.me.arch_wall(f.moved(wx + wide * 0.5, y0, 0.0), wide, wh, wide, wh * SPRING, wh, 0.15, 14, k, mesh.Mat { dens: 0.6, ..k }) }
+            hole(mut w, f, wx, y0, id, wide, wh, s, lod, if hood == 1 && r.chance(0.18) { 2 } else { hood }, mut r)
+            if lod > 1 { continue }
+            // the monsoon-streaked box that every second window grows, or the compressor that has replaced it
+            let cx = wx + wide * 0.5
+            if lanced { continue }
+            if r.chance(0.26) && y0 - y > 0.6 { w.cooler(f.moved(cx + r.r(-0.2, 0.2), y0 - 0.64, 0.0), r.r(0.7, 1.6)) } else if r.chance(if s.age > 0 { 0.30 } else { 0.10 }) {
+                let ax = (wx + wide + 0.55).min(wid - 0.5)
+                if ax > wx + wide + 0.3 { 
+                    w.prop(1, f.moved(ax, y0 + r.r(-0.2, 0.7), 0.26), 0.52, 0xf4f1ea)
+                    w.me.wire(f.at(ax + 0.25, y0 + 0.2, 0.12), f.at(ax + 0.32, y - 0.6, 0.05), 0.0, 0.014, 4, kit.plain(0xd8d4c8, 0))
+                }
+            }
+        }
+        if lod == 0 { wall(mut w, f, x, wid, y0, y0 + wh, top, k) }
+        if fi > 0 || g > 0.0 {
+            if s.age == 0 { course(mut w, f, wid, y + 0.06, 0.13, lod, s.trim) } else if lod < 2 { w.me.box(f, 0.0, wid, y - 0.14, y + 0.05, 0.0, 0.035, mesh.Mat { g1: 0.7, dens: 0.4, ..s.trim }, mesh.PZ | mesh.PY | mesh.NY) }
+            if lod < 2 && wid > 4.0 && r.chance(if lanced { 0.5 } else { 0.38 }) {
+                let a = r.n(nb.to_u32()).to_f32()
+                let n = (1 + r.n(3)).to_f32().min(nb - a)
+                balcony(mut w, f.moved(bay * a + 0.12, y, 0.0), bay * n - 0.24, s, lod, mut r)
+            }
+        }
+    }
+}
+/// One opening, filled and dressed.
+priv fn hole(mut w: kit.World, f: mesh.Fr, x: f32, y: f32, id: u32, ww: f32, wh: f32, s: city.Style, lod: u32, hood: u32, mut r: m.Rng) {
+    // shutters lie on the wall either side of their hole
+    let ext = if id == joinery.FOLDED { ww * 0.49 } else { 0.0 }
+    let tint = if id == joinery.STEEL { s.iron } else { s.shut }
+    if lod == 0 {
+        if hood != 3 { reveal(mut w, f, x, y, ww, wh, 0.15, mesh.Mat { dens: 0.8, ..s.wall }) }
+        piece(mut w, f.moved(x - ext, y, 0.0), id, ww + ext * 2.0, wh, tint)
+        if id != joinery.FOLDED && id != joinery.BOARDED && id != joinery.SLIDER && hood != 3 { bars(mut w, f.moved(x, y, 0.0), ww, wh, s.iron, r.chance(0.35)) }
+    } else if hood == 3 { lancet(mut w, f.moved(x, y, 0.010), id, ww, wh, tint) } else { card(mut w, f.moved(x - ext, y, 0.010), id, ww + ext * 2.0, wh, tint, false) }
+    if lod < 2 || hood == 1 { dressing(mut w, f, x, y, ww, wh, s, hood, lod, mut r) }
+}
+/// Grille let into the opening, bowed out below on some houses.
+priv fn bars(mut w: kit.World, f: mesh.Fr, ww: f32, wh: f32, c: u32, cage: bool) {
+    let k = mesh.Mat { wear: 90, reveal: kit.RUST, dens: 0.3, ..kit.mat(kit.FLAT, c) }
+    let z = if cage { 0.22f32 } else { -0.03 }
+    let n = (ww / 0.115).round().to_u32()
+    for i in 0..=n { 
+        let bx = ww * i.to_f32() / n.to_f32()
+        w.me.rod(f.at(bx, 0.0, z), f.at(bx, wh, z), 0.0065, 0.0065, 4, k)
+    }
+    for i in 0..4u32 { 
+        let y = wh * (i.to_f32() + 0.12) / 3.24
+        w.me.box(f, 0.0, ww, y - 0.012, y + 0.012, z - 0.004, z + 0.006, k, mesh.PZ | mesh.PY | mesh.NY)
+        if cage { for x in [0.0f32, ww] { w.me.box(f, x - 0.005, x + 0.005, y - 0.012, y + 0.012, 0.0, z, k, mesh.PX | mesh.NX | mesh.PY | mesh.NY) } }
+    }
+}
+
+priv fn balcony(mut w: kit.World, f: mesh.Fr, wid: f32, s: city.Style, lod: u32, mut r: m.Rng) {
+    let deep: f32 = if s.age == 0 { 0.78 } else { 0.95 }
+    let slab = mesh.Mat { g0: 0.75, g1: 0.8, ..s.trim }
+    w.me.box(f, 0.0, wid, -0.12, 0.0, 0.0, deep, slab, mesh.ALL)
+    if s.age == 0 {
+        // carved brackets under it
+        let n = (wid / 1.1).round().max(1.0).to_u32()
+        for i in 0..=n {
+            let x = (wid * i.to_f32() / n.to_f32()).clamp(0.08, wid - 0.08)
+            w.me.box(f, x - 0.06, x + 0.06, -0.26, -0.12, 0.0, deep * 0.86, slab, mesh.ALL)
+            w.me.box(f, x - 0.05, x + 0.05, -0.42, -0.26, 0.0, deep * 0.54, slab, mesh.ALL)
+            w.me.box(f, x - 0.04, x + 0.04, -0.58, -0.42, 0.0, deep * 0.24, slab, mesh.ALL)
+        }
+    }
+    let kind = if s.age == 2 { 0u32 } else { r.n(3) }
+    let e = deep - 0.05
+    let rail = mesh.Mat { wear: 100, reveal: kit.RUST, dens: 0.4, ..kit.mat(kit.FLAT, if s.age == 2 { 0xb8bcc0 } else { s.iron }) }
+    if kind == 2 {
+        // a plastered wall with a strip let in
+        w.me.box(f, 0.0, wid, 0.0, 0.92, e - 0.08, e + 0.02, mesh.Mat { g0: 0.4, g1: 0.8, ..s.wall }, mesh.ALL)
+        for x in [0.0f32, wid - 0.10] { w.me.box(f, x, x + 0.10, 0.0, 0.92, 0.0, e - 0.08, mesh.Mat { g0: 0.4, g1: 0.8, ..s.wall }, mesh.PX | mesh.NX | mesh.PY) }
+        w.me.box(f, -0.03, wid + 0.03, 0.92, 0.99, e - 0.11, e + 0.05, slab, mesh.ALL)
+    } else {
+        for q in 0..3u32 { 
+            let y = [0.08f32, 0.50, 0.96][q.to_u64()]
+            w.me.box(f, 0.0, wid, y - 0.018, y + 0.018, e - 0.018, e + 0.018, rail, mesh.ALL)
+            for x in [0.018f32, wid - 0.018] { w.me.box(f, x - 0.018, x + 0.018, y - 0.018, y + 0.018, 0.0, e, rail, mesh.PX | mesh.NX | mesh.PY | mesh.NY) }
+        }
+        let step: f32 = if lod == 0 { 0.115 } else { 0.23 }
+        let n = (wid / step).to_u32()
+        for i in 0..=n { 
+            let x = wid * i.to_f32() / n.to_f32()
+            if lod == 0 { w.me.rod(f.at(x, 0.0, e), f.at(x, 0.96, e), 0.008, 0.008, 4, rail) } else { w.me.box(f, x - 0.012, x + 0.012, 0.0, 0.96, e, e, rail, mesh.PZ) }
+            // ironwork with a curl in every other gap
+            if lod == 0 && kind == 1 && i < n { for j in 0..2u32 { 
+                let c = f.at(x + step * 0.5, 0.29 + 0.44 * j.to_f32(), e)
+                let q = step * 0.44
+                w.me.rod(c.mad(f.r, -q), c.mad(f.u, q * 1.6), 0.005, 0.005, 4, rail)
+                w.me.rod(c.mad(f.u, q * 1.6), c.mad(f.r, q), 0.005, 0.005, 4, rail)
+                w.me.rod(c.mad(f.r, q), c.mad(f.u, q * -1.6), 0.005, 0.005, 4, rail)
+                w.me.rod(c.mad(f.u, q * -1.6), c.mad(f.r, -q), 0.005, 0.005, 4, rail)
+            } }
+        }
+    }
+    let x = 0.1f32
+    while x + 0.8 < wid && r.chance(0.72) { 
+        let c = r.r(0.5, 0.95)
+        w.cloth(f.at(x, 1.0, e + 0.03), f.r, c, r.r(0.6, 1.0), r.n(8), kit.DYES[r.n(10).to_u64()])
+        x += c + r.r(0.1, 0.5)
+    }
+    for i in 0..r.n(4) { if 0.4 * i.to_f32() + 0.5 < wid { w.plant(f.moved(wid - 0.3 - 0.4 * i.to_f32(), 0.0, deep * 0.5), r.r(0.7, 1.1)) } }
+}
+
+// ---------------------------------------------------------------- shops
+
+/// The room behind an open shop: floor, sides, ceiling, and the lit shelves at the back of it.
+pub fn room(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, deep: f32, id: u32, lod: u32, mut r: m.Rng) {
+    let paint = mesh.Mat { wear: 50, reveal: kit.DIRTY, dens: 0.7, ..kit.mat(kit.SMOOTH, [0xb8c8b4u32, 0xc8b894, 0xa8bcc8, 0xd0c0b0, 0xc8a8a0][r.n(5).to_u64()]) }
+    if lod < 2 {
+        w.me.quad(f.at(x0, y0, 0.0), f.r.mul(x1 - x0), f.n.mul(-deep), kit.mat(kit.MOSAIC, 0xb8b0a4))
+        w.me.quad(f.at(x0, y1, -deep), f.r.mul(x1 - x0), f.n.mul(deep), paint)
+        w.me.quad(f.at(x0, y0, 0.0), f.n.mul(-deep), f.u.mul(y1 - y0), paint)
+        w.me.quad(f.at(x1, y0, -deep), f.n.mul(deep), f.u.mul(y1 - y0), paint)
+    }
+    card(mut w, f.moved(x0, y0, if lod < 2 { -deep } else { 0.01 }), id, x1 - x0, y1 - y0, 0xffffff, true)
+    if lod > 0 { return }
+    let tube = f.at(x0 + (x1 - x0) * 0.25, y1 - 0.12, -deep * 0.35)
+    let len = (x1 - x0) * 0.5
+    w.me.box(mesh.Fr { o: tube, ..f }, 0.0, len, 0.0, 0.03, -0.018, 0.018, kit.mat(kit.EMIT, 0xf2f6ff), mesh.PZ | mesh.NY)
+    w.lamps.push(kit.Lamp { p: tube.mad(f.u, -0.05), a: f.r.mul(len), e: if r.chance(0.3) { m.v(3.0, 2.3, 1.4) } else { m.v(2.2, 2.4, 2.6) } })
+}
+/// Which of the ten boards goes with what is on the shelves.
+const TRADE: [u32; 12] = [2, 12, 6, 16, 9, 19, 4, 14, 1, 11, 5, 3]
+
+/// Shops along the street, `h` high in all. A plinth, a pier between each two, boards over them.
+pub fn shops(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, top: f32, s: city.Style, lod: u32, mut r: m.Rng) {
+    let nb = (wid / 3.0).round().max(1.0)
+    let bay = wid / nb
+    let sill: f32 = 0.18
+    let head = (h - 0.72).min(2.75)
+    wall(mut w, f, 0.0, wid, head, h, top, s.wall)
+    w.me.box(f, 0.0, wid, 0.0, sill, -0.02, 0.24, mesh.Mat { wear: 120, reveal: kit.DIRTY, ..kit.mat(kit.CONC, 0xa8a094) }, mesh.PZ | mesh.PY | mesh.PX | mesh.NX)
+    for b in 0..nb.to_u32() {
+        let x = bay * b.to_f32()
+        let p = (bay * 0.07).max(0.12)
+        let a = x + p
+        let c = x + bay - p
+        if lod < 2 { for e in [x, c] { w.me.box(f, e, e + p, 0.0, head, -0.10, 0.02, mesh.Mat { g0: 0.5, ..s.wall }, mesh.PZ | mesh.PX | mesh.NX) } } else { wall(mut w, f, x, x + bay, 0.0, head, top, s.wall) }
+        let q = r.f()
+        let id = r.n(6)
+        let rolled = [0x4a7a9au32, 0x8a9a90, 0xb0a890, 0x3f6a58, 0x7a8288, 0x9c5a3c][r.n(6).to_u64()]
+        let z = if lod < 2 { -0.02f32 } else { 0.012 }
+        if q < 0.58 || q > 0.93 {
+            room(mut w, f, a, c, sill, head, 1.05, joinery.SHOP_CLOTH + id, lod, mut r)
+            // the shutter above, rolled or pulled half down
+            let y = if q > 0.93 { (head - sill) * 0.45 } else { 0.26 }
+            crop(mut w, f.moved(a, head - y, z), joinery.ROLLER, c - a, y, 0.0, y / 2.5, rolled, false)
+        } else if q < 0.80 { if lod == 0 { piece(mut w, f.moved(a, sill, 0.0), joinery.ROLLER, c - a, head - sill, rolled) } else { card(mut w, f.moved(a, sill, z), joinery.ROLLER, c - a, head - sill, rolled, false) } } else if q < 0.88 && bay > 2.0 {
+            if lod == 0 { piece(mut w, f.moved(a, sill, 0.0), joinery.GATE, c - a, head - sill, s.iron) } else { card(mut w, f.moved(a, sill, z), joinery.GATE, c - a, head - sill, s.iron, false) }
+        } else {
+            // the way up to the floors above
+            let d = if s.age == 0 { joinery.PLANKDOOR } else { joinery.DOOR }
+            let u = unit(d)
+            let e = (a + c) * 0.5 - u.w * 0.5
+            let k = mesh.Mat { g0: 0.5, ..s.wall }
+            w.me.panel(f, a, sill, e, head, z, k)
+            w.me.panel(f, e + u.w, sill, c, head, z, k)
+            w.me.panel(f, e, sill + u.h, e + u.w, head, z, k)
+            if lod == 0 { piece(mut w, f.moved(e, sill, 0.0), d, u.w, u.h, s.shut) } else { card(mut w, f.moved(e, sill, z + 0.01), d, u.w, u.h, s.shut, false) }
+            continue
+        }
+        if r.chance(0.10) { continue }
+        // its board, tipped towards the road, and often another one somebody left up
+        let bw = (bay - 0.1).min((h - head + 0.35) / 0.1953)
+        let g = f.moved(x + (bay - bw) * 0.5, head + 0.02, 0.14)
+        let t = mesh.Fr { u: g.u.mul(0.985).mad(g.n, 0.17), n: g.n.mul(0.985).mad(g.u, -0.17), ..g }
+        board(mut w, t, bw, if q < 0.58 { TRADE[(id * 2 + r.n(2)).to_u64()] } else { r.n(BOARDS) })
+        if lod < 2 && r.chance(0.35) { 
+            // one that sticks out over the pavement, read from both ends of the street
+            let o = f.at(x + bay * r.r(0.1, 0.9), h + 0.35, 0.10)
+            let pw = r.r(0.7, 1.1)
+            let n8 = 8 + r.n(2)
+            bill(mut w, o.mad(f.r, -0.03), f.n.mul(pw), f.u.mul(pw * 0.66), n8)
+            bill(mut w, o.mad(f.n, pw).mad(f.r, 0.03), f.n.mul(-pw), f.u.mul(pw * 0.66), n8)
+            w.me.box(mesh.Fr { o, r: f.n, u: f.u, n: f.r.mul(-1.0) }, -0.10, pw + 0.02, -0.02, pw * 0.66 + 0.02, -0.025, 0.025, kit.metal(0x54504a), mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+        }
+    }
+}
+
+/// The stone front of Pathergatti: arches on piers of dressed granite, the shops drawn back behind them.
+priv fn arcade(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, lod: u32, mut r: m.Rng) {
+    let stone = mesh.Mat { wear: 0, g0: 0.42, g1: 0.55, ..kit.mat(kit.ASHLAR, STONE) }
+    let nb = (wid / 3.7).round().max(1.0)
+    let bay = wid / nb
+    let aw = (bay - 0.95).max(bay * 0.6)
+    let deep: f32 = 1.5
+    for b in 0..nb.to_u32() {
+        let g = f.moved(bay * (b.to_f32() + 0.5), 0.0, 0.0)
+        let hw = aw * 0.5
+        let spring: f32 = 2.05
+        let apex = (h - 0.85).min(spring + aw * 0.62)
+        w.me.arch_wall(g, bay, h, aw, spring, apex, if lod < 2 { 0.55 } else { 0.0 }, if lod == 0 { 22 } else { 10 }, stone, mesh.Mat { dens: 0.6, ..stone })
+        if lod < 2 {
+            parts.arch_ring(mut w.me, g, aw, spring, apex, 0.17, 0.07, if lod == 0 { 22 } else { 10 }, stone)
+            // impost blocks, plinths and a roundel either side of the point
+            for q in [-1.0f32, 1.0] { 
+                let c = (bay * 0.25 + hw * 0.5) * q
+                let e = bay * 0.25 - hw * 0.5
+                w.me.box(g, c - e, c + e, spring - 0.10, spring + 0.06, 0.0, 0.09, stone, mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+                w.me.box(g, c - e, c + e, 0.0, 0.42, 0.0, 0.08, stone, mesh.PZ | mesh.PX | mesh.NX | mesh.PY)
+                if lod == 0 { w.me.lathe(mesh.Fr { o: g.at(hw * 0.72 * q, apex - 0.12, 0.0), r: g.r, u: g.n, n: g.u.mul(-1.0) }, [0.17, 0.0, 0.16, 0.05, 0.11, 0.05, 0.10, 0.02, 0.05, 0.03, 0.001, 0.05], 16, stone) }
+            }
+        }
+        // the walk behind the piers
+        let id = r.n(6)
+        let shut = r.chance(0.22)
+        let z = if lod < 2 { -deep } else { -0.30f32 }
+        let k = mesh.Mat { wear: 60, reveal: kit.DIRTY, g0: 0.3, g1: 0.5, dens: 0.6, ..kit.mat(kit.STAIN, 0xc8c0ae) }
+        w.me.panel(g, -bay * 0.5, 2.62, bay * 0.5, h, z, k)
+        w.me.quad(g.at(-bay * 0.5, 0.16, 0.0), g.r.mul(bay), g.n.mul(z), kit.mat(kit.PAVER, 0xb0a896))
+        w.me.quad(g.at(-bay * 0.5, h - 0.3, z), g.r.mul(bay), g.n.mul(-z), k)
+        if b == 0 || b + 1 == nb.to_u32() { for q in [-1.0f32, 1.0] { if q < 0.0 { w.me.quad(g.at(-bay * 0.5, 0.0, 0.0), g.n.mul(z), g.u.mul(h), k) } else { w.me.quad(g.at(bay * 0.5, 0.0, z), g.n.mul(-z), g.u.mul(h), k) } } }
+        let sw = bay - 0.36
+        if shut { card(mut w, g.moved(-sw * 0.5, 0.16, z + 0.01), joinery.ROLLER, sw, 2.46, [0x4a7a9au32, 0x8a9a90, 0x3f6a58, 0x7a8288][r.n(4).to_u64()], false) } else { card(mut w, g.moved(-sw * 0.5, 0.16, z + 0.01), joinery.SHOP_CLOTH + id, sw, 2.46, 0xffffff, true) }
+        w.me.box(g, -bay * 0.5, -sw * 0.5, 0.0, 2.62, z, z + 0.08, k, mesh.PZ | mesh.PX)
+        w.me.box(g, sw * 0.5, bay * 0.5, 0.0, 2.62, z, z + 0.08, k, mesh.PZ | mesh.NX)
+        if !shut && lod == 0 { w.lamps.push(kit.Lamp { p: g.at(-0.6, h - 0.55, -deep * 0.5), a: g.r.mul(1.2), e: m.v(2.6, 2.4, 2.0) }) }
+        // boards hung across the head of the arch, whatever the stonemasons would have said
+        let bw = (aw * 0.98).min(3.0)
+        if r.chance(0.86) { board(mut w, g.moved(-bw * 0.5, spring + 0.30, if lod < 2 { -0.10 } else { 0.05 }), bw, if shut { r.n(10) } else { TRADE[(id * 2 + r.n(2)).to_u64()] }) }
+        if r.chance(0.35) { board(mut w, g.moved(-bay * 0.42, h - 0.68, 0.12), bay * 0.84 * r.r(0.7, 1.0), r.n(10)) }
+    }
+    course(mut w, f, wid, h, 0.24, lod, stone)
+    if lod == 0 { for i in 0..(wid / 0.42).to_u32() { w.me.box(f, 0.12 + 0.42 * i.to_f32(), 0.28 + 0.42 * i.to_f32(), h - 0.40, h - 0.22, 0.0, 0.16, mesh.Mat { dens: 0.3, ..stone }, mesh.PZ | mesh.PX | mesh.NX | mesh.NY) } }
+}
+const STONE: u32 = 0xc9bfae
+
+/// One side of a house. `kind`: 0 windows, 1 bare brick, 2 bare plaster. `street`: 0 nobody passes, 1 shops, 2 the stone arcade.
+pub fn facade(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, s: city.Style, kind: u32, street: u32, lod: u32, mut r: m.Rng) {
+    if kind == 1 || kind == 2 { 
+        city.bare(mut w, f, wid, top, kind, lod)
+        return
+    }
+    let g: f32 = 0.0
+    if street == 2 && top > 6.4 && wid > 2.6 {
+        g = 4.3
+        arcade(mut w, f, wid, g, lod, mut r)
+    } else if street > 0 && top > 2.6 && wid > 2.0 {
+        g = if top < 5.0 { top } else { 3.45 }
+        shops(mut w, f, wid, g, top, s, lod, mut r)
+    }
+    let q = if street == 2 { city.Style { win: if s.win == joinery.ARCHGLASS { s.win } else { joinery.ARCHED }, age: 0, gap: 0.75, wall: if r.chance(0.6) { mesh.Mat { wear: 0, ..kit.mat(kit.ASHLAR, STONE) } } else { s.wall }, trim: mesh.Mat { wear: 0, ..kit.mat(kit.ASHLAR, STONE) }, ..s } } else { s }
+    if top - g > 0.05 { 
+        // one storey of stone, then whatever has been built on top of it since
+        if street == 2 && top - g > 5.2 && g > 0.0 { 
+            storeys(mut w, f, wid, g, g + 3.6, q, lod, mut r)
+            course(mut w, f, wid, g + 3.6, 0.30, lod, q.trim)
+            storeys(mut w, f, wid, g + 3.6, top, s, lod, mut r)
+        } else { storeys(mut w, f, wid, g, top, q, lod, mut r) }
+    }
+    course(mut w, f, wid, top - BROW, brow(s, street), lod, if street == 2 { q.trim } else { s.trim })
+    if lod < 2 { plumbing(mut w, f, wid, top, lod, mut r) }
+    if lod == 0 && street == 0 && wid > 3.0 { bills(mut w, f, wid, mut r) }
+}
+/// A patch of paper at the height of a hand, one bill over another.
+pub fn bills(mut w: kit.World, f: mesh.Fr, wid: f32, mut r: m.Rng) {
+    let at = r.r(0.2, (wid - 1.5).max(0.3))
+    let one = r.n(8)
+    for i in 0..3 + r.n(8) {
+        let x = at + 0.50 * (i % 5).to_f32() + r.r(-0.04, 0.04)
+        if x > wid - 0.7 { continue }
+        let t = r.r(-0.05, 0.05)
+        bill(mut w, f.at(x, 1.15 + 0.68 * (i / 5).to_f32() + r.r(-0.06, 0.06), 0.005 + 0.0012 * i.to_f32()), f.r.mad(f.u, t).mul(0.48), f.u.mad(f.r, -t).mul(0.635), if r.chance(0.6) { one } else { r.n(8) })
+    }
+}

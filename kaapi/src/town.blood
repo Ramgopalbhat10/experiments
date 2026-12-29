@@ -1,0 +1,665 @@
+/// The run: from a flat's terrace beside the Outer Ring Road at Marathahalli, over the real roofs of that row, across to the unfinished
+/// metro viaduct, down through the jam, and up into the station. The city round it is the one on the map (see tools/map.py).
+namespace town
+
+pub const STOPS: u32 = 13
+pub const YARD: u32 = 99        // not in the town at all: two flat roofs 9 m up that the tests run about on
+
+/// The houses the run goes over, as the map has them, and how high their roofs are.
+const TOP: [f32; 6] = [18.0, 15.6, 10.5, 10.0, 11.6, 11.0]
+pub fn roof(i: u32) -> city.Lot {
+    let q = i.to_u64()
+    city.Lot { x0: atlas.RUN[q * 4], x1: atlas.RUN[q * 4 + 1], z0: atlas.RUN[q * 4 + 2], z1: atlas.RUN[q * 4 + 3], y: TOP[q] }
+}
+/// The slab that has been cast on the unfinished house, one floor up from the rest of it.
+const CAST: city.Lot = city.Lot { x0: -48.0, x1: -33.0, z0: -70.2, z1: -60.1, y: 12.6 }
+
+/// Whoever stands inside one of these has got that far, and begins again there.
+pub fn stop(i: u32) -> city.Lot {
+    match i {
+        0 | 1 | 3 | 4 | 5 => roof(i),
+        2 => CAST,
+        6 => city.Lot { x0: -11.5, x1: -6.1, z0: -200.0, z1: -165.0, y: metro.FLOOR },
+        7 => city.Lot { x0: -6.1, x1: 13.0, z0: -286.0, z1: -201.5, y: metro.FLOOR },
+        8 => city.Lot { x0: 6.5, x1: 14.5, z0: -291.8, z1: -286.6, y: 8.4 },
+        9 => city.Lot { x0: 15.5, x1: 26.4, z0: -388.0, z1: -322.0, y: 0.0 },
+        10 => city.Lot { x0: 15.0, x1: 30.0, z0: -437.0, z1: -392.0, y: 0.0 },
+        11 => city.Lot { x0: 15.6, x1: 22.0, z0: -460.0, z1: -449.0, y: metro.HALL },
+        _ => city.Lot { x0: 8.0, x1: 21.4, z0: -482.0, z1: -461.8, y: metro.PLAT },
+    }
+}
+const START: [f32; 26] = [-41.0, 4.2, -41.6, -28.8, -41.0, -62.2, -41.0, -80.6, -38.0, -104.2, -33.4, -117.8, -8.85, -168.0, -3.15, -203.0, 10.4, -288.4, 18.6, -324.0, 20.6, -393.6, 18.8, -450.2, 18.8, -462.8]
+pub fn start(i: u32) -> m.V3 { if i == YARD { m.v(0.0, 9.0, 5.0) } else { m.v(START[(i * 2).to_u64()], stop(i).y, START[(i * 2 + 1).to_u64()]) } }
+/// Lower than this, there is no way back up.
+pub fn lost(stage: u32, z: f32) -> f32 {
+    match stage { YARD => 5.6, 0 => 12.2, 1 => 8.4, 2 | 3 => 6.6, 4 | 5 => 7.4, 6 => 8.4, 7 => if z > -286.5 { 8.4 } else { 4.6 }, 8 => if z > -297.0 { 2.0 } else { -1.6 }, 12 => 5.0, _ => -1.2 }
+}
+
+fn put(l: city.Lot, x: f32, z: f32) -> mesh.Fr { mesh.Fr.yaw(m.v(x, l.y, z), 0.0) }
+/// Parapets round a roof. The near and far edges can be lowered so a running line stays open.
+fn rim(mut w: kit.World, l: city.Lot, k: mesh.Mat, near: f32, far: f32, side: f32) {
+    if near > 0.0 { city.parapet(mut w, l.x0, l.z1 - 0.09, l.x1, l.z1 - 0.09, l.y, near, k) }
+    if far > 0.0 { city.parapet(mut w, l.x0, l.z0 + 0.09, l.x1, l.z0 + 0.09, l.y, far, k) }
+    city.parapet(mut w, l.x0 + 0.09, l.z0 + 0.18, l.x0 + 0.09, l.z1 - 0.18, l.y, side, k)
+    city.parapet(mut w, l.x1 - 0.09, l.z0 + 0.18, l.x1 - 0.09, l.z1 - 0.18, l.y, side, k)
+}
+/// The same with a stretch of the far edge left low, from xa to xb.
+fn gate(mut w: kit.World, l: city.Lot, k: mesh.Mat, z: f32, xa: f32, xb: f32, h: f32, low: f32) {
+    city.parapet(mut w, l.x0, z, xa, z, l.y, h, k)
+    if low > 0.0 { city.parapet(mut w, xa, z, xb, z, l.y, low, k) }
+    city.parapet(mut w, xb, z, l.x1, z, l.y, h, k)
+}
+
+pub fn route(mut w: kit.World) {
+    let r = m.Rng { s: 90210 }
+    let conc = mesh.Mat { wear: 100, reveal: kit.CRACK, ..kit.mat(kit.DIRTY, 0xb9b4a8) }
+    let raw = mesh.Mat { wear: 60, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xc0bbb0) }
+    let paints = [0xecdcbcu32, 0xe8e2d6, 0xc8c2b6, 0xc9ccc8, 0xf2efe8, 0xe6d2b4]
+    let st: Vec<city.Style> = []
+    for i in 0..6u32 {
+        let s = city.style_of(mut r, 0.0)
+        s.age = 2
+        s.win = joinery.SLIDER
+        s.alt = joinery.STEEL
+        s.gap = 1.25
+        s.wall = mesh.Mat { wear: 30 + i * 11, reveal: kit.DIRTY, ..kit.mat([kit.SMOOTH, kit.STAIN, kit.GREY, kit.STAIN, kit.SMOOTH, kit.PAINT][i.to_u64()], paints[i.to_u64()]) }
+        st.push(s)
+    }
+    for i in 0..6u32 {
+        w.me.dens = 4.0
+        if i == 2 { continue }
+        let shops: u32 = if i == 3 || i == 4 { 1 << 2 } else { 0 }
+        city.building(mut w, roof(i), 0, 0, shops, st[i.to_u64()], false, mut r)
+    }
+    w.me.dens = 9.0
+
+    // the flats: a strip of terrace between the lift room and the street, somebody's evening corner on it
+    let l = roof(0)
+    rim(mut w, l, st[0].wall, 1.0, 0.0, 1.0)
+    gate(mut w, l, st[0].wall, l.z0 + 0.09, -44.0, -37.0, 1.0, 0.52)
+    block_of(mut w, city.Lot { x0: l.x0 + 0.2, x1: -47.2, z0: -15.5, z1: l.z1 - 0.2, y: 21.4 }, l.y, st[0], mut r)
+    city.mumty(mut w, put(l, -31.2, 2.4), 3.6, 5.2, 2.7, st[0], 3)
+    w.tank_stand(put(l, -50.0, -18.6), 1.6, 0x17181a)
+    w.tank_stand(put(l, -52.2, -18.6), 1.6, 0x17181a)
+    w.tank_stand(put(l, -54.4, -18.6), 1.6, 0xe8e6de)
+    w.solar(put(l, -60.0, -18.8).rot(0.1))
+    w.washing(put(l, -46.4, 1.6), 3.4, 1.85, 4, 1.5)
+    w.washing(put(l, -36.4, -12.0), 5.4, 1.9, 5, 1.5)
+    w.prop(0, put(l, -44.6, 2.6).rot(2.2), 1.0, 0xffffff)
+    w.prop(0, put(l, -45.4, 0.6).rot(1.4), 1.0, 0xffffff)
+    for i in 0..9u32 { w.plant(put(l, -28.95, -3.6 - 0.75 * i.to_f32()), 0.9 + 0.14 * (i % 3).to_f32()) }
+    for i in 0..5u32 { w.plant(put(l, -46.6, -3.0 - 0.7 * i.to_f32()), 0.8 + 0.12 * (i % 3).to_f32()) }
+    w.dish(put(l, -29.6, -14.2).rot(-1.2), 0xd9d6ce)
+    w.dish(put(l, -29.6, -15.6).rot(-1.0), 0xc9c4ba)
+    parts.vault(mut w, put(l, -40.6, -9.4), 8.4, 0.92, 0.26, conc)
+    parts.pipes(mut w, put(l, -40.6, -9.0).moved(0.0, 0.05, 0.35), 8.2)
+
+    // the next block: its pool behind, then the pipes from the solar heaters at the height of a chest
+    l = roof(1)
+    rim(mut w, l, st[1].wall, 0.0, 0.0, 1.0)
+    gate(mut w, l, st[1].wall, l.z1 - 0.09, -47.0, -36.0, 1.0, 0.0)
+    gate(mut w, l, st[1].wall, l.z0 + 0.09, -45.0, -37.0, 1.0, 0.0)
+    pool(mut w, l)
+    city.mumty(mut w, put(l, -33.6, -47.0), 3.4, 4.6, 2.7, st[1], 3)
+    parts.platform(mut w, put(l, -40.8, -38.2), 10.6, 1.2, 1.08, conc)
+    for i in 0..5u32 { heater(mut w, put(l, -45.0 + 2.1 * i.to_f32(), -38.4).moved(0.0, 1.32, 0.0)) }
+    w.block(put(l, -48.6, -38.2), -2.4, 2.4, 0.0, 2.2, -0.12, 0.12, st[1].wall, kit.STONE)
+    parts.plinth(mut w, put(l, -40.4, -44.2), -4.6, 4.6, 0.74, -0.5, 0.5)
+    for i in 0..7u32 { w.plant(put(l, -44.6 + 0.92 * i.to_f32() + (if i > 2 { 2.2 } else { 0.0 }), -44.2).moved(0.0, 0.74, 0.0), 0.75 + 0.1 * (i % 3).to_f32()) }
+    w.tank_stand(put(l, -33.0, -32.0), 1.1, 0x17181a)
+    w.tank_stand(put(l, -33.0, -34.2), 1.1, 0x17181a)
+    w.aerial(put(l, -47.4, -51.0).rot(0.4), 3.6)
+
+    // the house that is still going up: a slab on props over the last finished floor
+    l = roof(2)
+    frame(mut w, l, 0.0, l.y, 3, 3.5, 1, mut r)
+    unfinished(mut w, l, raw, mut r)
+
+    // the long grey roof: hoarding along the street, ducts and compressors behind it
+    l = roof(3)
+    rim(mut w, l, st[3].wall, 0.0, 0.0, 0.95)
+    hoarding(mut w, m.v(l.x1 - 0.6, l.y, -84.0), m.v(0.0, 0.0, -1.0), 15.0, 6.4, 0)
+    duct(mut w, put(l, -41.0, -92.6), 9.0, 0.86)
+    parts.platform(mut w, put(l, -40.8, -85.6), 9.8, 0.9, 1.08, raw)
+    parts.pipes(mut w, put(l, -40.8, -85.6).moved(0.0, 1.32, 0.0), 9.8)
+    for i in 0..6u32 { w.prop(1, put(l, -55.0 + 1.5 * i.to_f32(), -98.8).rot(3.14), 0.78, 0xf4f1ea) }
+    for i in 0..4u32 { w.prop(1, put(l, -33.2, -83.0 - 1.5 * i.to_f32()).rot(-1.57), 0.78, 0xf4f1ea) }
+    for i in 0..4u32 { w.solar(put(l, -60.0 + 3.2 * i.to_f32(), -84.0).rot(0.1)) }
+    mast(mut w, put(l, -58.0, -95.0))
+    w.tank_stand(put(l, -49.0, -100.2), 0.6, 0x17181a)
+    city.mumty(mut w, put(l, -51.0, -88.5), 3.2, 4.2, 2.6, st[3], 1)
+
+    // a new white house, taller by half a floor
+    l = roof(4)
+    rim(mut w, l, st[4].wall, 0.0, 0.0, 0.95)
+    gate(mut w, l, st[4].wall, l.z0 + 0.09, -40.5, -31.0, 0.95, 0.0)
+    city.mumty(mut w, put(l, -46.0, -109.0), 3.4, 4.6, 2.7, st[4], 1)
+    for i in 0..8u32 { w.plant(put(l, -28.9, -104.0 - 1.1 * i.to_f32()), 1.0 + 0.2 * (i % 2).to_f32()) }
+    for i in 0..6u32 { w.plant(put(l, -43.2, -104.0 - 0.8 * i.to_f32()), 0.9) }
+    swing(mut w, put(l, -31.4, -107.6).rot(-1.35))
+    w.solar(put(l, -54.0, -106.0).rot(0.1))
+    w.solar(put(l, -57.2, -106.0).rot(0.1))
+    w.tank_stand(put(l, -60.0, -111.6), 1.6, 0xe8e6de)
+
+    // the last house of the row: up on the stair head, up on the tank tower, and out along the cable
+    l = roof(5)
+    rim(mut w, l, st[5].wall, 0.0, 0.9, 0.9)
+    let head = city.Lot { x0: -37.2, x1: -27.4, z0: -128.6, z1: -121.4, y: l.y + 2.4 }
+    w.block(put(l, 0.0, 0.0), head.x0, head.x1, 0.0, 2.32, head.z0, head.z1, mesh.Mat { g0: 0.1, g1: 0.8, ..st[5].wall }, kit.STONE)
+    w.me.cbox(put(l, 0.0, 0.0), head.x0 - 0.12, head.x1 + 0.12, 2.32, 2.42, head.z0 - 0.12, head.z1 + 0.04, 0.012, conc)
+    w.solid(put(l, 0.0, 0.0), head.x0 - 0.12, head.x1 + 0.12, 2.32, 2.42, head.z0 - 0.12, head.z1 + 0.04, kit.STONE)
+    front.piece(mut w, put(l, -36.3, head.z1).moved(0.0, 0.0, 0.13), joinery.DOOR, 1.0, 2.1, 0x3a5a78)
+    let tf = put(l, 0.0, 0.0)
+    w.block(tf, -34.6, -28.6, 2.42, 4.32, -128.4, -124.7, mesh.Mat { g0: 0.2, g1: 0.9, ..st[5].wall }, kit.STONE)
+    w.me.cbox(tf, -34.7, -28.5, 4.32, 4.42, -128.5, -124.66, 0.012, conc)
+    w.solid(tf, -34.7, -28.5, 4.32, 4.42, -128.5, -124.66, kit.STONE)
+    let top = l.y + 4.42
+    parts.mast(mut w, m.v(-30.6, top, -127.9), 3.0)
+    w.zips.push(kit.Zip { a: m.v(-30.6, top + 2.75, -127.9), b: m.v(-8.85, 15.75, -166.0), sag: 0.7 })
+    parts.mast(mut w, m.v(-8.85, metro.FLOOR, -166.0), 4.1)
+    w.tank_stand(put(l, -40.0, -126.4), 1.1, 0x1b3f70)
+    w.tank_stand(put(l, -42.2, -126.4), 1.1, 0x1b3f70)
+    w.washing(put(l, -48.0, -120.0), 5.0, 1.85, 5, 1.4)
+    w.dish(put(l, -51.0, -124.0).rot(-1.2), 0xd9d6ce)
+    w.charpai(put(l, -44.6, -121.0).rot(0.4), 0x2b62a0)
+
+    works(mut w, mut r)
+
+    // rubbish along the parapets, drains and lines at their feet
+    for i in 0..6u32 {
+        if i == 2 { continue }
+        let l = roof(i)
+        let zc = (l.z0 + l.z1) / 2.0
+        let hz = (l.z1 - l.z0) / 2.0 - 0.6
+        w.rubble(put(l, l.x1 - 0.42, zc), 0.20, hz, 70)
+        let pipe = kit.plain(if i % 2 == 0 { 0xcfccc2 } else { 0x8a8d8c }, mesh.GLOSS)
+        w.me.rod(m.v(l.x1 - 0.24, l.y + 0.16, l.z0 + 0.3), m.v(l.x1 - 0.24, l.y + 0.16, l.z1 - 0.3), 0.016, 0.016, 7, kit.plain(0x2a2c30, 0))
+        w.me.rod(m.v(l.x0 + 0.24, l.y + 0.07, l.z0 + 0.3), m.v(l.x0 + 0.24, l.y + 0.07, l.z1 - 0.3), 0.024, 0.024, 8, pipe)
+    }
+    w.me.dens = 4.0
+}
+/// A flat-roofed block standing on a roof.
+fn block_of(mut w: kit.World, l: city.Lot, y: f32, s: city.Style, mut r: m.Rng) {
+    let b = mesh.Fr.yaw(m.v(l.x0, y, l.z1), 0.0)
+    let wx = l.x1 - l.x0
+    let wz = l.z1 - l.z0
+    for q in 0..4u32 {
+        let f = match q { 0 => b, 1 => b.moved(wx, 0.0, 0.0).turn(1), 2 => b.moved(wx, 0.0, -wz).turn(2), _ => b.moved(0.0, 0.0, -wz).turn(3) }
+        front.facade(mut w, f, if (q & 1) == 0 { wx } else { wz }, l.y - y, s, if q == 2 { 2 } else { 0 }, 0, 1, mut r)
+    }
+    w.cols.push(kit.Col { lo: m.v(l.x0, y - 0.5, l.z0), hi: m.v(l.x1, l.y, l.z1), kind: kit.STONE })
+    city.slab(mut w, l, kit.ROOF, 0xc9c0b0)
+    let k = s.wall
+    city.parapet(mut w, l.x0, l.z1 - 0.09, l.x1, l.z1 - 0.09, l.y, 0.8, k)
+    city.parapet(mut w, l.x0, l.z0 + 0.09, l.x1, l.z0 + 0.09, l.y, 0.8, k)
+    city.parapet(mut w, l.x1 - 0.09, l.z0 + 0.18, l.x1 - 0.09, l.z1 - 0.18, l.y, 0.8, k)
+    for i in 0..3u32 { w.tank(mesh.Fr.yaw(m.v(l.x0 + 3.0 + 2.2 * i.to_f32(), l.y, l.z0 + 2.4), 0.0), 0.75, 1.6, 0x17181a) }
+}
+
+/// The blue pool on the second block, its tiles, and the chairs round it.
+fn pool(mut w: kit.World, l: city.Lot) {
+    let f = put(l, -63.2, -41.0)
+    let tile = mesh.Mat { wear: 10, ..kit.mat(kit.MOSAIC, 0x4fb8d8) }
+    let deck = mesh.Mat { wear: 40, reveal: kit.DIRTY, ..kit.mat(kit.PAVER, 0xd8cdb8) }
+    w.me.box(f, -4.9, 4.9, 0.0, 0.75, -9.6, 9.6, deck, mesh.PX | mesh.NX | mesh.PZ | mesh.NZ)
+    for s in [-1.0f32, 1.0] {
+        w.me.box(f, (if s < 0.0 { -4.9 } else { 3.3 }), (if s < 0.0 { -3.3 } else { 4.9 }), 0.74, 0.75, -9.6, 9.6, deck, mesh.PY)
+        w.me.box(f, -3.3, 3.3, 0.74, 0.75, (if s < 0.0 { -9.6 } else { 8.0 }), (if s < 0.0 { -8.0 } else { 9.6 }), deck, mesh.PY)
+        w.me.quad(f.at(3.3 * s, 0.0, 8.0 * s), f.n.mul(-16.0 * s), f.u.mul(0.75), tile)
+        w.me.quad(f.at(-3.3 * s, 0.0, 8.0 * s), f.r.mul(6.6 * s), f.u.mul(0.75), tile)
+    }
+    w.me.panel(city.tipped(f.moved(0.0, 0.02, 0.0)), -3.3, -8.0, 3.3, 8.0, 0.0, tile)
+    w.me.panel(city.tipped(f.moved(0.0, 0.60, 0.0)), -3.3, -8.0, 3.3, 8.0, 0.0, mesh.Mat { flags: mesh.GLASS | mesh.GLOSS, wear: 0, ..kit.mat(kit.FLAT, 0x2f9cc8) })
+    w.solid(f, -4.9, 4.9, 0.0, 0.75, -9.6, 9.6, kit.STONE)
+    for i in 0..4u32 { w.prop(0, f.moved(4.1, 0.75, -6.0 + 3.6 * i.to_f32()).rot(-1.57), 1.0, 0xffffff) }
+}
+/// Rooftop water heater: a sloping collector of glass tubes and the tank at its head. One on every second roof here.
+pub fn heater(mut w: kit.World, f: mesh.Fr) {
+    let k = kit.metal(0xc8ccd0)
+    let u = m.v(0.0, 0.62, 0.0).mad(f.n, -0.95)
+    for i in 0..12u32 { let x = -0.72 + 0.13 * i.to_f32()
+        w.me.rod(f.at(x, 0.10, 0.75), f.at(x, 0.10, 0.75).add(u.mul(1.45)), 0.026, 0.026, 6, kit.plain(0x1c2430, mesh.GLOSS)) }
+    w.me.rod(f.at(-0.95, 1.10, -0.70), f.at(0.95, 1.10, -0.70), 0.21, 0.21, 16, k)
+    for s in [-1.0f32, 1.0] {
+        w.me.lathe(mesh.Fr { o: f.at(0.95 * s, 1.10, -0.70), r: f.n, u: f.r.mul(s), n: f.u }, [0.21, 0.0, 0.14, 0.03, 0.0, 0.035], 14, kit.metal(0x2a5a9a))
+        w.me.rod(f.at(0.8 * s, 0.0, 0.8), f.at(0.8 * s, 1.0, -0.62), 0.018, 0.018, 5, k)
+        w.me.rod(f.at(0.8 * s, 0.0, -0.75), f.at(0.8 * s, 0.95, -0.70), 0.018, 0.018, 5, k)
+    }
+    w.me.rod(f.at(0.95, 1.05, -0.8), f.at(1.15, 0.0, -0.8), 0.014, 0.014, 5, kit.plain(0xe8e6e0, mesh.GLOSS))
+}
+/// Concrete frame of an unfinished building: `fh` a floor, columns about every six metres.
+pub fn frame(mut w: kit.World, l: city.Lot, y0: f32, y1: f32, brick: u32, fh: f32, lod: u32, mut r: m.Rng) {
+    let k = mesh.Mat { wear: 60, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb9b4a9) }
+    let n = ((y1 - y0) / fh).round().max(1.0)
+    let h = (y1 - y0) / n
+    let wx = l.x1 - l.x0
+    let wz = l.z1 - l.z0
+    let nx = (wx / 6.2).round().max(1.0)
+    let nz = (wz / 6.2).round().max(1.0)
+    let f = mesh.Fr.yaw(m.v(l.x0, y0, l.z1), 0.0)
+    for i in 0..n.to_u32() {
+        let y = h * i.to_f32()
+        let g = f.moved(0.0, y, 0.0)
+        // the slab over this floor, and the beams under its edge
+        w.me.box(g, 0.0, wx, h - 0.18, h, -wz, 0.0, k, mesh.SIDES)
+        w.me.panel(city.tipped(mesh.Fr { n: f.n.mul(-1.0), r: f.r.mul(1.0), ..g.moved(0.0, h - 0.18, 0.0) }), 0.0, 0.0, 0.0, 0.0, 0.0, k)
+        w.me.quad(g.at(0.0, h - 0.18, -wz), f.r.mul(wx), f.n.mul(wz), mesh.Mat { g0: 0.3, g1: 0.3, ..k })
+        parts.ground(mut w, l.x0, l.x1, l.z0, l.z1, y0 + y + h, mesh.Mat { flags: mesh.FLOOR, wear: 90, reveal: kit.DIRTY, ..kit.mat(kit.CONC, 0xb0aa9e) })
+        w.me.box(g, 0.15, wx - 0.15, h - 0.55, h - 0.18, -0.35, -0.10, k, mesh.PZ | mesh.NZ | mesh.NY)
+        w.me.box(g, 0.15, wx - 0.15, h - 0.55, h - 0.18, -wz + 0.10, -wz + 0.35, k, mesh.PZ | mesh.NZ | mesh.NY)
+        for ix in 0..=nx.to_u32() { for iz in 0..=nz.to_u32() {
+            let x = 0.35 + (wx - 0.7) * ix.to_f32() / nx
+            let z = -0.35 - (wz - 0.7) * iz.to_f32() / nz
+            let rim = ix == 0 || iz == 0 || ix == nx.to_u32() || iz == nz.to_u32()
+            if lod > 1 && !rim { continue }
+            w.me.box(g, x - 0.2, x + 0.2, 0.0, h - 0.18, z - 0.3, z + 0.3, k, mesh.SIDES)
+        } }
+        // brick has been put in here and there, lowest floors first
+        if i < brick { for q in 0..4u32 {
+            let wide = if (q & 1) == 0 { wx } else { wz }
+            let b = match q { 0 => g, 1 => g.moved(wx, 0.0, 0.0).turn(1), 2 => g.moved(wx, 0.0, -wz).turn(2), _ => g.moved(0.0, 0.0, -wz).turn(3) }
+            let c = if (q & 1) == 0 { nx } else { nz }
+            for j in 0..c.to_u32() {
+                if r.chance(0.35) { continue }
+                let x0 = 0.55 + (wide - 0.7) * j.to_f32() / c
+                let x1 = 0.15 + (wide - 0.7) * (j.to_f32() + 1.0) / c
+                let t = if r.chance(0.6) { h - 0.55 } else { r.r(0.7, h - 0.7) }
+                let bk = mesh.Mat { wear: 30, reveal: kit.DIRTY, ..kit.mat(if r.chance(0.5) { kit.BRICK } else { kit.CONC }, if r.chance(0.5) { 0xd8c0ac } else { 0xb4b8b8 }) }
+                w.me.panel(b, x0, 0.0, x1, t, -0.2, bk)
+                w.me.quad(b.at(x1, 0.0, -0.32), b.r.mul(x0 - x1), b.u.mul(t), bk)
+            }
+        } }
+    }
+    w.lots.push(l)
+    w.cols.push(kit.Col { lo: m.v(l.x0, -1.0, l.z0), hi: m.v(l.x1, y1, l.z1), kind: kit.STONE })
+}
+/// What stands about on the unfinished roof.
+fn unfinished(mut w: kit.World, l: city.Lot, raw: mesh.Mat, mut r: m.Rng) {
+    let f = put(l, 0.0, 0.0)
+    let c = CAST
+    // the slab, its shuttering still under it on a forest of props
+    w.block(f, c.x0, c.x1, 1.94, 2.1, c.z0, c.z1, raw, kit.STONE)
+    let ply = mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(kit.PLANK, 0xa87c4c) }
+    w.me.box(f, c.x0 - 0.1, c.x1 + 0.1, 1.88, 1.94, c.z0 - 0.1, c.z1 + 0.1, ply, mesh.ALL)
+    for i in 0..16u32 { for j in 0..9u32 {
+        let p = f.at(c.x0 + 0.3 + (c.x1 - c.x0 - 0.6) * i.to_f32() / 15.0 + r.r(-0.08, 0.08), 0.0, c.z0 + 0.3 + (c.z1 - c.z0 - 0.6) * j.to_f32() / 8.0 + r.r(-0.08, 0.08))
+        w.me.rod(p, p.add(m.v(r.r(-0.04, 0.04), 1.88, r.r(-0.04, 0.04))), 0.035, 0.03, 6, kit.mat(kit.PLANK, [0xb09468u32, 0xa08458, 0xc0a070][r.n(3).to_u64()]))
+    } }
+    // column steel sticking up out of both floors
+    for i in 0..4u32 { for j in 0..2u32 { w.rebar(mesh.Fr.yaw(m.v(c.x0 + 0.5 + (c.x1 - c.x0 - 1.0) * i.to_f32() / 3.0, c.y, if j == 0 { c.z1 - 0.5 } else { c.z0 + 0.5 }), 0.0), 1.1) } }
+    for x in [-60.0f32, -54.0, -30.2] { for z in [-62.0f32, -70.0, -78.2] { w.rebar(put(l, x, z), 1.2) } }
+    // stacks and heaps on the lower floor
+    bricks(mut w, put(l, -46.0, -74.6), 1.9, 1.05, 0.9, mut r)
+    bricks(mut w, put(l, -34.2, -73.8).rot(0.1), 1.6, 0.95, 0.8, mut r)
+    parts.vault(mut w, put(l, -40.4, -75.6), 7.2, 0.88, 0.22, raw)
+    cement(mut w, put(l, -36.0, -77.6), 5, mut r)
+    cement(mut w, put(l, -52.0, -76.0), 7, mut r)
+    w.folk.thing(mut w.me, folk.SAND, put(l, -56.0, -72.0), 1.0, 0xe8c8a0, 0, 0.0, 0.0)
+    w.folk.thing(mut w.me, folk.RUBBLE, put(l, -31.4, -76.8), 0.8, 0xffffff, 0, 0.0, 0.0)
+    metro.drum(mut w, put(l, -47.6, -77.4), 0x2c62a4)
+    metro.drum(mut w, put(l, -48.3, -77.0), 0xb8402c)
+    // a rail of scaffold tube along the street side
+    metro.fence(mut w, m.v(l.x1 - 0.3, l.y, l.z0 + 0.4), m.v(l.x1 - 0.3, l.y, l.z1 - 0.4), 0.0)
+}
+/// Bricks in a stack as they come off the lorry.
+pub fn bricks(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, deep: f32, mut r: m.Rng) {
+    let k = kit.mat(kit.BRICK, 0xe8cdbb)
+    w.me.cbox(f, -wid * 0.5, wid * 0.5, 0.0, h - 0.07, -deep * 0.5, deep * 0.5, 0.01, k)
+    let n = (wid / 0.24).to_u32()
+    for i in 0..n { if r.chance(0.75) { w.me.cbox(f.moved(-wid * 0.5 + 0.12 + 0.24 * i.to_f32(), h - 0.07, r.r(-0.25, 0.25) * deep).rot(r.r(-0.3, 0.3)), -0.11, 0.11, 0.0, 0.07, -0.052, 0.052, 0.006, k) } }
+    w.solid(f, -wid * 0.5, wid * 0.5, 0.0, h, -deep * 0.5, deep * 0.5, kit.STONE)
+}
+/// Bags of cement, laid crosswise.
+pub fn cement(mut w: kit.World, f: mesh.Fr, high: u32, mut r: m.Rng) {
+    for j in 0..high { for i in 0..2u32 { for q in 0..2u32 {
+        let g = f.moved((i.to_f32() - 0.5) * 0.64, 0.135 * j.to_f32(), (q.to_f32() - 0.5) * 0.42).rot(r.r(-0.08, 0.08))
+        w.me.cbox(g, -0.31, 0.31, 0.0, 0.14, -0.20, 0.20, 0.05, mesh.Mat { wear: 60, reveal: kit.DIRTY, scale: 1.2, ..kit.mat(kit.LINEN, [0xc8c4b4u32, 0xd4d0c0, 0xb8b8ac][r.n(3).to_u64()]) })
+    } } }
+    w.solid(f, -0.63, 0.63, 0.0, 0.135 * high.to_f32(), -0.42, 0.42, kit.SOFT)
+}
+/// An advertisement on a steel frame, `wid` long from `p` towards `d`; it is seen from its right.
+pub fn hoarding(mut w: kit.World, p: m.V3, d: m.V3, wid: f32, h: f32, id: u32) {
+    let up = m.v(0.0, 1.0, 0.0)
+    let n = d.cross(up)
+    let f = mesh.Fr { o: p, r: d, u: up, n }
+    let k = mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(0x6c7074) }
+    let c = (wid / 2.5).round().to_u32()
+    for i in 0..=c {
+        let x = wid * i.to_f32() / c.to_f32()
+        w.me.rod(f.at(x, 0.0, 0.0), f.at(x, h, 0.0), 0.045, 0.045, 6, k)
+        w.me.rod(f.at(x, h * 0.85, 0.0), f.at(x, 0.0, -h * 0.38), 0.035, 0.035, 6, k)
+        w.me.rod(f.at(x, h * 0.42, 0.0), f.at(x, h * 0.42, -h * 0.19), 0.025, 0.025, 5, k)
+        w.solid(f, x - 0.05, x + 0.05, 0.0, h, -0.05, 0.05, kit.SHEET)
+    }
+    for j in 0..5u32 { let y = 1.3 + (h - 1.4) * j.to_f32() / 4.0
+        w.me.box(f, 0.0, wid, y - 0.03, y + 0.03, -0.03, 0.03, k, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY) }
+    front.poster(mut w, f.at(0.0, 1.2, 0.06), d.mul(wid), up.mul(h - 1.2), id)
+    w.me.quad(f.at(wid, 1.2, 0.04), d.mul(-wid), up.mul(h - 1.2), mesh.Mat { wear: 60, reveal: kit.DIRTY, ..kit.mat(kit.LINEN, 0xb8b4aa) })
+}
+/// A square air duct across the way on short legs, with a bend at each end.
+fn duct(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32) {
+    let k = mesh.Mat { wear: 70, reveal: kit.DIRTY, g0: 0.4, ..kit.mat(kit.TIN, 0xc8cdd0) }
+    let h: f32 = 0.56
+    w.me.cbox(f, -wid * 0.5, wid * 0.5, top - h, top, -0.36, 0.36, 0.01, k)
+    let n = (wid / 1.2).to_u32()
+    for i in 0..=n { let x = -wid * 0.5 + 1.2 * i.to_f32()
+        w.me.box(f, x - 0.02, x + 0.02, top - h - 0.03, top + 0.03, -0.39, 0.39, kit.metal(0xa8acae), mesh.ALL)
+        if (i & 1) == 0 { for z in [-0.3f32, 0.3] { w.me.box(f, x - 0.03, x + 0.03, 0.0, top - h, z - 0.03, z + 0.03, kit.metal(0x7a7e80), mesh.SIDES) } } }
+    w.solid(f, -wid * 0.5, wid * 0.5, 0.0, top + 0.02, -0.38, 0.38, kit.SHEET)
+}
+/// Telephone mast, three-sided, with its panels.
+fn mast(mut w: kit.World, f: mesh.Fr) {
+    let k = mesh.Mat { wear: 60, reveal: kit.RUST, ..kit.metal(0xc8ccce) }
+    let h: f32 = 15.0
+    let a = [0.9f32, 0.0, -0.45, 0.78, -0.45, -0.78]
+    for q in 0..3u64 {
+        let p = (q + 1) % 3
+        let s0 = m.v(a[q * 2], 0.0, a[q * 2 + 1])
+        let s1 = m.v(a[p * 2], 0.0, a[p * 2 + 1])
+        w.me.rod(f.o.add(s0), f.o.add(s0.mul(0.35)).add(m.v(0.0, h, 0.0)), 0.05, 0.04, 6, k)
+        for i in 0..12u32 {
+            let t0 = i.to_f32() / 12.0
+            let t1 = (i.to_f32() + 1.0) / 12.0
+            let c0 = f.o.add(s0.mul(1.0 - 0.65 * t0)).add(m.v(0.0, h * t0, 0.0))
+            let c1 = f.o.add(s1.mul(1.0 - 0.65 * t1)).add(m.v(0.0, h * t1, 0.0))
+            let d1 = f.o.add(s0.mul(1.0 - 0.65 * t1)).add(m.v(0.0, h * t1, 0.0))
+            w.me.rod(c0, c1, 0.018, 0.018, 4, k)
+            w.me.rod(d1, c1, 0.018, 0.018, 4, k)
+        }
+        for lev in 0..2u32 {
+            let g = mesh.Fr.yaw(f.o.add(m.v(0.0, h - 2.6 - 3.2 * lev.to_f32(), 0.0)), q.to_f32() * 2.094)
+            w.me.box(g, -0.15, 0.15, 0.0, 2.2, 0.72, 0.84, kit.plain(0xe8eaec, 0), mesh.ALL)
+            w.me.rod(g.at(0.0, 1.1, 0.2), g.at(0.0, 1.1, 0.74), 0.03, 0.03, 5, k)
+        }
+    }
+    w.me.lathe(mesh.Fr { o: f.at(0.5, h - 7.6, 0.0), r: f.n, u: f.r, n: f.u }, [0.0, 0.0, 0.3, 0.02, 0.32, 0.18, 0.0, 0.22], 18, kit.plain(0xd8dcde, 0))
+    w.solid(f, -0.6, 0.9, 0.0, h, -0.8, 0.8, kit.SHEET)
+}
+/// A bench swing on a frame, where the old people of the white house take the air.
+fn swing(mut w: kit.World, f: mesh.Fr) {
+    let k = kit.metal(0x8a5a34)
+    for s in [-1.0f32, 1.0] {
+        w.me.rod(f.at(1.0 * s, 0.0, 0.6), f.at(1.0 * s, 2.0, 0.0), 0.03, 0.03, 8, k)
+        w.me.rod(f.at(1.0 * s, 0.0, -0.6), f.at(1.0 * s, 2.0, 0.0), 0.03, 0.03, 8, k)
+        for z in [-0.24f32, 0.24] { w.me.rod(f.at(0.72 * s, 2.0, 0.0), f.at(0.72 * s, 0.45, z), 0.008, 0.008, 4, kit.metal(0xc8a040)) }
+    }
+    w.me.rod(f.at(-1.05, 2.0, 0.0), f.at(1.05, 2.0, 0.0), 0.035, 0.035, 8, k)
+    w.me.cbox(f, -0.78, 0.78, 0.40, 0.45, -0.27, 0.27, 0.01, kit.mat(kit.PLANK, 0x8a5a34))
+    w.me.cbox(f, -0.78, 0.78, 0.55, 0.95, -0.30, -0.26, 0.01, kit.mat(kit.PLANK, 0x8a5a34))
+    w.solid(f, -1.1, 1.1, 0.0, 1.0, -0.6, 0.6, kit.WOOD)
+}
+
+/// On the viaduct and down from it, and up again at the station.
+fn works(mut w: kit.World, mut r: m.Rng) {
+    let a = mesh.Fr.yaw(m.v(-8.85, metro.FLOOR, 0.0), 0.0)
+    metro.cage(mut w, a.moved(0.0, 0.0, -177.0), 3.3, 0.80, 0.75)
+    let shut = mesh.Mat { wear: 90, reveal: kit.RUST, ..kit.metal(0xd8a828) }
+    // a table of shuttering left standing across the trough
+    w.block(a.moved(0.0, 0.0, -186.6), -2.05, 2.05, 1.10, 1.24, -0.75, 0.75, shut, kit.SHEET)
+    for x in [-1.86f32, 1.86] { for z in [-0.6f32, 0.6] { w.me.box(a.moved(0.0, 0.0, -186.6), x - 0.05, x + 0.05, 0.0, 1.1, z - 0.05, z + 0.05, shut, mesh.SIDES) } }
+    for i in 0..4u32 { metro.drum(mut w, a.moved(-1.5 + 0.7 * i.to_f32(), 1.24, -186.8 + 0.16 * (i & 1).to_f32()), [0x2c62a4u32, 0xb8402c, 0x2c62a4, 0x3a3c3e][i.to_u64()]) }
+    for i in 0..2u32 { metro.drum(mut w, a.moved(1.55, 0.0, -172.0 - 0.75 * i.to_f32()), 0x2c62a4) }
+    cement(mut w, a.moved(-1.3, 0.0, -182.0), 4, mut r)
+    // boards over the webs to the other track
+    parts.ramp(mut w, city.Lot { x0: 0.0, x1: 0.0, z0: 0.0, z1: 0.0, y: metro.FLOOR }, -9.95, -7.75, -191.4, -197.2, 1.22)
+    let deck = m.v(0.0, metro.FLOOR + 1.24, 0.0)
+    for i in 0..15u32 { let f = mesh.Fr.yaw(deck.add(m.v(-10.7 + r.r(-0.1, 0.1), 0.0, -197.1 - 0.268 * i.to_f32())), 0.0)
+        w.me.box(f, 0.0, 9.3 + r.r(-0.15, 0.15), 0.0, 0.05, -0.26, 0.0, kit.mat(kit.PLANK, [0xc8ac84u32, 0xb89c74, 0xa88c68, 0xd0b48c][r.n(4).to_u64()]), mesh.ALL) }
+    w.cols.push(kit.Col { lo: deck.add(m.v(-10.8, 0.0, -201.1)), hi: deck.add(m.v(-1.4, 0.05, -197.1)), kind: kit.WOOD })
+    metro.fence(mut w, deck.add(m.v(-10.7, 0.05, -201.0)), deck.add(m.v(-6.6, 0.05, -201.0)), 0.0)
+
+    // the second track: bars, a hose, the beam a crane has left hanging
+    let g = metro.track(1.0, -227.0)
+    metro.cage(mut w, g, 3.3, 0.78, 0.7)
+    let h = metro.track(1.0, -270.0)
+    let blue = mesh.Mat { wear: 90, reveal: kit.RUST, ..kit.metal(0x2f6aa8) }
+    w.block(h, -2.7, 2.7, 1.24, 1.62, -0.22, 0.22, blue, kit.SHEET)
+    for x in [-2.43f32, 2.43] { w.me.box(h, x - 0.17, x + 0.17, metro.WEB, 1.24, -0.4, 0.4, blue, mesh.ALL) }
+    gantry(mut w, blue)
+    cement(mut w, metro.track(1.0, -251.0).moved(1.2, 0.0, 0.0), 3, mut r)
+    metro.drum(mut w, metro.track(1.0, -232.0).moved(-1.5, 0.0, 0.0), 0xb8402c)
+
+    // down: two lifts of scaffold against the last beam
+    metro.scaffold(mut w, 7.4, 13.4, -291.6, -287.4, 0.0, 8.4, true, mut r)
+    metro.scaffold(mut w, 9.4, 14.2, -296.4, -292.5, -0.1, 5.7, true, mut r)
+
+    // the station's yard: sheets with a way in, a container, scaffold against the concourse
+    road.sheets(mut w, m.v(15.4, 0.0, -431.6), m.v(18.9, 0.0, -431.6), mut r)
+    road.sheets(mut w, m.v(22.7, 0.0, -431.6), m.v(30.2, 0.0, -431.6), mut r)
+    road.sheets(mut w, m.v(30.3, 0.0, -431.6), m.v(30.3, 0.0, -600.0), mut r)
+    container(mut w, mesh.Fr.yaw(m.v(19.4, 0.0, -441.6), 0.0))
+    metro.scaffold(mut w, 17.0, 21.6, -448.7, -445.4, 0.0, 4.7, false, mut r)
+    w.folk.thing(mut w.me, folk.SAND, mesh.Fr.yaw(m.v(26.4, 0.0, -438.0), 0.4), 1.6, 0xe8c8a0, 0, 0.0, 0.0)
+    w.folk.thing(mut w.me, folk.RUBBLE, mesh.Fr.yaw(m.v(24.0, 0.0, -445.6), 1.4), 1.2, 0xffffff, 0, 0.0, 0.0)
+    bricks(mut w, mesh.Fr.yaw(m.v(16.6, 0.0, -436.0), 1.57), 2.2, 1.1, 1.0, mut r)
+    cement(mut w, mesh.Fr.yaw(m.v(24.6, 0.0, -442.0), 0.2), 7, mut r)
+    for i in 0..5u32 { metro.cage(mut w, mesh.Fr.yaw(m.v(27.6, 0.0, -444.0 - 1.1 * i.to_f32()), 0.0), 4.0, 0.7, 0.7) }
+    for i in 0..4u32 { metro.drum(mut w, mesh.Fr.yaw(m.v(16.0 + 0.62 * (i % 2).to_f32(), 0.0, -443.0 - 0.62 * (i / 2).to_f32()), 0.0), [0x2c62a4u32, 0x3a3c3e, 0xb8402c, 0x2c62a4][i.to_u64()]) }
+}
+/// The blue launching gantry straddling both tracks near the end of the line.
+fn gantry(mut w: kit.World, k: mesh.Mat) {
+    let z0: f32 = -281.0
+    let f = mesh.Fr.yaw(m.v(metro.middle(z0), metro.FLOOR + metro.WEB, z0), -0.19)
+    for s in [-1.0f32, 1.0] {
+        let x = 5.2 * s
+        for q in 0..2u32 { let z = 13.0 * q.to_f32()
+            w.me.box(f, x - 0.35, x + 0.35, -1.0, 4.6, z - 0.3, z + 0.3, k, mesh.SIDES)
+            w.me.rod(f.at(x, 0.4, z + 0.3), f.at(x, 4.2, z + 2.6), 0.09, 0.09, 8, k) }
+        // the two trusses along the line
+        for y in [4.6f32, 6.4] { w.me.box(f, x - 0.18, x + 0.18, y - 0.14, y + 0.14, -9.0, 24.0, k, mesh.ALL) }
+        for i in 0..18u32 { let z = -9.0 + 1.83 * i.to_f32()
+            w.me.rod(f.at(x, if (i & 1) == 0 { 4.6 } else { 6.4 }, z), f.at(x, if (i & 1) == 0 { 6.4 } else { 4.6 }, z + 1.83), 0.07, 0.07, 6, k)
+            w.me.rod(f.at(x, 4.6, z), f.at(x, 6.4, z), 0.05, 0.05, 6, k) }
+    }
+    for z in [0.0f32, 13.0, 21.0] { w.me.box(f, -5.4, 5.4, 6.5, 6.9, z - 0.25, z + 0.25, k, mesh.ALL) }
+    // the hoist on it, its wire and the block
+    w.me.cbox(f, -1.2, 1.2, 6.9, 7.8, 10.5, 12.6, 0.03, mesh.Mat { wear: 80, reveal: kit.RUST, ..kit.metal(0xd8a828) })
+    for x in [2.3f32, 3.2] { w.me.rod(f.at(x, 6.6, 11.2), f.at(x, 0.42, 11.2), 0.012, 0.012, 5, kit.plain(0x3a3c3e, mesh.GLOSS)) }
+}
+/// A shipping container made over into the site's store: ribbed sides, doors, 2.6 m high.
+fn container(mut w: kit.World, f: mesh.Fr) {
+    let k = mesh.Mat { wear: 120, reveal: kit.RUST, g0: 0.5, g1: 0.5, ..kit.mat(kit.TIN, 0xb0522c) }
+    let s = mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(0xa04a28) }
+    let hx: f32 = 1.22
+    let hz: f32 = 3.03
+    for q in 0..4u32 {
+        let g = f.turn(q)
+        let a = if (q & 1) == 0 { hx } else { hz }
+        let d = if (q & 1) == 0 { hz } else { hx }
+        w.me.sheet(g.at(-a + 0.06, 0.14, d - 0.03), g.r.mul(a * 2.0 - 0.12), g.u.mul(2.34), 0.018, 0.28, k)
+        w.me.box(g, -a, a, 0.0, 0.16, d - 0.08, d, s, mesh.ALL)
+        w.me.box(g, -a, a, 2.46, 2.6, d - 0.08, d, s, mesh.ALL)
+        for e in [-1.0f32, 1.0] { w.me.box(g, e * (a - 0.06) - 0.06, e * (a - 0.06) + 0.06, 0.0, 2.6, d - 0.10, d, s, mesh.ALL) }
+    }
+    w.me.box(f, -hx + 0.02, hx - 0.02, 2.54, 2.575, -hz + 0.02, hz - 0.02, mesh.Mat { wear: 170, reveal: kit.RUST, ..kit.mat(kit.TIN, 0xa85a3a) }, mesh.PY)
+    for x in [-0.55f32, -0.18, 0.18, 0.55] { w.me.rod(f.at(x, 0.12, hz + 0.03), f.at(x, 2.48, hz + 0.03), 0.018, 0.018, 6, kit.metal(0x8a8c8e)) }
+    w.solid(f, -hx, hx, 0.0, 2.58, -hz, hz, kit.SHEET)
+}
+
+/// How far a place is from the running line.
+pub fn away(x0: f32, x1: f32, z0: f32, z1: f32) -> f32 {
+    let best = 9999.0f32
+    let n = play.PATH.len() / 3
+    for i in 0..n - 1 {
+        let ax = play.PATH[i * 3]
+        let az = play.PATH[i * 3 + 1]
+        let bx = play.PATH[i * 3 + 3]
+        let bz = play.PATH[i * 3 + 4]
+        for q in 0..5u32 { let t = q.to_f32() / 4.0
+            let x = ax + (bx - ax) * t
+            let z = az + (bz - az) * t
+            let dx = (x0 - x).max(x - x1).max(0.0)
+            let dz = (z0 - z).max(z - z1).max(0.0)
+            best = best.min((dx * dx + dz * dz).sqrt()) }
+    }
+    best
+}
+
+/// Every house of the real blocks.
+fn houses(mut w: kit.World) {
+    let r = m.Rng { s: 1591 }
+    let keep = w.me.dens
+    for i in 0..atlas.LOTS.len() / 7 {
+        let q = i * 7
+        let l = city.Lot { x0: atlas.LOTS[q], x1: atlas.LOTS[q + 1], z0: atlas.LOTS[q + 2], z1: atlas.LOTS[q + 3], y: atlas.LOTS[q + 4].max(3.0) }
+        let sides = atlas.LOTS[q + 5].to_u32()
+        let street = atlas.LOTS[q + 6].to_u32()
+        if l.x1 - l.x0 < 2.0 || l.z1 - l.z0 < 2.0 { continue }
+        let d = away(l.x0, l.x1, l.z0, l.z1)
+        let lod: u32 = if d < 7.0 { 0 } else if d < 48.0 { 1 } else { 2 }
+        let area = (l.x1 - l.x0) * (l.z1 - l.z0)
+        // whoever has built here has mostly done so since the companies came
+        let s = city.style_of(mut r, if l.y < 8.0 && l.x0 < -50.0 { 0.10 } else { 0.0 })
+        if l.y > 12.0 { s.age = 2 }
+        let shops = 0u32
+        for a in 0..4u32 { if ((street >> a) & 1) == 1 && r.chance(if l.x0 > -48.0 && l.x1 < 62.0 { 0.9 } else { 0.4 }) { shops = shops | (1 << (a * 2)) } }
+        if s.age == 2 && l.y > 9.5 && area > 90.0 { modern.house(mut w, l, lod, sides, shops, s, mut r) } else { city.building(mut w, l, lod, sides, shops, s, l.y > 4.6 || lod > 0, mut r) }
+    }
+    // the office blocks still going up on the east side
+    for i in 0..atlas.SHELL.len() / 5 {
+        let q = i * 5
+        let l = city.Lot { x0: atlas.SHELL[q], x1: atlas.SHELL[q + 1], z0: atlas.SHELL[q + 2], z1: atlas.SHELL[q + 3], y: atlas.SHELL[q + 4] }
+        w.me.dens = keep * 0.3
+        frame(mut w, l, 0.0, l.y, 2, 3.9, 2, mut r)
+        nets(mut w, l, mut r)
+    }
+    crane(mut w, m.v(66.0, 0.0, -186.0))
+    w.me.dens = keep
+}
+/// Green safety net down the street side of a frame, torn in places, and a hoist on its rails.
+fn nets(mut w: kit.World, l: city.Lot, mut r: m.Rng) {
+    let k = mesh.Mat { flags: mesh.CLOTH, wear: 0, wind: 0.02, scale: 0.8, ..kit.mat(kit.LINEN, 0x3a8a58) }
+    let n = ((l.z1 - l.z0) / 6.0).to_u32()
+    for i in 0..n {
+        let z = l.z1 - 6.0 * i.to_f32()
+        for j in 0..(l.y / 7.8).to_u32() {
+            if r.chance(0.42) { continue }
+            let y = 3.9 + 7.8 * j.to_f32()
+            let a = m.v(l.x0 - 0.35, y, z - 6.0)
+            w.me.quad(a, m.v(0.0, 0.0, 6.0), m.v(r.r(-0.2, 0.1), 7.6, 0.0), k)
+        }
+    }
+    let s = mesh.Mat { wear: 80, reveal: kit.RUST, ..kit.metal(0xd8a828) }
+    let f = mesh.Fr.yaw(m.v(l.x0 - 1.4, 0.0, (l.z0 + l.z1) * 0.5), 0.0)
+    for x in [-0.35f32, 0.35] { for z in [-0.35f32, 0.35] { w.me.rod(f.at(x, 0.0, z), f.at(x, l.y + 3.0, z), 0.04, 0.04, 5, s) } }
+    for i in 0..((l.y + 3.0) / 1.5).to_u32() { let y = 1.5 * i.to_f32()
+        w.me.rod(f.at(-0.35, y, 0.35), f.at(0.35, y + 1.5, 0.35), 0.02, 0.02, 4, s)
+        w.me.rod(f.at(0.35, y, -0.35), f.at(-0.35, y + 1.5, -0.35), 0.02, 0.02, 4, s) }
+    w.me.box(f, -2.0, -0.5, 9.0, 11.4, -0.8, 0.8, s, mesh.ALL)
+}
+/// Tower crane over the office site.
+fn crane(mut w: kit.World, p: m.V3) {
+    let k = mesh.Mat { wear: 40, reveal: kit.RUST, ..kit.metal(0xe0b028) }
+    let h: f32 = 52.0
+    let f = mesh.Fr.yaw(p, 0.62)
+    for x in [-0.9f32, 0.9] { for z in [-0.9f32, 0.9] { w.me.rod(f.at(x, 0.0, z), f.at(x, h, z), 0.09, 0.09, 5, k) } }
+    for i in 0..26u32 { let y = 2.0 * i.to_f32()
+        for q in 0..4u32 { let g = f.turn(q)
+            w.me.rod(g.at(-0.9, y, 0.9), g.at(0.9, y + 2.0, 0.9), 0.045, 0.045, 4, k)
+            w.me.rod(g.at(-0.9, y, 0.9), g.at(0.9, y, 0.9), 0.045, 0.045, 4, k) } }
+    let top = f.at(0.0, h + 8.0, 0.0)
+    for i in 0..24u32 { let z0 = -2.0 * i.to_f32()
+        for x in [-0.7f32, 0.7] { w.me.rod(f.at(x, h + 1.0, z0), f.at(x, h + 1.0, z0 - 2.0), 0.06, 0.06, 4, k)
+            w.me.rod(f.at(x, h + 1.0, z0), f.at(0.0, h + 2.2, z0 - 1.0), 0.04, 0.04, 4, k)
+            w.me.rod(f.at(0.0, h + 2.2, z0 - 1.0), f.at(x, h + 1.0, z0 - 2.0), 0.04, 0.04, 4, k) }
+        w.me.rod(f.at(0.0, h + 2.2, z0 - 1.0), f.at(0.0, h + 2.2, z0 - 3.0), 0.06, 0.06, 4, k) }
+    for x in [-0.7f32, 0.7] { w.me.rod(f.at(x, h + 1.0, 0.0), f.at(x, h + 1.0, 13.0), 0.08, 0.08, 4, k) }
+    w.me.box(f, -1.3, 1.3, h - 1.6, h + 0.9, 9.5, 12.8, mesh.Mat { wear: 60, ..kit.mat(kit.CONC, 0xb0aca2) }, mesh.ALL)
+    w.me.box(f, 0.8, 2.3, h - 0.6, h + 1.6, -1.4, 0.4, kit.metal(0xe8e8e4), mesh.ALL)
+    for z in [-46.0f32, -26.0, 12.0] { w.me.rod(top, f.at(0.0, h + 2.2, z), 0.03, 0.03, 4, k) }
+    for x in [-0.8f32, 0.8] { w.me.rod(f.at(x, h, 0.0), top, 0.08, 0.08, 4, k) }
+    w.me.rod(f.at(0.0, h + 1.0, -31.0), f.at(0.0, h - 16.0, -31.0), 0.02, 0.02, 4, kit.plain(0x2a2c2e, 0))
+}
+
+/// Houses out to the haze, where and as large and as high as they are. One quad per window keeps them honest at 200 m and cheap at 900.
+fn outskirts(mut w: kit.World) {
+    let r = m.Rng { s: 7 }
+    let keep = w.me.dens
+    w.me.dens = 0.22
+    for i in 0..atlas.FAR.len() / 7 {
+        let q = i * 7
+        let hx = atlas.FAR[q + 2]
+        let hz = atlas.FAR[q + 3]
+        let h = atlas.FAR[q + 5].max(3.0)
+        let d = atlas.FAR[q + 6]
+        let f = mesh.Fr.yaw(m.v(atlas.FAR[q], 0.0, atlas.FAR[q + 1]), -atlas.FAR[q + 4])
+        let s = city.style_of(mut r, 0.0)
+        let glass = h > 24.0 && hx * hz > 160.0 && r.chance(0.55)
+        let k = if glass { mesh.Mat { wear: 0, ..kit.mat(kit.SMOOTH, [0x8a98a2u32, 0x9aa4a8, 0x7c8c98, 0xa8aca8][r.n(4).to_u64()]) } } else { mesh.Mat { g0: 0.0, g1: 0.45, ..s.wall } }
+        w.me.box(f, -hx, hx, 0.0, h + 0.9, -hz, hz, k, mesh.SIDES)
+        w.me.box(f, -hx + 0.2, hx - 0.2, h, h + 0.9, -hz + 0.2, hz - 0.2, mesh.Mat { g1: 0.8, ..kit.mat(kit.DIRTY, 0xb8b0a4) }, mesh.PY)
+        if hx > 3.5 && hz > 3.5 && r.chance(0.8) { w.me.box(f.moved(r.r(-0.5, 0.5) * (hx - 1.6), h + 0.9, r.r(-0.5, 0.5) * (hz - 1.8)), -1.4, 1.4, 0.0, 2.0, -1.6, 1.6, k, mesh.SIDES | mesh.PY) }
+        if d < 700.0 && r.chance(0.8) { w.me.box(f.moved(r.r(-0.7, 0.7) * (hx - 0.6), h + 0.9, r.r(-0.7, 0.7) * (hz - 0.6)), -0.6, 0.6, 0.0, r.r(1.2, 2.2), -0.6, 0.6, kit.plain(if r.chance(0.7) { 0x1a1b1d } else { 0xd8d6ce }, 0), mesh.SIDES | mesh.PY) }
+        if d > 420.0 && h < 16.0 || d > 700.0 { continue }
+        for q in 0..4u32 {
+            let wide = (if (q & 1) == 0 { hx } else { hz }) * 2.0
+            let g = f.turn(q).moved(-wide * 0.5, 0.0, (if (q & 1) == 0 { hz } else { hx }) + 0.04)
+            if glass {
+                for i in 0..(h / 3.6).to_u32() { w.me.box(g, 0.3, wide - 0.3, i.to_f32() * 3.6 + 1.0, i.to_f32() * 3.6 + 3.3, 0.0, 0.02, mesh.Mat { flags: mesh.GLOSS, wear: 0, ..kit.mat(kit.FLAT, 0x4a5c6a) }, mesh.PZ) }
+                continue
+            }
+            let nb = (wide / 2.9).to_u32()
+            for i in 0..(h / 3.1).to_u32() {
+                if d < 300.0 { w.me.box(g, 0.0, wide, i.to_f32() * 3.1 + 2.62, i.to_f32() * 3.1 + 2.74, 0.0, 0.42, kit.mat(kit.DIRTY, 0xc4bcae), mesh.PZ | mesh.PY | mesh.NY) }
+                for b in 0..nb {
+                    if r.chance(0.2) { continue }
+                    let bx = (b.to_f32() + 0.5) * wide / nb.to_f32()
+                    front.card(mut w, g.moved(bx - 0.66, i.to_f32() * 3.1 + 0.95, 0.0), s.win, 1.32, 1.45, s.shut, false)
+                }
+            }
+        }
+    }
+    let i: u64 = 0
+    while i + 2 < atlas.WOODS.len() {
+        let c = atlas.WOODS[i + 2]
+        w.tree(m.v(atlas.WOODS[i], -0.3, atlas.WOODS[i + 1]), 5.0 + c * 1.5, c * 1.1, 0, 3)
+        i += 3
+    }
+    w.me.dens = keep
+}
+/// The trees of the map, each where it stands, unless something of the run stands there.
+fn greenery(mut w: kit.World) {
+    let i: u64 = 0
+    let r = m.Rng { s: 5 }
+    while i + 2 < atlas.TREES.len() {
+        let x = atlas.TREES[i]
+        let z = atlas.TREES[i + 1]
+        let c = atlas.TREES[i + 2]
+        i += 3
+        let free = !(x > road.WEST - 0.6 && x < road.MID_W + 0.3 || x > road.MID_E - 0.3 && x < road.EAST + 0.5) && z < 330.0
+        for q in w.cols { if q.hi.y > 1.8 && q.lo.y < 3.0 && x > q.lo.x - 0.5 && x < q.hi.x + 0.5 && z > q.lo.z - 0.5 && z < q.hi.z + 0.5 { free = false } }
+        if !free { continue }
+        let d = away(x, x, z, z)
+        // April: the pink trumpet trees have dropped their leaves and are nothing but flowers
+        w.bloom = r.chance(0.2)
+        w.tree(m.v(x, 0.0, z), (4.5 + c * 1.55).min(17.0), (c * 1.05).min(7.0), if w.bloom || r.chance(0.6) { 0 } else { 4 }, if d < 70.0 { 1 } else { 2 })
+        w.bloom = false
+    }
+}
+
+pub fn build(mut w: kit.World) {
+    w.me.dens = 4.0
+    route(mut w)
+    metro.line(mut w)
+    metro.station(mut w)
+    metro.skywalk(mut w)
+    road.build(mut w)
+    street.build(mut w)
+    w.far = true
+    houses(mut w)
+    w.far = false
+    greenery(mut w)
+    // from here on everything is written where it is: the road is bent up to this point only
+    let near = w.me.v.len().to_u32()
+    w.me.bent = w.me.charts.len().to_u32()
+    w.far = true
+    outskirts(mut w)
+    road.land(mut w)
+    bend.town(mut w.me, near)
+    for i in 0..w.lamps.len() {
+        let l = w.lamps[i]
+        w.lamps[i] = kit.Lamp { p: bend.p(l.p), a: bend.d(l.a, l.p.z), e: l.e }
+    }
+    w.me.pack()
+    for l in 0..3u32 { w.me.chunk(l) }
+}

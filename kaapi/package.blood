@@ -1,0 +1,4 @@
+Package {
+    name: "kaapi"
+    ffi: Ffi { symbols: ["kaapi_*"] }
+}

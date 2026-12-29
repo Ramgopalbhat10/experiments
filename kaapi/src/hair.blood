@@ -1,0 +1,135 @@
+/// Hair that hangs. Each head has up to a dozen guide strands of eight nodes, real locks picked out by tools/locks.py; every hair on it rides on
+/// two of them. Here the guides fall, swing, blow about and lie against the neck, the shoulders and the back; the card moves the rest (`pose` in web/shaders.js).
+namespace hair
+
+pub const NN: u64 = 8
+
+pub struct Head {
+    pub who: u32,
+    pub last: f32,           // when it was last looked at
+    pub p: Vec<m.V3>,        // where the nodes are, in the street
+    pub q: Vec<m.V3>,        // where they were
+    pub r: Vec<m.V3>,        // where they would be if hair were wood
+    pub b: Vec<f32>,         // how near each may come to the neck, the shoulders and the back
+}
+
+/// The nearest point to p on the line from a to b.
+priv fn near(p: m.V3, a: m.V3, b: m.V3) -> m.V3 {
+    let d = b.sub(a)
+    a.mad(d, (p.sub(a).dot(d) / d.dot(d).max(0.000001)).clamp(0.0, 1.0))
+}
+/// Neck, shoulders, back: how thick each is.
+const FAT: [f32; 3] = [0.058, 0.062, 0.115]
+
+/// One strand, one small step of `h` seconds: `k` of the way from where the head was to where it is.
+pub fn strand(mut d: Head, goal: Vec<m.V3>, bar: [m.V3; 6], base: u64, k: f32, h: f32, pull: m.V3, wind: m.V3, long: f32, tip: f32) {
+    d.q[base] = d.p[base]
+    d.p[base] = d.r[base].lerp(goal[base], k)
+    for i in 1..NN {
+        let e = base + i
+        let t = i.to_f32() / 7.0
+        let want = d.r[e].lerp(goal[e], k)
+        let p = d.p[e]
+        let v = p.sub(d.q[e]).mul(0.975)
+        let a = pull.add(wind).mul(t)
+        let x = p.add(v).mad(a, h * h)
+        // stiff at the root, loose at the tip
+        let hold = 0.75 + (tip - 0.75) * (1.0 - (1.0 - t) * (1.0 - t))
+        x = x.lerp(want, hold.max(tip))
+        // a hair does not stretch
+        let above = d.p[e - 1]
+        let l = goal[e].sub(goal[e - 1]).len()
+        let e1 = x.sub(above)
+        x = above.mad(e1, l / e1.len().max(0.0001))
+        if long > 0.12 { for c in 0..3u64 {
+            let y = near(x, bar[c * 2], bar[c * 2 + 1])
+            let away = x.sub(y)
+            let r = away.len()
+            let min = d.b[e * 3 + c]
+            if r < min && r > 0.0001 { x = y.mad(away, min / r) }
+        } }
+        d.q[e] = p
+        d.p[e] = x
+    }
+}
+
+/// Whoever is near enough to see it move: advance their hair to `clock` and post how far each node has strayed. False when they have none that hangs.
+pub fn comb(mut heads: Vec<Head>, s: folk.Set, mut me: mesh.Mesh, who: u32, fig: u32, f: mesh.Fr, size: f32, clock: f32) {
+    let o = s.tress(fig)
+    let ng = s.fl[o].to_u64()
+    if ng == 0 { return }
+    let nodes = ng * NN
+    let o2 = o + 2
+    let at = heads.len()
+    let stale = 0u64
+    for i in 0..heads.len() {
+        if heads[i].who == who { at = i }
+        if heads[i].last < heads[stale].last { stale = i }
+    }
+    let fresh = false
+    if at == heads.len() {
+        if heads.len() < 24 { heads.push(Head { who, last: -9.0, p: [], q: [], r: [], b: [] }) } else { at = stale }
+        fresh = true
+    }
+    let hd = s.bone[22]
+    let goal: Vec<m.V3> = []
+    for i in 0..nodes {
+        let k = o2 + i * 3
+        let a = hd.at(s.fl[k], s.fl[k + 1], s.fl[k + 2])
+        goal.push(f.at(a.x * size, a.y * size, a.z * size))
+    }
+    let past = clock - heads[at].last
+    if past > 0.25 || past < 0.0 || heads[at].p.len() != nodes { fresh = true }
+    if !fresh && goal[0].sub(heads[at].r[0]).len() > 0.04 + past * 11.0 { fresh = true }   // moved, not walked
+    if fresh {
+        heads[at].who = who
+        heads[at].p.clear()
+        heads[at].q.clear()
+        heads[at].r.clear()
+        heads[at].b.clear()
+        // as they lie when standing straight, some already touch
+        let bar = [s.rest(fig, 21), s.rest(fig, 22), s.rest(fig, folk.ARM_L), s.rest(fig, folk.ARM_R), s.rest(fig, 11), s.rest(fig, 12)]
+        for i in 0..nodes {
+            heads[at].p.push(goal[i])
+            heads[at].q.push(goal[i])
+            heads[at].r.push(goal[i])
+            let k = o2 + i * 3
+            let a = m.v(s.fl[k], s.fl[k + 1], s.fl[k + 2])
+            for c in 0..3u64 { heads[at].b.push(a.sub(near(a, bar[c * 2], bar[c * 2 + 1])).len().min(FAT[c]) * size) }
+        }
+    } else if past > 0.0 {
+        let j = [s.turn[21].o, s.turn[22].o, s.turn[folk.ARM_L].o, s.turn[folk.ARM_R].o, s.turn[11].o, s.turn[12].o]
+        let bar = [f.o, f.o, f.o, f.o, f.o, f.o]
+        for c in 0..6u64 { bar[c] = f.at(j[c].x * size, j[c].y * size, j[c].z * size) }
+        let all = past.min(0.06)
+        let n = (all * 100.0).ceil().max(1.0)
+        let h = all / n
+        // weight pulls straight down, whichever way the head is held; the shape it was combed into already allows for that when it is upright
+        let up = f.dir(hd.u)
+        let pull = m.v(up.x * 9.8, (up.y - 1.0) * 9.8, up.z * 9.8)
+        for step in 0..n.to_u32() {
+            let k = (step.to_f32() + 1.0) / n
+            for g in 0..ng {
+                let base = g * NN
+                let long = 0.0f32
+                for i in 1..NN { long += goal[base + i].sub(goal[base + i - 1]).len() }
+                if long < 0.012 { continue }
+                let tip = (0.0009 / (long * long)).clamp(0.006, 0.30)
+                let ph = g.to_f32() * 1.7 + who.to_f32() * 0.9
+                let gust = (std.f32.sin(clock * 0.9 + goal[base].x * 0.3) * 0.5 + 0.6) * (1.2 + 0.09 * goal[base].y.clamp(0.0, 12.0))   // a rooftop is breezier than the street
+                let wx = gust * (1.4 + 1.5 * std.f32.sin(clock * 5.3 + ph))
+                let wz = gust * (0.9 + 1.5 * std.f32.sin(clock * 4.1 + ph * 1.3))
+                strand(mut heads[at], goal, bar, base, k, h, pull, m.v(wx, 0.25 * wz, wz), long, tip)
+            }
+        }
+        for i in 0..nodes { heads[at].r[i] = goal[i] }
+    }
+    heads[at].last = clock
+    for g in 0..ng { for i in 1..NN {
+        let d = bend.d(heads[at].p[g * NN + i].sub(goal[g * NN + i]), f.o.z)
+        me.rows.push(d.x)
+        me.rows.push(d.y)
+        me.rows.push(d.z)
+        me.rows.push(0.0)
+    } }
+}

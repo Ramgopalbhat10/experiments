@@ -1,0 +1,304 @@
+/// The ring road itself: the southbound side, the strip under the viaduct, the northbound lanes that go down under the junction,
+/// the service road beside them, and everything that stands along the kerbs.
+namespace road
+
+// across, in metres right of the middle line
+pub const WALK_W: f32 = -26.0       // the footpath of the west side, from here
+pub const WEST: f32 = -21.6         // to its kerb
+pub const MID_W: f32 = -12.4        // the strip under the viaduct
+pub const MID_E: f32 = 0.6
+pub const RAIL: f32 = 15.0          // the divider between the main lanes and the service road
+pub const EAST: f32 = 26.4
+pub const WALK_E: f32 = 30.0
+// along
+pub const DIP: f32 = -293.0         // the main lanes start down
+pub const LOW: f32 = -385.0         // and are as deep as they get
+pub const RISE: f32 = -500.0
+pub const OUT: f32 = -595.0
+pub const LID_A: f32 = -390.0       // the junction lies over them from here
+pub const LID_B: f32 = -430.0
+pub const DEEP: f32 = 5.6
+const FROM: f32 = 330.0
+const TO: f32 = -760.0
+
+/// How high the main lanes lie.
+pub fn deck(z: f32) -> f32 {
+    if z > DIP || z < OUT { return 0.0 }
+    -DEEP * (if z > RISE { std.f32.smoothstep(0.0, 1.0, (DIP - z) / (DIP - LOW)) } else { std.f32.smoothstep(0.0, 1.0, (z - OUT) / (RISE - OUT)) })
+}
+/// The ground under a wheel or a foot of somebody out in the road.
+pub fn level(x: f32, z: f32) -> f32 {
+    if x > -9.2 && x < 15.2 && z < DIP && z > OUT && !(z < LID_A && z > LID_B && false) { deck(z) } else { 0.0 }
+}
+
+fn tar() -> mesh.Mat { mesh.Mat { wear: 0, reveal: kit.CRACK, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xd6d6d6) } }
+fn paint(c: u32) -> mesh.Mat { mesh.Mat { wear: 150, reveal: kit.ROAD, flags: mesh.FLOOR, ..kit.mat(kit.DIRTY, c) } }
+fn soil(c: u32) -> mesh.Mat { mesh.Mat { wear: 0, flags: mesh.FLOOR, ..kit.mat(kit.DIRTY, c) } }
+fn conc() -> mesh.Mat { mesh.Mat { wear: 90, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb8b4ac) } }
+
+/// A length of road between two kerbs, its lines laid in it rather than on it: `lines` are x, how wide, and the kind: 0 unbroken, 1 broken.
+fn strip(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, lines: [f32], dips: bool) {
+    let step: f32 = if dips { 6.0 } else { 18.0 }
+    let n = ((z1 - z0) / step).ceil().max(1.0)
+    let d = (z1 - z0) / n
+    let m0 = lines.len() / 3
+    for i in 0..n.to_u32() {
+        let a = z1 - d * i.to_f32()
+        let y0 = if dips { deck(a) } else { 0.0 }
+        let y1 = if dips { deck(a - d) } else { 0.0 }
+        let x = x0
+        for q in 0..=m0 {
+            let e = if q < m0 { lines[q * 3] - lines[q * 3 + 1] * 0.5 } else { x1 }
+            // no patch wider than a lane or two, so that the light on it stays sharp
+            let np = ((e - x) / 6.0).ceil().max(1.0)
+            for p in 0..np.to_u32() { w.me.quad(m.v(x + (e - x) * p.to_f32() / np, y0, a), m.v((e - x) / np, 0.0, 0.0), m.v(0.0, y1 - y0, -d), tar()) }
+            if q == m0 { break }
+            let wid = lines[q * 3 + 1]
+            if lines[q * 3 + 2] == 0.0 { w.me.quad(m.v(e, y0, a), m.v(wid, 0.0, 0.0), m.v(0.0, y1 - y0, -d), paint(0xe6e2d6)) } else {
+                // 3 m of paint, 6 m without
+                let k = (d / 3.0).round().max(1.0)
+                for j in 0..k.to_u32() {
+                    let t = j.to_f32() / k
+                    let on = (((z1 - a) / 3.0).round().to_u32() + j) % 3 == 0
+                    w.me.quad(m.v(e, y0 + (y1 - y0) * t, a - d * t), m.v(wid, 0.0, 0.0), m.v(0.0, (y1 - y0) / k, -d / k), if on { paint(0xeae6da) } else { tar() })
+                }
+            }
+            x = e + wid
+        }
+    }
+}
+/// Plain ground, cut so that the light on it stays sharp enough.
+fn patch(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, k: mesh.Mat) { parts.ground(mut w, x0, x1, z0, z1, y, k) }
+
+/// Kerb stones, black and yellow in turn, along z at `x`; `s` is the side the road is on.
+fn kerb(mut w: kit.World, x: f32, z0: f32, z1: f32, h: f32, s: f32) {
+    let n = ((z1 - z0) / 1.0).round().max(1.0)
+    let d = (z1 - z0) / n
+    for i in 0..n.to_u32() {
+        let a = z1 - d * i.to_f32()
+        let k = mesh.Mat { wear: 170, reveal: kit.DIRTY, dens: 0.6, g0: 0.6, ..kit.mat(kit.CONC, if (i & 1) == 0 { 0x3c3a36 } else { 0xd8c070 }) }
+        w.me.box(mesh.Fr.yaw(m.v(x, 0.0, a), 0.0), -0.08, 0.08, -0.02, h, -d + 0.012, 0.0, k, (if s > 0.0 { mesh.PX } else { mesh.NX }) | mesh.PY)
+    }
+}
+/// A footpath of pavers with its kerb.
+fn walk(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, s: f32) {
+    let k = mesh.Mat { flags: mesh.FLOOR, wear: 60, reveal: kit.CRACK, g0: 0.2, g1: 0.2, ..kit.mat(kit.PAVER, 0xb4a492) }
+    patch(mut w, x0, x1, z0, z1, 0.18, k)
+    kerb(mut w, if s > 0.0 { x1 } else { x0 }, z0, z1, 0.18, s)
+    w.cols.push(kit.Col { lo: m.v(x0 - 0.05, -0.5, z0), hi: m.v(x1 + 0.05, 0.18, z1), kind: kit.STONE })
+}
+/// A concrete crash barrier along z, painted long ago, with its collider.
+pub fn jersey(mut w: kit.World, x: f32, z0: f32, z1: f32, y: f32, h: f32, mut r: m.Rng) {
+    let z = z1
+    while z > z0 + 1.0 {
+        let l = 3.0f32.min(z - z0)
+        let f = mesh.Fr.yaw(m.v(x + r.r(-0.02, 0.02), y, z), r.r(-0.006, 0.006))
+        let k = mesh.Mat { wear: 130, reveal: kit.DIRTY, g0: 0.8, g1: 0.3, dens: 0.8, ..kit.mat(kit.CONC, [0xc8c2b4u32, 0xb8b2a6, 0xd4ccb8][r.n(3).to_u64()]) }
+        let p = [-0.30f32, 0.0, 0.30, 0.0, 0.29, 0.10, 0.13, h * 0.42, 0.085, h, -0.085, h, -0.13, h * 0.42, -0.29, 0.10]
+        metro.extrude(mut w, f, p, l - 0.03, k)
+        w.me.box(f, -0.10, 0.10, 0.0, h - 0.02, -0.004, 0.0, k, mesh.PZ)
+        // reflectors, those that are left
+        if r.chance(0.7) { for e in [-1.0f32, 1.0] { w.me.box(f, 0.112 * e - 0.012, 0.112 * e + 0.012, h * 0.62, h * 0.62 + 0.06, -l * 0.5 - 0.05, -l * 0.5 + 0.05, kit.plain(if r.chance(0.5) { 0xe03a1c } else { 0xe8a81c }, mesh.GLOSS), if e > 0.0 { mesh.PX } else { mesh.NX }) } }
+        z -= l
+    }
+    w.cols.push(kit.Col { lo: m.v(x - 0.16, y - 0.2, z0), hi: m.v(x + 0.16, y + h, z1), kind: kit.STONE })
+}
+/// The blue sheets round the metro works, 2.1 m high on angle iron.
+pub fn sheets(mut w: kit.World, a: m.V3, b: m.V3, mut r: m.Rng) {
+    let d = b.sub(a)
+    let len = d.len()
+    let e = d.mul(1.0 / len)
+    let f0 = mesh.Fr { o: a, r: e, u: m.v(0.0, 1.0, 0.0), n: e.cross(m.v(0.0, 1.0, 0.0)) }
+    let n = (len / 1.0).round().max(1.0)
+    let l = len / n
+    for i in 0..n.to_u32() {
+        let f = f0.moved(l * i.to_f32(), r.r(-0.03, 0.02), 0.0)
+        let t = r.r(-0.03, 0.03)
+        let q = i % 6
+        let c = if q == 5 { 0xe8e4d8u32 } else { [0x2c62a4u32, 0x2a5c9c, 0x3068a8][r.n(3).to_u64()] }
+        let k = mesh.Mat { wear: 110, reveal: kit.RUST, g0: 0.75, g1: 0.1, ..kit.mat(kit.TIN, c) }
+        w.me.sheet(f.at(0.0, 0.05, 0.0), f.r.mul(l + 0.02), f.u.mul(2.05).mad(f.n, t), 0.012, 0.18, k)
+        w.me.sheet(f.at(l + 0.02, 0.05, -0.004), f.r.mul(-l - 0.02), f.u.mul(2.05).mad(f.n, t), 0.012, 0.18, k)
+        if (i & 1) == 0 {
+            let s = mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(0x6a6e72) }
+            w.me.box(f, -0.025, 0.025, 0.0, 2.15, -0.06, -0.012, s, mesh.ALL)
+            w.me.rod(f.at(0.0, 1.5, -0.04), f.at(0.0, 0.0, -0.95), 0.018, 0.018, 5, s)
+        }
+    }
+    let s = mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(0x6a6e72) }
+    for y in [0.45f32, 1.75] { w.me.rod(f0.at(0.0, y, -0.03), f0.at(len, y, -0.03), 0.02, 0.02, 5, s) }
+    w.cols.push(kit.Col { lo: m.v(a.x.min(b.x) - 0.06, a.y - 0.2, a.z.min(b.z) - 0.06), hi: m.v(a.x.max(b.x) + 0.06, a.y + 2.1, a.z.max(b.z) + 0.06), kind: kit.SHEET })
+}
+/// A street light: tapering octagonal pole, one or two arms, LED heads. `lit`: on.
+pub fn light(mut w: kit.World, p: m.V3, yaw: f32, two: bool, lit: bool) {
+    let f = mesh.Fr.yaw(p, yaw)
+    let k = mesh.Mat { wear: 70, reveal: kit.RUST, ..kit.metal(0x9aa0a2) }
+    w.me.box(f, -0.2, 0.2, 0.0, 0.05, -0.2, 0.2, k, mesh.ALL)
+    w.me.rod(f.at(0.0, 0.0, 0.0), f.at(0.0, 9.2, 0.0), 0.095, 0.055, 8, k)
+    for i in 0..(if two { 2u32 } else { 1 }) {
+        let s = if i == 0 { 1.0f32 } else { -1.0 }
+        w.me.rod(f.at(0.0, 8.9, 0.0), f.at(1.0 * s, 9.5, 0.0), 0.035, 0.03, 6, k)
+        w.me.rod(f.at(1.0 * s, 9.5, 0.0), f.at(1.7 * s, 9.62, 0.0), 0.03, 0.03, 6, k)
+        let g = f.moved(1.95 * s, 9.62, 0.0)
+        w.me.cbox(g, -0.34, 0.34, -0.03, 0.05, -0.13, 0.13, 0.02, kit.metal(0x5c6064))
+        w.me.box(g, -0.28, 0.28, -0.036, -0.03, -0.10, 0.10, if lit { kit.mat(kit.EMIT, 0xfff0d0) } else { kit.plain(0xc8ccd0, mesh.GLOSS) }, mesh.NY)
+    }
+    w.solid(f, -0.1, 0.1, 0.0, 9.0, -0.1, 0.1, kit.STONE)
+}
+
+/// Everything flat, and the walls of the underpass.
+pub fn build(mut w: kit.World) {
+    let keep = w.me.dens
+    let r = m.Rng { s: 412 }
+    w.me.dens = 1.2
+    // the southbound side
+    strip(mut w, WEST, MID_W, TO, FROM, [-21.3f32, 0.12, 0.0, -18.5, 0.12, 1.0, -15.5, 0.12, 1.0, -12.7, 0.12, 0.0], false)
+    // northbound, and from where the median ends all of it
+    strip(mut w, MID_E, RAIL - 0.3, DIP, FROM, [1.0f32, 0.12, 0.0, 4.4, 0.12, 1.0, 7.8, 0.12, 1.0, 11.2, 0.12, 1.0, 14.4, 0.12, 0.0], false)
+    strip(mut w, -9.0, RAIL - 0.3, OUT, DIP, [-8.7f32, 0.12, 0.0, -5.2, 0.12, 1.0, -1.4, 0.12, 0.0, 1.0, 0.12, 0.0, 4.4, 0.12, 1.0, 7.8, 0.12, 1.0, 11.2, 0.12, 1.0, 14.4, 0.12, 0.0], true)
+    strip(mut w, -9.0, RAIL - 0.3, TO, OUT, [-8.7f32, 0.12, 0.0, -5.2, 0.12, 1.0, -1.4, 0.12, 0.0, 1.0, 0.12, 0.0, 4.4, 0.12, 1.0, 7.8, 0.12, 1.0, 11.2, 0.12, 1.0, 14.4, 0.12, 0.0], false)
+    // the service road
+    strip(mut w, RAIL + 0.3, EAST, LID_B, FROM, [15.6f32, 0.12, 0.0, 19.2, 0.12, 1.0, 22.8, 0.12, 1.0, 26.1, 0.12, 0.0], false)
+    // beyond the junction it swings out round the works
+    strip(mut w, 30.4, 40.0, TO, LID_B, [30.7f32, 0.12, 0.0, 35.0, 0.12, 1.0, 39.7, 0.12, 0.0], false)
+    let bed = soil(0x9c8468)
+    // under the viaduct: earth, weeds and whatever the works have left
+    patch(mut w, MID_W, MID_E, -236.0, FROM, 0.12, bed)
+    patch(mut w, MID_W, -11.0, TO, -293.0, 0.12, bed)
+    patch(mut w, -11.0, -9.0, TO, OUT, 0.12, bed)
+    patch(mut w, MID_W, MID_E, DIP, -236.0, 0.0, tar())
+    kerb(mut w, MID_W, -236.0, FROM, 0.22, -1.0)
+    kerb(mut w, MID_E, -236.0, FROM, 0.22, 1.0)
+    kerb(mut w, MID_W, TO, DIP, 0.22, -1.0)
+    w.cols.push(kit.Col { lo: m.v(MID_W, -0.5, -236.0), hi: m.v(MID_E, 0.12, FROM), kind: kit.SOFT })
+    walk(mut w, WALK_W, WEST, TO, FROM, 1.0)
+    walk(mut w, EAST, WALK_E, LID_B - 2.0, FROM, -1.0)
+    walk(mut w, 40.0, 43.0, TO, LID_B - 2.0, -1.0)
+    // the station's ground
+    patch(mut w, 15.6, 30.4, -620.0, LID_B, 0.0, soil(0xa8825c))
+    patch(mut w, 15.0, 30.4, TO, -620.0, 0.0, tar())
+
+    // the walls of the underpass, their tops a parapet along the road above
+    let wall = mesh.Mat { wear: 80, reveal: kit.MOSS, g0: 0.7, g1: 0.35, ..conc() }
+    let z = DIP
+    while z > OUT + 0.1 {
+        let lid = z < LID_A + 0.1 && z > LID_B + 0.1
+        let y = deck(z).min(deck(z - 4.0)) - 0.3
+        for e in [-1.0f32, 1.0] {
+            let x = if e < 0.0 { -9.0f32 } else { RAIL - 0.3 }
+            let o = m.v(x, 0.0, z)
+            // the side towards the lanes, in panels with a shadow between them
+            let h = if lid { -0.9f32 } else { 0.0 }
+            if e < 0.0 { w.me.quad(m.v(x, y, z), m.v(0.0, 0.0, -3.96), m.v(0.0, h - y, 0.0), wall) } else { w.me.quad(m.v(x, y, z - 3.96), m.v(0.0, 0.0, 3.96), m.v(0.0, h - y, 0.0), wall) }
+            if !lid {
+                let f = mesh.Fr.yaw(o, 0.0)
+                let a = if e < 0.0 { -2.0f32 } else { 0.0 }
+                let b = if e < 0.0 { 0.0f32 } else { 0.6 }
+                w.me.cbox(f, (if e < 0.0 { -0.35 } else { 0.0 }) - 0.05, (if e < 0.0 { 0.0f32 } else { 0.35 }) + 0.05, -0.12, 0.92, -4.0, -0.02, 0.03, mesh.Mat { g0: 0.5, g1: 0.6, ..conc() })
+                if a < b - 0.7 { w.me.quad(f.at(a, 0.14, 0.0), m.v(1.62, 0.0, 0.0), m.v(0.0, 0.0, -4.0), bed) }
+            }
+        }
+        w.cols.push(kit.Col { lo: m.v(-9.4, y - 1.0, z - 4.0), hi: m.v(RAIL, deck(z).max(deck(z - 4.0)), z), kind: kit.STONE })
+        z -= 4.0
+    }
+    for p in [DIP, LID_A, LID_B, OUT] { let _ = p }
+    w.cols.push(kit.Col { lo: m.v(RAIL - 0.35, -7.0, LID_A), hi: m.v(RAIL + 0.1, 0.92, DIP), kind: kit.STONE })
+    w.cols.push(kit.Col { lo: m.v(-9.4, -7.0, LID_A), hi: m.v(-8.95, 0.92, DIP), kind: kit.STONE })
+    w.cols.push(kit.Col { lo: m.v(RAIL - 0.35, -7.0, OUT), hi: m.v(RAIL + 0.1, 0.92, LID_B), kind: kit.STONE })
+    w.cols.push(kit.Col { lo: m.v(-9.4, -7.0, OUT), hi: m.v(-8.95, 0.92, LID_B), kind: kit.STONE })
+    // the ground everything else stands on
+    w.cols.push(kit.Col { lo: m.v(-170.0, -8.0, DIP), hi: m.v(170.0, 0.0, FROM + 80.0), kind: kit.STONE })
+    w.cols.push(kit.Col { lo: m.v(-170.0, -8.0, TO), hi: m.v(-9.4, 0.0, DIP), kind: kit.STONE })
+    w.cols.push(kit.Col { lo: m.v(RAIL + 0.1, -8.0, TO), hi: m.v(170.0, 0.0, DIP), kind: kit.STONE })
+
+    // the junction: a slab over the lanes, and the cross road on it
+    let far = [-120.0f32, -26.0, 30.0, 150.0]
+    patch(mut w, -26.0, 30.0, LID_B, LID_A, 0.004, tar())
+    let edge = mesh.Mat { g0: 0.3, g1: 0.6, ..conc() }
+    w.me.quad(m.v(-9.0, -0.9, LID_A), m.v(RAIL - 0.3 + 9.0, 0.0, 0.0), m.v(0.0, 0.92, 0.0), edge)
+    w.me.quad(m.v(RAIL - 0.3, -0.9, LID_B), m.v(-RAIL + 0.3 - 9.0, 0.0, 0.0), m.v(0.0, 0.92, 0.0), edge)
+    w.me.quad(m.v(-9.0, -0.9, LID_B), m.v(RAIL - 0.3 + 9.0, 0.0, 0.0), m.v(0.0, 0.0, LID_A - LID_B), conc())
+    w.cols.push(kit.Col { lo: m.v(-9.4, -0.9, LID_B), hi: m.v(RAIL + 0.1, 0.0, LID_A), kind: kit.STONE })
+    for i in 0..2u32 { let z = if i == 0 { LID_A } else { LID_B }
+        w.me.cbox(mesh.Fr.yaw(m.v(0.0, 0.0, z), 0.0), -9.0, RAIL, -0.1, 0.92, -0.18, 0.18, 0.03, edge)
+        w.cols.push(kit.Col { lo: m.v(-9.4, -0.5, z - 0.18), hi: m.v(RAIL, 0.92, z + 0.18), kind: kit.STONE }) }
+    // crossings: zebra bars either side of it
+    for z in [-394.5f32, -425.5] { for i in 0..19u32 {
+        let x = -21.0 + 2.55 * i.to_f32()
+        if x > -10.5 && x < 15.5 && z < -400.0 { continue }
+        w.me.quad(m.v(x, 0.012, z + 1.6), m.v(0.55, 0.0, 0.0), m.v(0.0, 0.0, -3.2), paint(0xe6e2d6))
+    } }
+    let _ = far
+
+    // the plots on both sides: earth between the houses, and the lanes the map has
+    let plots = soil(0xa08a70)
+    for e in 0..2u32 {
+        let a = if e == 0 { -160.0f32 } else { WALK_E }
+        let b = if e == 0 { WALK_W } else { 160.0f32 }
+        if e == 0 { patch(mut w, a, b, TO, FROM, -0.02, plots) } else {
+            patch(mut w, a, b, LID_B, FROM, -0.02, plots)
+            patch(mut w, 43.0, b, TO, LID_B, -0.02, plots)
+        }
+    }
+    let lane = mesh.Mat { wear: 90, reveal: kit.DIRTY, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xc8c4be) }
+    let i: u64 = 0
+    while i + 4 < atlas.LANES.len() {
+        let p = m.v(atlas.LANES[i], 0.0, atlas.LANES[i + 1])
+        let q = m.v(atlas.LANES[i + 2], 0.0, atlas.LANES[i + 3])
+        let wid = atlas.LANES[i + 4]
+        let n = i / 5
+        i += 5
+        let d = q.sub(p)
+        let l = d.len()
+        if l < 0.3 || p.x > -26.0 && q.x > -26.0 && p.x < 30.0 && q.x < 30.0 { continue }
+        let e = d.mul(1.0 / l)
+        let s = m.v(-e.z, 0.0, e.x)
+        // a little on past each end closes the outside of the bends; no two of them lie at one height
+        let o = p.mad(e, -wid * 0.18).mad(s, -wid * 0.5).add(m.v(0.0, 0.006 + 0.0011 * (n % 13).to_f32(), 0.0))
+        let len = l + wid * 0.36
+        let c = (len / 18.0).ceil()
+        for k in 0..c.to_u32() { w.me.quad(o.mad(e, len * k.to_f32() / c), s.mul(wid), e.mul(len / c), lane) }
+    }
+
+    // the divider, up to where the wall of the underpass takes over
+    jersey(mut w, RAIL, DIP, 200.0, 0.0, 0.82, mut r)
+    // lights down both sides, on the east side two-armed over the divider
+    for i in 0..24u32 {
+        let z = 190.0 - 32.0 * i.to_f32()
+        light(mut w, m.v(WALK_W + 4.0, 0.18, z), 0.0, false, true)
+        if z > LID_B - 2.0 { light(mut w, m.v(EAST + 0.4, 0.18, z - 14.0), 3.14159, false, true) }
+    }
+    w.me.dens = keep
+}
+/// The land out to the haze, already where it belongs.
+pub fn land(mut w: kit.World) {
+    let keep = w.me.dens
+    w.me.dens = 0.05
+    let k = kit.mat(kit.DIRTY, 0x9c9076)
+    let s: f32 = 60.0
+    for i in 0..68u32 { for j in 0..68u32 {
+        let x = -2040.0 + s * i.to_f32()
+        let z = 1840.0 - s * j.to_f32()
+        // what the near ground covers is left out: it has a hole in it
+        let c = m.v(x + s * 0.5, 0.0, z - s * 0.5)
+        if c.x.abs() < 100.0 && c.z < 270.0 && c.z > -690.0 { continue }
+        w.me.quad(m.v(x, -0.35, z), m.v(s, 0.0, 0.0), m.v(0.0, 0.0, -s), k)
+    } }
+    w.me.dens = 0.12
+    let lane = mesh.Mat { wear: 40, reveal: kit.DIRTY, flags: mesh.FLOOR, ..kit.mat(kit.ROAD, 0xc0bcb6) }
+    let i: u64 = 0
+    while i + 4 < atlas.ROADS.len() {
+        let p = m.v(atlas.ROADS[i], 0.0, atlas.ROADS[i + 1])
+        let q = m.v(atlas.ROADS[i + 2], 0.0, atlas.ROADS[i + 3])
+        let wid = atlas.ROADS[i + 4]
+        let n = i / 5
+        i += 5
+        let d = q.sub(p)
+        let l = d.len()
+        if l < 0.3 { continue }
+        let e = d.mul(1.0 / l)
+        let g = m.v(-e.z, 0.0, e.x)
+        w.me.quad(p.mad(e, -wid * 0.18).mad(g, -wid * 0.5).add(m.v(0.0, -0.10 + 0.004 * (n % 11).to_f32(), 0.0)), g.mul(wid), e.mul(l + wid * 0.36), lane)
+    }
+    w.me.dens = keep
+}

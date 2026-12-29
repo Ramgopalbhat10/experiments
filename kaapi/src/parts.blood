@@ -1,0 +1,369 @@
+/// Things a street and a terrace are furnished with.
+namespace parts
+
+pub fn brickwall() -> mesh.Mat { kit.mat(kit.BRICK, 0xdccdc2) }
+/// A brick platform finished in cement: the brick stops short of the top, the screed over it has a rounded, chipped lip.
+pub fn plinth(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, h: f32, z0: f32, z1: f32) {
+    let r = m.Rng { s: 12 }
+    let screed = mesh.Mat { wear: 120, reveal: kit.CRACK, g0: 0.35, g1: 0.35, ..kit.mat(kit.CONC, 0xb6ad9e) }
+    w.me.cbox(f, x0, x1, 0.0, h - 0.10, z0, z1, 0.012, brickwall())
+    w.me.cbox(f, x0 - 0.035, x1 + 0.035, h - 0.10, h, z0 - 0.035, z1 + 0.035, 0.028, screed)
+    // patches of render still hang on under the lip
+    for i in 0..9u32 { let x = r.r(x0, x1 - 0.5)
+        w.me.cbox(f, x, x + r.r(0.18, 0.55), h - 0.10 - r.r(0.03, 0.16), h - 0.08, z1 - 0.01, z1 + 0.012, 0.005, screed) }
+    w.solid(f, x0, x1, 0.0, h, z0, z1, kit.STONE)
+}
+/// A half-built wall across the way, waist high: brick below, a rounded screed on top that hands have polished.
+pub fn vault(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, thick: f32, k: mesh.Mat) {
+    let t = thick / 2.0
+    w.block(f, -wid / 2.0, wid / 2.0, 0.0, h - 0.07, -t, t, brickwall(), kit.STONE)
+    w.me.cbox(f, -wid / 2.0 - 0.03, wid / 2.0 + 0.03, h - 0.07, h, -t - 0.03, t + 0.03, 0.018, mesh.Mat { g0: 0.35, g1: 0.75, ..k })
+    w.me.box(f, -wid / 2.0 - 0.02, wid / 2.0 + 0.02, h - 0.066, h - 0.01, -t - 0.026, t + 0.026, k, mesh.NY | mesh.PZ | mesh.NZ)
+    w.solid(f, -wid / 2.0 - 0.03, wid / 2.0 + 0.03, 0.0, h, -t - 0.03, t + 0.03, kit.STONE)
+}
+/// Flight of block steps rising towards -z.
+pub fn steps(mut w: kit.World, f: mesh.Fr, wid: f32, n: u32, rise: f32, run: f32, k: mesh.Mat) {
+    for i in 0..n {
+        let t = i.to_f32()
+        w.block(f, -wid / 2.0, wid / 2.0, 0.0, rise * (t + 1.0), -run * (t + 1.0), -run * t, k, kit.STONE)
+    }
+}
+/// Concrete platform on brick legs, low enough that it has to be slid under.
+pub fn platform(mut w: kit.World, f: mesh.Fr, wid: f32, deep: f32, clear: f32, k: mesh.Mat) {
+    let n = (wid / 4.2).ceil().to_u32()
+    for i in 0..=n {
+        let x = -wid / 2.0 + 0.15 + (wid - 0.3) * i.to_f32() / n.to_f32()
+        w.block(f, x - 0.15, x + 0.15, 0.0, clear, -deep / 2.0, deep / 2.0, brickwall(), kit.STONE)
+    }
+    w.block(f, -wid / 2.0 - 0.1, wid / 2.0 + 0.1, clear, clear + 0.24, -deep / 2.0 - 0.1, deep / 2.0 + 0.1, mesh.Mat { g0: 0.4, g1: 0.7, ..k }, kit.STONE)
+}
+pub fn pipes(mut w: kit.World, f: mesh.Fr, wid: f32) {
+    for i in 0..3u32 {
+        let z = -0.22 + 0.2 * i.to_f32()
+        let r = 0.045 + 0.02 * (i & 1).to_f32()
+        w.me.rod(f.at(-wid / 2.0, r + 0.03, z), f.at(wid / 2.0, r + 0.03, z), r, r, 10, if i == 1 { kit.plain(0xc9c6bd, mesh.GLOSS) } else { mesh.Mat { wear: 160, reveal: kit.RUST, ..kit.metal(0x8f9290) } })
+    }
+}
+/// Plank ramp rising towards -z.
+pub fn ramp(mut w: kit.World, l: city.Lot, x0: f32, x1: f32, z1: f32, z0: f32, rise: f32) {
+    let n = ((x1 - x0) / 0.27).round().to_u32()
+    let s = (x1 - x0) / n.to_f32()
+    for i in 0..n {
+        let x = x0 + s * i.to_f32()
+        let f = mesh.Fr { o: m.v(x, l.y + 0.01, z1), r: m.v(1.0, 0.0, 0.0), u: m.v(0.0, z1 - z0, rise).norm(), n: m.v(0.0, -rise, z1 - z0).norm() }
+        let len = ((z1 - z0) * (z1 - z0) + rise * rise).sqrt()
+        w.me.box(f, 0.006, s - 0.006, 0.0, 0.05, -len + w.rng.r(-0.06, 0.06), w.rng.r(0.0, 0.05), mesh.Mat { ..kit.mat(kit.PLANK, [0xd8b890u32, 0xc8a47a, 0xb8946a][(i % 3).to_u64()]) }, mesh.ALL)
+    }
+    w.cols.push(kit.Col { lo: m.v(x0, l.y, z0), hi: m.v(x1, l.y + 0.06, z1), kind: kit.WOOD, dz: rise })
+}
+/// Steel mast that anchors the cable.
+pub fn mast(mut w: kit.World, p: m.V3, h: f32) {
+    let k = mesh.Mat { wear: 130, reveal: kit.RUST, ..kit.metal(0x7f8d92) }
+    let f = mesh.Fr.yaw(p, 0.0)
+    w.me.rod(f.at(-1.25, 0.0, 0.0), f.at(-0.03, h, 0.0), 0.045, 0.045, 10, k)
+    w.me.rod(f.at(1.25, 0.0, 0.0), f.at(0.03, h, 0.0), 0.045, 0.045, 10, k)
+    w.me.rod(f.at(-0.25, h * 0.80, 0.0), f.at(0.25, h * 0.80, 0.0), 0.03, 0.03, 8, k)
+    w.me.lathe(mesh.Fr { o: f.at(0.0, h - 0.36, 0.0), r: f.n, u: f.r, n: f.u }, [0.02, -0.04, 0.11, -0.04, 0.08, 0.0, 0.11, 0.04, 0.02, 0.04], 16, k)
+}
+/// Goods piled on a stall: fruit one by one where you can see it, a mound elsewhere.
+pub fn heap(mut w: kit.World, f: mesh.Fr, goods: u32, fine: bool, mut r: m.Rng) {
+    let c = match goods {
+        0 => [0xe07a1cu32, 0xc8342a, 0xd8b83a, 0x6f9a3a][r.n(4).to_u64()],
+        1 => [0xf0a81cu32, 0xe8e0c8, 0xd05a1c, 0xc42a60][r.n(4).to_u64()],
+        _ => [0x4f7a34u32, 0x8a2f4a, 0xc89a4a, 0xb83a2a][r.n(4).to_u64()],
+    }
+    if !fine {
+        w.me.lathe(f, [0.24, 0.0, 0.22, 0.06, 0.13, 0.14, 0.001, 0.19], 8, kit.plain(c, 0))
+        return
+    }
+    // a shallow basket, then fruit in three courses
+    w.me.lathe(f, [0.18, 0.0, 0.25, 0.09, 0.235, 0.09, 0.17, 0.03, 0.001, 0.03], 14, kit.plain(0xa88350, 0))
+    // scanned fruit: apples, sweet limes, onions
+    let kind = (if goods > 2 { 2u32 } else { goods }).to_u64()
+    let id = phys.FIRST + [phys.FRUIT, phys.LIME, phys.ONION][kind]
+    let k = [0.80f32, 1.25, 1.0][kind]
+    let q = [0.044f32, 0.038, 0.035][kind]
+    for lay in 0..3u32 {
+        let rad = (0.178 - lay.to_f32() * 0.062).max(0.0)
+        let ring = rad
+        while ring > -q {
+            let far = ring.max(0.0)
+            let n = if far < q { 1u32 } else { (std.f32.TAU * far / (q * 2.06)).floor().to_u32() }
+            // only what can be seen: the outermost ring of each course, and the whole top
+            if lay == 2 || ring == rad { for i in 0..n {
+                let a = (i.to_f32() + lay.to_f32() * 0.5 + r.r(-0.1, 0.1)) / n.to_f32() * std.f32.TAU
+                let g = f.moved(std.f32.cos(a) * far, 0.045 + q * 0.9 + lay.to_f32() * q * 1.45, std.f32.sin(a) * far).rot(r.r(0.0, 6.0))
+                let c1 = std.f32.cos(1.1 * std.f32.sin(a * 3.0 + lay.to_f32()))
+                let s1 = (1.0 - c1 * c1).max(0.0).sqrt()
+                let t = mesh.Fr { u: g.u.mul(c1).mad(g.n, s1), n: g.n.mul(c1).mad(g.u, -s1), ..g }
+                w.folk.thing(mut w.me, id, t.moved(0.0, -[0.052f32, 0.037, 0.033][kind] * k, 0.0), k * r.r(0.92, 1.06), [0xffffffu32, 0xf0ece4, 0xe2ddd4][r.n(3).to_u64()], 1, 0.0, 0.0)
+            } }
+            ring -= q * 2.0
+        }
+    }
+}
+/// A four-wheeled handcart heaped with goods, under an umbrella.
+pub fn handcart(mut w: kit.World, f: mesh.Fr, mut r: m.Rng) {
+    let wood = mesh.Mat { wear: 0, ..kit.mat(kit.PLANK, [0x5a8a9au32, 0xc8a884, 0xb8583c, 0x6a9a5a][r.n(4).to_u64()]) }
+    w.me.cbox(f, -0.95, 0.95, 0.72, 0.84, -0.5, 0.5, 0.012, wood)
+    // on four bicycle wheels, under a frame of flat iron
+    let iron = mesh.Mat { wear: 90, reveal: kit.RUST, dens: 0.5, ..kit.mat(kit.FLAT, 0x4a4844) }
+    for z in [-0.42f32, 0.42] { w.me.box(f, -0.90, 0.90, 0.66, 0.72, z - 0.02, z + 0.02, iron, mesh.ALL) }
+    for x in [-0.62f32, 0.62] {
+        w.me.rod(f.at(x, 0.31, -0.50), f.at(x, 0.31, 0.50), 0.014, 0.014, 6, iron)
+        for z in [-0.42f32, 0.42] { w.me.rod(f.at(x - 0.10, 0.68, z), f.at(x, 0.30, z), 0.013, 0.013, 5, iron)
+            w.me.rod(f.at(x + 0.10, 0.68, z), f.at(x, 0.30, z), 0.013, 0.013, 5, iron)
+            hoop(mut w, mesh.Fr { o: f.at(x, 0.31, z * 1.13), r: f.r, u: f.n, n: f.u.mul(-1.0) }, 0.31, if w.far { 0 } else { 18 }) }
+    }
+    // a raised edge, and what is for sale in heaps behind it
+    for z in [-0.49f32, 0.49] { w.me.box(f, -0.95, 0.95, 0.84, 0.90, z - 0.012, z + 0.012, wood, mesh.ALL) }
+    for x in [-0.94f32, 0.94] { w.me.box(f, x - 0.012, x + 0.012, 0.84, 0.90, -0.49, 0.49, wood, mesh.ALL) }
+    let what = r.n(3)
+    let c = [[0xffffffu32, 0xffe8c0, 0xfff0d8], [0xffffff, 0xe8f0c0, 0xffffff], [0xffffff, 0xf0d8d0, 0xffffff]][what.to_u64()]
+    let big = [0.044f32, 0.029, 0.039][what.to_u64()]
+    for q in 0..3u32 {
+        let x0 = -0.60 + 0.60 * q.to_f32()
+        let rows: u32 = if w.far { 3 } else { 5 }
+        for lay in 0..rows { let n = rows - lay
+            let step = big * 2.05
+            for i in 0..n + 1 { for j in 0..n {
+                if i > 0 && i < n && j > 0 && j + 1 < n { continue }   // nobody sees the middle
+                let p = f.at(x0 + (i.to_f32() - n.to_f32() * 0.5) * step + r.r(-0.004, 0.004), 0.845 + big + big * 1.55 * lay.to_f32(), (j.to_f32() - (n - 1).to_f32() * 0.5) * step * 1.35 + r.r(-0.006, 0.006))
+                w.folk.thing(mut w.me, phys.FIRST + [phys.FRUIT, phys.LIME, phys.ONION][what.to_u64()], mesh.Fr.yaw(p, r.r(0.0, 6.28)), 1.0, c[(i % 3).to_u64()], 3, 0.0, 0.0)
+            } }
+        }
+    }
+    if r.chance(0.8) {
+        w.me.rod(f.at(-0.8, 0.84, -0.42), f.at(-0.75, 2.45, -0.30), 0.018, 0.018, 6, kit.plain(0x77736a, 0))
+        let n: u32 = 16
+        let k0 = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.015, ..kit.mat(kit.LINEN, 0xffffff) }
+        let t0 = [0xd8382cu32, 0x2a62a8, 0x2f8a5a, 0xe0a020, 0xb8326a][r.n(5).to_u64()]
+        let o = f.moved(-0.35, 2.45, -0.10)
+        for i in 0..n {
+            let k = mesh.Mat { tint: m.hex(if (i / 2) % 2 == 0 { t0 } else { 0xf0e8d8 }), ..k0 }
+            let a0 = i.to_f32() / n.to_f32() * std.f32.TAU
+            let a1 = (i.to_f32() + 1.0) / n.to_f32() * std.f32.TAU
+            let u0 = m.v(std.f32.cos(a0), 0.0, std.f32.sin(a0))
+            let u1 = m.v(std.f32.cos(a1), 0.0, std.f32.sin(a1))
+            let nn = u0.add(u1).norm().mad(m.v(0.0, 1.0, 0.0), 1.9).norm()
+            let top = o.o.add(m.v(0.0, 0.18, 0.0))
+            let p = w.me.vl(top, m.v(0.0, 1.0, 0.0), 0.5, 0.0, k, 0.0)
+            let q0 = w.me.vl(top.mad(u0, 0.75).add(m.v(0.0, -0.16, 0.0)), nn, 0.3, 0.7, k, 0.0)
+            let q1 = w.me.vl(top.mad(u1, 0.75).add(m.v(0.0, -0.16, 0.0)), nn, 0.7, 0.7, k, 0.0)
+            let e0 = w.me.vl(top.mad(u0, 1.35).add(m.v(0.0, -0.50, 0.0)), nn, 0.0, 1.4, k, 0.01)
+            let e1 = w.me.vl(top.mad(u1, 1.35).add(m.v(0.0, -0.50, 0.0)), nn, 1.0, 1.4, k, 0.01)
+            w.me.tri(p, q1, q0, k)
+            w.me.tri(q0, q1, e1, k)
+            w.me.tri(q0, e1, e0, k)
+        }
+    }
+}
+/// Ground tiles between two corners, cut about every 20 m so the bake keeps its resolution.
+pub fn ground(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, k: mesh.Mat) {
+    let nx = ((x1 - x0) / 20.0).ceil().max(1.0)
+    let nz = ((z1 - z0) / 20.0).ceil().max(1.0)
+    let a = (x1 - x0) / nx
+    let b = (z1 - z0) / nz
+    for i in 0..nx.to_u32() { for j in 0..nz.to_u32() { w.me.quad(m.v(x0 + a * i.to_f32(), y, z1 - b * j.to_f32()), m.v(a, 0.0, 0.0), m.v(0.0, 0.0, -b), k) } }
+}
+/// Raised strip of pavement with its kerb painted black and white.
+pub fn pavement(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, kerb: f32) {
+    let k = mesh.Mat { flags: mesh.FLOOR, wear: 60, reveal: kit.CRACK, g0: 0.2, g1: 0.2, ..kit.mat(kit.PAVER, 0xb8a894) }
+    ground(mut w, x0, x1, z0, z1, 0.17, k)
+    let f = if kerb > 0.0 { mesh.Fr.yaw(m.v(x1, 0.0, z1), 1.5707963) } else { mesh.Fr.yaw(m.v(x0, 0.0, z0), -1.5707963) }
+    let n = ((z1 - z0) / 0.75).to_u32()
+    for i in 0..n { let a = i.to_f32() * 0.75
+        w.me.box(f, a, a + 0.75, 0.0, 0.18, -0.16, 0.0, mesh.Mat { wear: 170, reveal: kit.DIRTY, dens: 0.6, g0: 0.5, ..kit.mat(kit.CONC, if (i & 1) == 0 { 0x3a3834 } else { 0xd8cfbe }) }, mesh.PZ | mesh.PY) }
+    w.cols.push(kit.Col { lo: m.v(x0, -0.5, z0), hi: m.v(x1, 0.17, z1), kind: kit.STONE })
+}
+/// One pitch of the street market: cloth on poles, a plank table, goods, the one who sells them, and some who might buy.
+pub fn pitch(mut w: kit.World, f: mesh.Fr, wid: f32, near: bool, mut r: m.Rng) {
+    let c = [0x2a62a8u32, 0xc8462e, 0xe0b040, 0x3c8a62, 0xe8e2d4, 0xd8742c, 0x3f7fb0, 0x8a5a9a][r.n(8).to_u64()]
+    awn(mut w, f, wid, c, mut r)
+    let g = f.moved(0.0, 0.0, 1.15)
+    let goods = r.n(5)
+    if goods < 3 {
+        w.me.cbox(g, -wid * 0.42, wid * 0.42, 0.0, 0.72, -0.42, 0.42, 0.02, kit.mat(kit.PLANK, 0xb89878))
+        for i in 0..5u32 { heap(mut w, g.moved((i.to_f32() - 2.0) * wid * 0.165, 0.72, 0.0), goods, near, mut r) }
+    } else {
+        w.me.cbox(g, -wid * 0.42, wid * 0.42, 0.0, 0.66, -0.36, 0.36, 0.02, kit.mat(kit.PLANK, 0xb89878))
+        let t: [u32] = if goods == 3 { [folk.BANGLES, folk.PEARLS] } else { [folk.FOLDED, folk.STEEL] }
+        row(mut w, g.moved(0.0, 0.66, 0.1), wid * 0.8, t, mut r)
+    }
+    folk.still(mut w, f.moved(r.r(-0.3, 0.3) * wid, 0.0, 0.42), if r.chance(0.7) { crowd.VEND } else { crowd.CALL })
+    if near && r.chance(0.7) { folk.still(mut w, f.moved(r.r(-0.3, 0.3) * wid, 0.0, 2.35).turn(2), crowd.AUDIENCE) }
+}
+/// A vehicle at rest in the street, with the room it takes.
+pub fn parked(mut w: kit.World, id: u32, x: f32, z: f32, yaw: f32, n: u32) { w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(x, 0.0, z), yaw), 1.0, folk.paint(id, n), if id == folk.CAR || id == folk.HATCH || id == folk.AUTO || id == folk.GOODS { 1 } else { 2 }, 0.0, 0.0) }
+/// A run of shelf `len` wide filled with goods, out of the pieces in `set`.
+pub fn row(mut w: kit.World, f: mesh.Fr, len: f32, set: [u32], mut r: m.Rng) {
+    if w.folk.figs.len() == 0 { return }
+    let n = (len / 0.84).round().max(1.0)
+    let k = len / (n * 0.86)
+    for i in 0..n.to_u32() {
+        let g = f.moved((i.to_f32() + 0.5 - n * 0.5) * 0.86 * k, 0.0, 0.0)
+        w.folk.thing(mut w.me, set[r.n(set.len().to_u32()).to_u64()], g, k.min(1.12), 0xffffff, if w.far { 2 } else { 0 }, 0.0, 0.0)
+    }
+}
+/// Its cloth, stretched from the wall to two poles at the kerb.
+pub fn awn(mut w: kit.World, g: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
+    // sewn from panels, so each stripe has a hard edge: three verts across, a scallop at the foot of every one
+    let np = (wid / 0.27).round().max(4.0).to_u32()
+    let nz: u32 = 9
+    let sag = r.r(0.10, 0.28)
+    let style = r.n(5)
+    let k0 = mesh.Mat { flags: mesh.CLOTH, wear: 0, scale: 1.0, wind: 0.03, ..kit.mat(kit.LINEN, c) }
+    for q in 0..np {
+        let t = if style < 2 && q % 2 == 1 || style == 2 && q % 4 == 3 { 0xe4dcc8u32 } else { c }
+        let old = 0.86 + 0.10 * std.f32.sin(g.o.z * 3.7 + g.o.x * 1.9 + q.to_f32() * 2.3)
+        let base = w.me.v.len().to_u32()
+        for j in 0..=nz { for i in 0..3u32 {
+            let e = i.to_f32() * 0.5
+            let mid = 1.0 - (2.0 * e - 1.0).abs()
+            let u = (q.to_f32() + e) / np.to_f32()
+            let v = (j.to_f32() / 7.0).min(1.0)
+            let low = if j > 7 { (j - 7).to_f32() * 0.5 } else { 0.0 }
+            let ph = u * 19.0 + v * 4.0 + g.o.z
+            let y = 2.62 - 0.42 * v - sag * 4.0 * u * (1.0 - u) * (0.3 + 0.7 * v) - low * (0.15 + 0.07 * mid) + 0.02 * std.f32.sin(ph) - 0.012 * v * mid
+            let n = if low > 0.0 { g.n.add(g.u.mul(0.2)).norm() } else { g.u.mad(g.n, 0.22).mad(g.r, sag * 4.0 * (1.0 - 2.0 * u) / wid - 0.38 / wid * std.f32.cos(ph)).norm() }
+            // the sun has had the ridge, hands and rain the edge
+            let worn = old * (1.0 - 0.16 * v * v - 0.22 * low) * (0.95 + 0.05 * std.f32.sin(u * 41.0 + v * 9.0))
+            w.me.vl(g.at((u - 0.5) * wid, y, 0.12 + 1.75 * v + 0.02 * low), n, u * wid, v * 1.8 + low * 0.2, mesh.Mat { tint: kit.shade(m.hex(if style == 3 && low > 0.0 { 0xe4dcc8 } else { t }), worn), wind: 0.04 * v, ..k0 }, 0.0)
+        } }
+        for j in 0..nz { for i in 0..2u32 {
+            let a = base + j * 3 + i
+            w.me.tri(a, a + 1, a + 4, k0)
+            w.me.tri(a, a + 4, a + 3, k0)
+        } }
+    }
+    // the pole its edge is laced to, and the two that carry it
+    w.me.rod(g.at(-wid * 0.49, 2.19, 1.85), g.at(wid * 0.49, 2.19, 1.85), 0.017, 0.015, 6, kit.plain(0x9a7a4c, 0))
+    for q in 0..2u32 { let x = (if q == 0 { -0.49f32 } else { 0.49 }) * wid
+        w.me.rod(g.at(x, 0.0, 1.85), g.at(x, 2.25, 1.85), 0.022, 0.018, 7, kit.plain(0x9a7a4c, 0)) }
+}
+/// A bicycle wheel lying in the plane of `f`: tyre, rim, hub and spokes.
+pub fn hoop(mut w: kit.World, f: mesh.Fr, r: f32, spokes: u32) {
+    let seg: u32 = if spokes == 0 { 14 } else { 26 }
+    w.me.lathe(f, [r - 0.026, -0.012, r - 0.010, -0.019, r - 0.001, -0.009, r, 0.0, r - 0.001, 0.009, r - 0.010, 0.019, r - 0.026, 0.012, r - 0.026, -0.012], seg, kit.plain(0x1c1b1a, 0))
+    let steel = mesh.Mat { wear: 60, reveal: kit.RUST, ..kit.metal(0xa8a49c) }
+    w.me.lathe(f, [r - 0.040, -0.010, r - 0.026, -0.013, r - 0.026, 0.013, r - 0.040, 0.010, r - 0.040, -0.010], seg, steel)
+    w.me.lathe(f, [0.001, -0.048, 0.020, -0.046, 0.022, -0.036, 0.013, -0.030, 0.013, 0.030, 0.022, 0.036, 0.020, 0.046, 0.001, 0.048], 10, steel)
+    for i in 0..spokes { let a = i.to_f32() / spokes.to_f32() * std.f32.TAU
+        let s = if (i & 1) == 0 { 1.0f32 } else { -1.0 }
+        let b = a + (if (i & 2) == 0 { 0.9f32 } else { -0.9 })
+        w.me.wire(f.at(std.f32.cos(b) * 0.020, 0.034 * s, std.f32.sin(b) * 0.020), f.at(std.f32.cos(a) * (r - 0.036), 0.0, std.f32.sin(a) * (r - 0.036)), 0.0, 0.0014, 1, steel) }
+}
+/// One pavement stall against a wall, facing +z of its frame. What it says over the door is what it sells.
+pub fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
+    // roller shutter or a lit open front behind it, and a painted board over it
+    let g = f.moved(0.0, 0.16, 0.0)
+    let name = (g.o.z.abs() * 0.33 + if g.o.x > 0.0 { 3.0 } else { 0.0 }).to_u32() % 8
+    let sh = mesh.Mat { wear: 90, reveal: kit.RUST, ..kit.mat(kit.SHUTTER, [0x4a7a9au32, 0x8a9a90, 0xb0a890, 0x3f6a58][r.n(4).to_u64()]) }
+    let open = r.chance(0.74)
+    let half = wid * 0.5 - 0.12
+    if !open { w.me.box(g, -wid / 2.0 + 0.1, wid / 2.0 - 0.1, 0.0, 2.5, 0.0, 0.05, sh, mesh.PZ) } else {
+        let paint = [0xb8c8b4u32, 0xc8b894, 0xa8bcc8, 0xd0c0b0][r.n(4).to_u64()]
+        w.me.box(g, -half - 0.02, half + 0.02, 0.0, 2.5, 0.0, 0.03, mesh.Mat { wear: 60, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, paint) }, mesh.PZ)
+        // the rolled-up shutter, its rails, and the posts of the shelving
+        w.me.lathe(mesh.Fr { o: g.at(-half, 2.42, 0.13), r: g.u.mul(-1.0), u: g.r, n: g.n }, [0.0, 0.0, 0.11, 0.0, 0.11, half * 2.0, 0.0, half * 2.0], 12, sh)
+        for q in [-1.0f32, 1.0] { w.me.box(g, (half * q).min(half * q - 0.05 * q), (half * q).max(half * q - 0.05 * q), 0.0, 2.5, 0.0, 0.34, kit.metal(0x6a7078), mesh.SIDES) }
+        let shelf: [u32] = match name {
+            0 => [folk.REELS, folk.REELS, folk.PACKS]
+            1 => [folk.BANGLES]
+            2 => [folk.JARS, folk.JARS2, folk.PACKS]
+            3 => [folk.PEARLS]
+            4 => [folk.PACKS2, folk.BOTTLES, folk.REELS]
+            5 => [folk.FOLDED]
+            6 => [folk.ATTAR, folk.BOTTLES]
+            _ => [folk.STEEL]
+        }
+        for j in 0..4u32 {
+            let y = 0.55 + 0.46 * j.to_f32()
+            w.me.box(g, -half + 0.05, half - 0.05, y - 0.025, y, 0.02, 0.30, if name == 3 || name == 6 { kit.plain(0xb8bcc0, mesh.GLOSS) } else { kit.mat(kit.PLANK, 0xa88460) }, mesh.PZ | mesh.PY | mesh.NY)
+            if name == 0 && j > 1 { continue }
+            row(mut w, g.moved(0.0, y, 0.155), half * 2.0 - 0.14, shelf, mut r)
+        }
+        if name == 0 { row(mut w, g.moved(0.0, 2.36, 0.33), half * 2.0 - 0.1, [folk.KITES], mut r) }
+        // strings of sachets hang where your head goes
+        if name == 2 || name == 6 || name == 4 && r.chance(0.5) { row(mut w, g.moved(0.0, 2.40, 0.62), half * 1.7, [folk.STRINGS], mut r) }
+        // a tube light, on its batten
+        w.me.box(g, -0.62, 0.62, 2.40, 2.44, 0.34, 0.38, kit.plain(0xe8e8e4, 0), mesh.ALL)
+        w.me.quad(g.at(-0.58, 2.37, 0.385), g.r.mul(1.16), g.u.mul(0.032), kit.mat(kit.EMIT, 0xf2f6ff))
+        w.me.quad(g.at(-0.58, 2.385, 0.345), g.r.mul(1.16), g.n.mul(0.034), kit.mat(kit.EMIT, 0xf2f6ff))
+        w.lamps.push(kit.Lamp { p: g.at(-0.58, 2.35, 0.40), a: g.r.mul(1.16), e: if r.chance(0.3) { m.v(2.6, 2.0, 1.25) } else { m.v(1.9, 2.05, 2.2) } })
+    }
+    let bw = (wid - 0.25).min(3.6)
+    front.board(mut w, mesh.Fr { o: g.at(-bw * 0.5, 2.66, 0.15), u: g.u.mul(0.985).mad(g.n, 0.17), n: g.n.mul(0.985).mad(g.u, -0.17), ..g }, bw, [7u32, 5, 6, 0, 3, 8, 1, 9][name.to_u64()])
+    awn(mut w, g, wid, c, mut r)
+    if r.chance(0.75) {
+        w.me.cbox(g.moved(0.0, 0.0, 0.85), -wid * 0.38, wid * 0.38, 0.0, 0.62, -0.32, 0.32, 0.02, kit.mat(kit.PLANK, 0xb89878))
+        // the counter: the same trade when it is open, a fruit seller's pitch when it is not
+        if open && name != 2 && name != 4 {
+            let t: [u32] = match name {
+                0 => [folk.REELS]
+                1 => [folk.BANGLES]
+                3 => [folk.PEARLS]
+                5 => [folk.FOLDED]
+                6 => [folk.ATTAR]
+                _ => [folk.STEEL]
+            }
+            row(mut w, g.moved(0.0, 0.62, 0.92), wid * 0.74, t, mut r)
+        } else if open {
+            row(mut w, g.moved(-wid * 0.17, 0.62, 0.95), wid * 0.38, [folk.JARS, folk.JARS2], mut r)
+            for i in 0..2u32 { heap(mut w, g.moved((i.to_f32() * 0.17 + 0.12) * wid, 0.62, 0.85), 0, true, mut r) }
+        } else {
+            let goods = r.n(3)
+            for i in 0..5u32 { heap(mut w, g.moved((i.to_f32() - 2.0) * wid * 0.155, 0.62, 0.85), goods, true, mut r) }
+        }
+    }
+    let a = g.at(-wid * 0.42, 0.0, 0.5)
+    let b = g.at(wid * 0.42, 0.0, 1.2)
+    w.cols.push(kit.Col { lo: m.v(a.x.min(b.x), 0.0, a.z.min(b.z)), hi: m.v(a.x.max(b.x), 0.95, a.z.max(b.z)), kind: kit.WOOD })
+    if r.chance(0.7) { folk.still(mut w, g.moved(r.r(-0.5, 0.5) * wid * 0.6, 0.0, 0.42), if r.chance(0.6) { crowd.VEND } else { crowd.CALL }) }
+    if r.chance(0.5) { w.prop([12u32, 4, 8, 13][r.n(4).to_u64()], g.moved(wid * 0.44, 0.0, 1.1).rot(r.r(0.0, 6.0)), 1.0, 0xffffff) }
+}
+/// A lean-to shop: open front to the lane, tin roof you can run across.
+pub fn shop(mut w: kit.World, o: m.V3, wid: f32, deep: f32, h: f32, mut r: m.Rng) {
+    let f = mesh.Fr.yaw(o, 0.0)
+    let wall = mesh.Mat { wear: 120, reveal: kit.BRICKY, ..kit.mat(kit.PAINT, 0x5fb0a8) }
+    w.me.box(f, 0.0, 0.18, 0.0, h - 0.1, 0.0, 0.5, wall, mesh.SIDES)
+    w.me.box(f, 0.0, 0.18, 0.0, h - 0.1, deep - 0.5, deep, wall, mesh.SIDES)
+    w.me.box(f, 0.0, 0.18, 2.9, h - 0.1, 0.5, deep - 0.5, wall, mesh.SIDES | mesh.NY)
+    w.me.box(f, 0.0, wid, 0.0, h - 0.1, 0.0, 0.16, wall, mesh.SIDES)
+    w.me.box(f, 0.0, wid, 0.0, h - 0.1, deep - 0.16, deep, wall, mesh.SIDES)
+    w.me.box(f, 0.18, wid, 0.0, 0.12, 0.16, deep - 0.16, kit.mat(kit.CRACK, 0xb0a898), mesh.PY | mesh.NX)
+    w.cols.push(kit.Col { lo: m.v(o.x, 0.0, o.z), hi: m.v(o.x + wid, h - 0.12, o.z + deep), kind: kit.STONE })
+    let n = (deep / 0.95).ceil().to_u32()
+    for i in 0..n { w.me.sheet(m.v(o.x - 0.5, h, o.z - 0.25 + i.to_f32() * (deep + 0.4) / n.to_f32()), m.v(0.0, 0.0, (deep + 0.4) / n.to_f32() + 0.12), m.v(wid + 0.5, r.r(0.0, 0.02), 0.0), 0.018, 0.076, mesh.Mat { wear: r.n(140), reveal: kit.RUST, ..kit.mat(kit.TIN, [0xffffffu32, 0xb8d0e0, 0xe0d8c8][r.n(3).to_u64()]) }) }
+    w.cols.push(kit.Col { lo: m.v(o.x - 0.5, h - 0.12, o.z - 0.25), hi: m.v(o.x + wid, h + 0.03, o.z + deep + 0.15), kind: kit.SHEET })
+    for i in 0..4u32 { w.me.rod(m.v(o.x - 0.5, h - 0.05, o.z + 0.2 + i.to_f32() * (deep - 0.4) / 3.0), m.v(o.x + wid, h - 0.05, o.z + 0.2 + i.to_f32() * (deep - 0.4) / 3.0), 0.03, 0.03, 6, kit.plain(0x5a4636, 0)) }
+    // counter and what it sells
+    w.me.cbox(f, 0.30, 0.95, 0.12, 0.95, 0.7, deep - 1.6, 0.02, kit.mat(kit.PLANK, 0xa88460))
+    for i in 0..7u32 { heap(mut w, f.moved(0.62, 0.95, 1.0 + 0.6 * i.to_f32()), i % 3, true, mut r) }
+    for i in 0..5u32 { w.prop([4u32, 12, 13, 7, 4][i.to_u64()], f.moved(1.7 + r.r(-0.3, 0.6), 0.12, 0.9 + 1.05 * i.to_f32()).rot(r.r(0.0, 6.0)), 1.0, 0xffffff) }
+    folk.still_as(mut w, mesh.Fr.yaw(m.v(o.x + 1.35, 0.12, o.z + 2.6), -1.5708), folk.OLD, crowd.VEND)
+    w.me.quad(m.v(o.x + 1.0, h - 0.5, o.z + 1.4), m.v(0.0, 0.0, 1.0), m.v(0.0, 0.05, 0.0), kit.mat(kit.EMIT, 0xfff0d0))
+    w.lamps.push(kit.Lamp { p: m.v(o.x + 1.05, h - 0.52, o.z + 1.4), a: m.v(0.0, 0.0, 1.0), e: m.v(3.0, 2.5, 1.7) })
+}
+/// Raised moulding that follows an arch.
+pub fn arch_ring(mut me: mesh.Mesh, f: mesh.Fr, aw: f32, spring: f32, apex: f32, th: f32, out: f32, seg: u32, k: mesh.Mat) {
+    let hw = aw / 2.0
+    let base = me.v.len().to_u32()
+    for i in 0..=seg {
+        let x = -hw + aw * i.to_f32() / seg.to_f32()
+        let y = spring + (apex - spring) * mesh.arch((x / hw).abs())
+        let y2 = y + th * (1.0 + 1.6 * (x / hw).abs())
+        let x2 = x * (1.0 + th / hw * 0.6)
+        me.vl(f.at(x, y, 0.0), f.u.mul(-1.0), x, y, k, 0.1)
+        me.vl(f.at(x, y, out), f.n.mad(f.u, -0.6).norm(), x, y, k, 0.1)
+        me.vl(f.at(x2, y2, out), f.n.mad(f.u, 0.6).norm(), x, y + th, k, 0.2)
+        me.vl(f.at(x2, y2, 0.0), f.u, x, y + th, k, 0.3)
+    }
+    for i in 0..seg {
+        for j in 0..3u32 {
+            let q = base + i * 4 + j
+            me.tri(q, q + 4, q + 5, k)
+            me.tri(q, q + 5, q + 1, k)
+        }
+    }
+}

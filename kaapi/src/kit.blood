@@ -1,0 +1,503 @@
+/// Rooftop furniture: water tanks, dishes, clotheslines, charpais, plants, trees. Every piece takes a frame.
+namespace kit
+
+/// Solid axis-aligned box the runner can stand on. `dz` raises the far (-z) edge to make a ramp.
+@derive(Copy)
+pub struct Col { pub lo: m.V3, pub hi: m.V3, pub kind: u32 = 0, pub dz: f32 = 0.0
+    pub brow: f32 = 0.0 }                // how far the top course stands out in front of it
+pub const STONE: u32 = 0
+pub const SHEET: u32 = 1
+pub const WOOD: u32 = 2
+pub const BOUNCE: u32 = 3
+pub const WALLRUN: u32 = 4
+pub const SOFT: u32 = 5
+
+@derive(Copy)
+pub struct Zip { pub a: m.V3, pub b: m.V3, pub sag: f32 }
+@derive(Copy)
+pub struct Prop { pub v: u32, pub nv: u32, pub i: u32, pub ni: u32 }
+@derive(Copy)
+pub struct Spot { pub p: m.V3, pub kind: u32, pub a: f32 }
+
+/// A tube `a` long from `p`; `e` is what it lays on a surface a metre away.
+@derive(Copy)
+pub struct Lamp { pub p: m.V3, pub a: m.V3, pub e: m.V3 }
+
+pub struct World {
+    pub me: mesh.Mesh, pub cols: Vec<Col>, pub zips: Vec<Zip>
+    pub props: Vec<Prop>, pub pv: Vec<f32>, pub pi: Vec<u32>, pub folk: folk.Set
+    pub lamps: Vec<Lamp> = []   // tube lights, for the bake
+    pub spots: Vec<Spot>        // where life happens: 0 pigeons, 1 kite flyer, 2 spectator
+    pub rng: m.Rng
+    pub far: bool = false       // true while filling in the neighbourhood: cheaper props
+    pub lots: Vec<city.Lot> = []    // every house that stands, for whatever has to be fixed to one
+    pub poles: Vec<m.V3> = []       // and every pole
+    pub bloom: bool = false         // the next tree is all flowers
+    pub boards: Vec<m.V3> = []     // shop boards already up: where (x, z), and which
+}
+
+// texture layers, in the order tools/assets.py packs them
+pub const PAINT: u32 = 0
+pub const SMOOTH: u32 = 1
+pub const GREY: u32 = 2
+pub const BROKEN: u32 = 3
+pub const BRICKY: u32 = 4
+pub const CONC: u32 = 5
+pub const DIRTY: u32 = 6
+pub const ROOF: u32 = 7
+pub const CRACK: u32 = 8
+pub const BRICK: u32 = 9
+pub const ASB: u32 = 10
+pub const RUST: u32 = 11
+pub const ENAMEL: u32 = 12
+pub const SHUTTER: u32 = 13
+pub const MOSAIC: u32 = 14
+pub const PLANK: u32 = 15
+pub const LINEN: u32 = 16
+pub const ROAD: u32 = 17
+pub const BARK: u32 = 18
+pub const BLUE: u32 = 19
+pub const TIN: u32 = 20
+pub const FLAT: u32 = 21
+pub const EMIT: u32 = 22
+pub const SKIN: u32 = 23
+pub const THREAD: u32 = 24
+pub const ASHLAR: u32 = 25   // dressed granite in courses
+pub const SETTS: u32 = 26
+pub const WORNP: u32 = 27    // plaster that has come away in pieces
+pub const SCAR: u32 = 28     // down to the brick here and there
+pub const MOSS: u32 = 29     // black with forty monsoons
+pub const PEEL: u32 = 30
+pub const STAIN: u32 = 31
+pub const FLAKE: u32 = 32
+pub const PAVER: u32 = 33
+pub const OLDBRICK: u32 = 34
+pub const CRACKP: u32 = 35
+pub const CREAM: u32 = 36    // sawn sandstone
+/// 1 / tile size in metres
+pub const PER_M: [f32; 37] = [0.5, 0.35, 0.42, 0.31, 0.55, 0.37, 0.45, 0.38, 0.42, 0.36, 0.5, 0.8, 0.8, 0.73, 0.5, 0.5, 2.0, 0.33, 0.54, 0.5, 0.37, 1.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.55, 0.54, 0.55, 0.55, 0.7, 0.6, 0.5, 0.6, 0.7, 0.33]
+
+pub fn mat(layer: u32, tint: u32) -> mesh.Mat { mesh.Mat { layer, tint: m.hex(tint), scale: PER_M[layer.to_u64()] } }
+pub fn metal(tint: u32) -> mesh.Mat { mesh.Mat { flags: mesh.GLOSS, wear: 60, ..mat(ENAMEL, tint) } }
+pub fn plain(tint: u32, flags: u32) -> mesh.Mat { mesh.Mat { flags, wear: 0, ..mat(FLAT, tint) } }
+
+pub fn World.solid(mut w: World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, kind: u32) {
+    let a = f.at(x0, y0, z0)
+    let b = f.at(x1, y1, z1)
+    let c = f.at(x0, y0, z1)
+    let d = f.at(x1, y1, z0)
+    w.cols.push(Col {
+        lo: m.v(a.x.min(b.x).min(c.x).min(d.x), a.y.min(b.y), a.z.min(b.z).min(c.z).min(d.z))
+        hi: m.v(a.x.max(b.x).max(c.x).max(d.x), a.y.max(b.y), a.z.max(b.z).max(c.z).max(d.z))
+        kind
+    })
+}
+/// Box plus collider.
+pub fn World.block(mut w: World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, k: mesh.Mat, kind: u32) {
+    w.me.cbox(f, x0, x1, y0, y1, z0, z1, 0.018, k)
+    w.solid(f, x0, x1, y0, y1, z0, z1, kind)
+}
+
+/// Stamp a scanned prop.
+pub fn World.prop(mut w: World, id: u32, f: mesh.Fr, s: f32, tint: u32) {
+    let q = if w.far { id + 15 } else { id }
+    if q.to_u64() >= w.props.len() { return }
+    let p = w.props[q.to_u64()]
+    let k = mesh.Mat { layer: id, tint: m.hex(tint), wear: 0, flags: mesh.PROP }
+    let base = w.me.v.len().to_u32()
+    for j in 0..p.nv {
+        let q = ((p.v + j) * 8).to_u64()
+        let n = f.dir(m.v(w.pv[q + 3], w.pv[q + 4], w.pv[q + 5])).norm()
+        w.me.vl(f.at(w.pv[q] * s, w.pv[q + 1] * s, w.pv[q + 2] * s), n, w.pv[q + 6], w.pv[q + 7], k, 0.0)
+    }
+    let j: u32 = 0
+    while j < p.ni {
+        let q = (p.i + j).to_u64()
+        w.me.tri(base + w.pi[q], base + w.pi[q + 1], base + w.pi[q + 2], k)
+        j += 3
+    }
+}
+
+@inline pub fn shade(c: u32, k: f32) -> u32 {
+    let r = ((c & 255).to_f32() * k).min(255.0).to_u32()
+    let g = (((c >> 8) & 255).to_f32() * k).min(255.0).to_u32()
+    let b = (((c >> 16) & 255).to_f32() * k).min(255.0).to_u32()
+    r | (g << 8) | (b << 16) | (c & 0xff000000)
+}
+/// Rotomoulded water tank, the silhouette of every Indian roof.
+pub fn World.tank(mut w: World, f: mesh.Fr, r: f32, h: f32, tint: u32) {
+    let k = mesh.Mat { flags: mesh.GLOSS, wear: 90, reveal: DIRTY, g1: 0.35, ..mat(FLAT, tint) }
+    let p: Vec<f32> = []
+    p.push(r * 0.96)
+    p.push(0.0)
+    let n: u32 = 6
+    for i in 0..n {
+        let y0 = h * 0.78 * i.to_f32() / n.to_f32()
+        let s = h * 0.78 / n.to_f32()
+        p.push(r)
+        p.push(y0 + s * 0.12)
+        p.push(r)
+        p.push(y0 + s * 0.70)
+        p.push(r * 0.965)
+        p.push(y0 + s * 0.80)
+        p.push(r * 0.965)
+        p.push(y0 + s * 0.98)
+    }
+    let sh = [1.0f32, 0.80, 0.93, 0.87, 0.74, 0.93, 0.50, 0.965, 0.36, 0.975, 0.36, 1.03, 0.33, 1.05, 0.0, 1.06]
+    for i in 0..8u64 {
+        p.push(r * sh[i * 2])
+        p.push(h * sh[i * 2 + 1])
+    }
+    let seg: u32 = if w.far { 14 } else { 30 }
+    w.me.lathe(f, p, seg, k)
+    let band = plain(0xd8d4c8, 0)
+    w.me.lathe(f, [r * 1.004, h * 0.40, r * 1.004, h * 0.50], seg, band)
+    let a = r * 0.75
+    w.solid(f, -a, a, 0.0, h * 0.95, -a, a, STONE)
+}
+/// Tank on a brick or slab stand, with its plumbing.
+pub fn World.tank_stand(mut w: World, f: mesh.Fr, stand: f32, tint: u32) {
+    let c = mat(DIRTY, 0xb9b2a4)
+    let leg = mesh.Mat { wear: 110, reveal: BRICKY, g0: 0.2, g1: 0.55, ..mat(DIRTY, 0xc4beb2) }
+    for q in 0..4u32 {
+        let x = if (q & 1) == 0 { -0.64f32 } else { 0.42 }
+        let z = if q < 2 { -0.64f32 } else { 0.42 }
+        w.me.cbox(f, x, x + 0.22, 0.0, stand, z, z + 0.22, 0.012, leg)
+        w.me.cbox(f, x - 0.05, x + 0.27, 0.0, 0.07, z - 0.05, z + 0.27, 0.015, c)
+    }
+    if stand > 0.9 { for q in 0..4u32 { w.me.box(f.turn(q), -0.44, 0.44, stand * 0.5 - 0.06, stand * 0.5 + 0.06, 0.47, 0.60, leg, mesh.PZ | mesh.NZ | mesh.PY | mesh.NY) } }
+    w.me.cbox(f, -0.80, 0.80, stand, stand + 0.10, -0.80, 0.80, 0.014, mesh.Mat { g0: 0.5, g1: 0.7, ..c })
+    w.solid(f, -0.72, 0.72, 0.0, stand + 0.10, -0.72, 0.72, STONE)
+    w.tank(f.moved(0.0, stand + 0.10, 0.0), 0.60, 1.25, tint)
+    let pipe = plain(0xc9c6bd, mesh.GLOSS)
+    w.me.rod(f.at(0.66, 0.0, 0.2), f.at(0.66, stand + 0.25, 0.2), 0.022, 0.022, 7, pipe)
+    w.me.rod(f.at(0.66, stand + 0.25, 0.2), f.at(0.50, stand + 0.25, 0.15), 0.022, 0.022, 7, pipe)
+    w.me.rod(f.at(0.66, 0.05, 0.2), f.at(1.9, 0.05, 0.2), 0.022, 0.022, 7, pipe)
+}
+
+/// Solar water heater: a tilted glass collector with its insulated drum, on half the roofs of the Deccan.
+pub fn World.solar(mut w: World, f: mesh.Fr) {
+    let iron = metal(0x8c9094)
+    let g = mesh.Fr { o: f.at(0.0, 0.42, 0.0), r: f.r, u: f.u.mul(0.52).mad(f.n, -0.854).norm(), n: f.n.mul(0.52).mad(f.u, 0.854).norm() }
+    w.me.box(g, -0.98, 0.98, -0.95, 0.95, -0.09, 0.0, iron, mesh.ALL)
+    w.me.panel(g, -0.93, -0.90, -0.01, 0.90, 0.006, mesh.Mat { flags: mesh.GLASS, wear: 0, ..plain(0x0b1420, 0) })
+    w.me.panel(g, 0.01, -0.90, 0.93, 0.90, 0.006, mesh.Mat { flags: mesh.GLASS, wear: 0, ..plain(0x0b1420, 0) })
+    if !w.far { for i in 0..13u32 { w.me.box(g, -0.90 + 0.15 * i.to_f32() - 0.006, -0.90 + 0.15 * i.to_f32() + 0.006, -0.90, 0.90, 0.006, 0.010, plain(0x3a4048, 0), mesh.PZ) } }
+    let d = mesh.Fr { o: f.at(0.0, 1.18, -0.95), r: f.u, u: f.r, n: f.r.cross(f.u).mul(-1.0) }
+    w.me.lathe(d, [0.001, -1.02, 0.17, -1.01, 0.24, -0.96, 0.24, 0.96, 0.17, 1.01, 0.001, 1.02], if w.far { 12 } else { 24 }, mesh.Mat { flags: mesh.GLOSS, wear: 60, reveal: RUST, ..plain(0xdfe2e2, 0) })
+    for q in 0..2u32 {
+        let x = if q == 0 { -0.8f32 } else { 0.8 }
+        w.me.rod(f.at(x, 0.0, 0.70), g.at(x, -0.80, -0.09), 0.018, 0.018, 6, iron)
+        w.me.rod(f.at(x, 0.0, -0.95), f.at(x, 0.96, -0.95), 0.018, 0.018, 6, iron)
+        w.me.rod(f.at(x, 0.05, 0.70), f.at(x, 0.05, -0.95), 0.015, 0.015, 6, iron)
+        w.me.rod(f.at(x, 0.10, -0.95), f.at(-x, 0.90, -0.95), 0.010, 0.010, 5, iron)
+    }
+    w.solid(f, -1.0, 1.0, 0.0, 1.35, -1.2, 0.85, STONE)
+}
+/// Old rooftop television aerial.
+pub fn World.aerial(mut w: World, f: mesh.Fr, h: f32) {
+    let k = plain(0xa7a9a8, mesh.GLOSS)
+    w.me.rod(f.at(0.0, 0.0, 0.0), f.at(0.0, h, 0.0), 0.018, 0.014, 6, k)
+    w.me.rod(f.at(-0.7, h - 0.12, 0.0), f.at(0.75, h - 0.12, 0.0), 0.009, 0.009, 5, k)
+    for i in 0..8u32 {
+        let x = -0.66 + 0.19 * i.to_f32()
+        let l = 0.46 - 0.028 * i.to_f32()
+        w.me.rod(f.at(x, h - 0.12, -l), f.at(x, h - 0.12, l), 0.005, 0.005, 4, k)
+    }
+    for q in 0..3u32 { w.me.rod(f.at(0.0, h * 0.7, 0.0), f.at(std.f32.cos(q.to_f32() * 2.09) * 1.3, 0.02, std.f32.sin(q.to_f32() * 2.09) * 1.3), 0.004, 0.004, 3, plain(0x55524c, 0)) }
+}
+/// Broken brick, mortar crumbs and off-cuts swept against an edge: mostly dust and small stuff, now and then half a brick.
+pub fn World.rubble(mut w: World, f: mesh.Fr, wx: f32, wz: f32, n: u32) {
+    let heap = 0.0f32
+    for i in 0..n {
+        let s = 0.012 + 0.065 * w.rng.f() * w.rng.f()
+        let big = i % 9 == 0
+        // it gathers: most of it lies near the last bigger piece
+        if big { heap = w.rng.r(-wz, wz) }
+        let z = if w.rng.chance(0.65) { (heap + w.rng.r(-0.5, 0.5) * w.rng.f()).clamp(-wz, wz) } else { w.rng.r(-wz, wz) }
+        let g = f.moved(w.rng.r(-wx, wx), 0.0, z).rot(w.rng.r(0.0, 6.28))
+        let t = m.v(w.rng.r(-0.35, 0.35), 1.0, w.rng.r(-0.35, 0.35)).norm()
+        let e = mesh.Fr { o: g.o, r: g.r, u: t, n: g.r.cross(t).norm() }
+        let k = if i % 3 == 0 { mat(BRICK, 0xe0b8a8) } else { mesh.Mat { wear: 0, ..mat(DIRTY, 0xc8c0b2) } }
+        w.me.shard(e, if big { 0.085 } else { s }, if big { 0.062 } else { s * 0.95 }, mut w.rng, k, k)
+    }
+}
+
+/// Satellite dish on a short mast.
+pub fn World.dish(mut w: World, f: mesh.Fr, tint: u32) {
+    let k = mesh.Mat { wear: 70, reveal: RUST, ..plain(tint, mesh.GLOSS) }
+    let post = metal(0x8f8c86)
+    w.me.rod(f.at(0.0, 0.0, 0.0), f.at(0.0, 0.62, 0.0), 0.025, 0.025, 8, post)
+    let g = mesh.Fr { o: f.at(0.0, 0.72, 0.05), r: f.r, u: f.n.mul(0.80).mad(f.u, 0.60).norm(), n: f.r.cross(f.n.mul(0.80).mad(f.u, 0.60).norm()) }
+    let p: Vec<f32> = []
+    let rings: u32 = if w.far { 4 } else { 8 }
+    for i in 0..=rings {
+        let r = 0.36 * i.to_f32() / rings.to_f32()
+        p.push(r.max(0.001))
+        p.push(r * r * 0.75)
+    }
+    w.me.lathe(g, p, if w.far { 14 } else { 28 }, mesh.Mat { flags: mesh.GLOSS | mesh.CLOTH, ..k })
+    let tip = g.at(0.0, 0.34, 0.12)
+    w.me.rod(g.at(0.0, 0.06, -0.33), tip, 0.009, 0.009, 6, post)
+    w.me.rod(tip, tip.mad(g.u, -0.09), 0.026, 0.032, 10, plain(0xe6e2d8, mesh.GLOSS))
+    for i in 0..4u32 { w.me.rod(f.at(-0.14 + 0.28 * (i & 1).to_f32(), 0.02, -0.14 + 0.28 * (i >> 1).to_f32()), f.at(0.0, 0.05, 0.0), 0.012, 0.012, 5, post) }
+}
+
+/// Outdoor half of a split air conditioner on its wall brackets, facing `f.n`, with its lagged pipe and drip hose.
+pub fn World.cooler(mut w: World, f: mesh.Fr, down: f32) {
+    let k = mesh.Mat { wear: 60, reveal: RUST, dens: 0.6, ..plain(0xd9d5c8, mesh.GLOSS) }
+    let dark = mesh.Mat { dens: 0.4, ..plain(0x23211f, 0) }
+    w.me.box(f, -0.40, 0.40, 0.0, 0.54, 0.08, 0.36, k, mesh.PZ | mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+    let seg: u32 = if w.far { 10 } else { 22 }
+    let g = mesh.Fr { o: f.at(-0.12, 0.27, 0.362), r: f.r, u: f.n, n: f.u.mul(-1.0) }
+    w.me.lathe(g, [0.225, 0.0, 0.225, 0.012, 0.205, 0.012, 0.205, 0.002, 0.0, 0.002], seg, dark)
+    for i in 0..(if w.far { 3u32 } else { 6u32 }) {
+        let a = i.to_f32() * std.f32.PI / (if w.far { 3.0f32 } else { 6.0 })
+        let d = f.r.mul(std.f32.cos(a) * 0.21).mad(f.u, std.f32.sin(a) * 0.21)
+        w.me.rod(g.at(0.0, 0.014, 0.0).sub(d), g.at(0.0, 0.014, 0.0).add(d), 0.004, 0.004, 3, k)
+    }
+    for i in 0..2u32 { w.me.box(f, -0.32 + 0.60 * i.to_f32(), -0.28 + 0.60 * i.to_f32(), -0.04, 0.0, 0.0, 0.40, mesh.Mat { wear: 170, reveal: RUST, ..metal(0x8d8a80) }, mesh.PZ | mesh.PX | mesh.NX | mesh.NY) }
+    let hose = plain(0xb9b4a6, 0)
+    w.me.wire(f.at(0.40, 0.16, 0.2), f.at(0.62, 0.62, 0.03), 0.06, 0.016, 5, hose)
+    w.me.wire(f.at(0.30, 0.0, 0.12), f.at(0.36, -down, 0.03), 0.0, 0.009, 4, hose)
+}
+
+/// A hung cloth: cw wide, ch long, moving in the wind. `pat` picks a sari pattern, 4 and up are plain dyes.
+pub fn World.cloth(mut w: World, a: m.V3, along: m.V3, cw: f32, ch: f32, pat: u32, tint: u32) {
+    let d = along.norm()
+    let n = d.cross(m.v(0.0, 1.0, 0.0)).norm()
+    let sari = pat < 4
+    let k = mesh.Mat { flags: if sari { mesh.CLOTH | mesh.DECAL } else { mesh.CLOTH }, wear: 0, scale: 1.0, ..mat(LINEN, tint) }
+    let nx: u32 = if w.far { 9 } else { 18 }
+    let ny: u32 = if w.far { 4 } else { 12 }
+    let base = w.me.v.len().to_u32()
+    let ph = w.rng.r(0.0, 6.0)
+    for j in 0..=ny {
+        let t = j.to_f32() / ny.to_f32()
+        for i in 0..=nx {
+            let s = i.to_f32() / nx.to_f32()
+            let fold = std.f32.sin(s * 15.0 + ph) * 0.035 + std.f32.sin(s * 34.0 + ph * 2.0) * 0.012
+            let slope = std.f32.cos(s * 15.0 + ph) * 0.52 / cw + std.f32.cos(s * 34.0 + ph * 2.0) * 0.40 / cw
+            let sag = -0.05 * 4.0 * s * (1.0 - s)
+            let p = a.mad(d, s * cw).mad(n, fold * (0.4 + t)).add(m.v(0.0, sag - t * ch, 0.0))
+            let u = if sari { 0.5 + pat.to_f32() * 0.125 + 0.004 + t * 0.117 } else { s * cw }
+            let v = if sari { 0.63 + (s * cw * 0.12).min(0.236) } else { t * ch }
+            w.me.vl(p, n.mad(d, -slope * (0.4 + t)).norm(), u, v, mesh.Mat { wind: t * 0.9 + 0.02, ..k }, 0.0)
+        }
+    }
+    for j in 0..ny {
+        for i in 0..nx {
+            let q = base + j * (nx + 1) + i
+            w.me.tri(q, q + nx + 1, q + nx + 2, k)
+            w.me.tri(q, q + nx + 2, q + 1, k)
+        }
+    }
+    if w.far { return }
+    // the end thrown over the line, and the pegs that hold it
+    let flap = w.rng.r(0.10, 0.34)
+    let back = w.me.v.len().to_u32()
+    for j in 0..3u32 { for i in 0..=nx {
+        let s = i.to_f32() / nx.to_f32()
+        let t = j.to_f32() * 0.5
+        let sag = -0.05 * 4.0 * s * (1.0 - s)
+        let fold = std.f32.sin(s * 15.0 + ph) * 0.014 * (0.4 + t)
+        let out = if j == 0 { 0.0f32 } else { 0.022 }
+        let p = a.mad(d, s * cw).mad(n, fold - out).add(m.v(0.0, sag + (if j == 0 { 0.004f32 } else { 0.0 }) - t * flap * (1.0 + 0.10 * std.f32.sin(s * 5.0 + ph)), 0.0))
+        w.me.vl(p, if j == 0 { m.v(0.0, 1.0, 0.0) } else { n.mul(-1.0) }, if sari { 0.505 + pat.to_f32() * 0.125 + t * 0.02 } else { s * cw }, if sari { 0.63 + (s * cw * 0.12).min(0.236) } else { t * flap }, mesh.Mat { wind: 0.02 + t * flap * 0.8, ..k }, 0.0)
+    } }
+    for j in 0..2u32 { for i in 0..nx {
+        let q = back + j * (nx + 1) + i
+        w.me.tri(q, q + nx + 2, q + nx + 1, k)
+        w.me.tri(q, q + 1, q + nx + 2, k)
+    } }
+    let peg = plain([0xd8b27au32, 0x3a78b0, 0xc83c34, 0x4b9a58][w.rng.n(4).to_u64()], mesh.GLOSS)
+    let np = (cw / 0.42).ceil().to_u32()
+    for i in 0..=np {
+        let s = 0.03 + 0.94 * i.to_f32() / np.to_f32()
+        let c = a.mad(d, s * cw).add(m.v(0.0, -0.20 * s * (1.0 - s), 0.0))
+        w.me.rod(c.add(m.v(0.0, 0.028, 0.0)), c.add(m.v(0.0, -0.045, 0.0)), 0.0055, 0.0075, 4, peg)
+    }
+}
+pub const DYES: [u32; 10] = [0xf2efe6, 0xb8362e, 0xe8b23a, 0x2f6f9f, 0xf0c9b8, 0x3f7d5a, 0x8a3b6b, 0xdadfe4, 0xd9772b, 0x4b5a86]
+/// Line of washing between two bamboo poles.
+pub fn World.washing(mut w: World, f: mesh.Fr, len: f32, h: f32, n: u32, long: f32) {
+    let pole = mat(PLANK, 0xcaa878)
+    for i in 0..2u32 {
+        let x = i.to_f32() * len
+        w.me.rod(f.at(x, 0.0, 0.0), f.at(x, h + 0.18, 0.0), 0.030, 0.024, 8, pole)
+        w.solid(f, x - 0.04, x + 0.04, 0.0, h, -0.04, 0.04, WOOD)
+        pole_foot(mut w.me, f.moved(x, 0.0, 0.0))
+    }
+    w.me.wire(f.at(0.0, h, 0.0), f.at(len, h, 0.0), 0.05, 0.004, 8, plain(0x50606a, 0))
+    let x = 0.18f32
+    for i in 0..n {
+        let cw = w.rng.r(0.6, 1.0)
+        let pat = w.rng.n(9)
+        if pat < 4 { cw = w.rng.r(1.0, 1.35) }
+        if x + cw > len - 0.1 { break }
+        let c = w.rng.n(10)
+        w.cloth(f.at(x, h, 0.0), f.r, cw, if pat < 4 { long } else { w.rng.r(0.55, 1.0) * long.min(1.0) }, pat, DYES[c.to_u64()])
+        x += cw + w.rng.r(0.05, 0.3)
+    }
+}
+/// Cement tin that holds a pole upright.
+pub fn pole_foot(mut me: mesh.Mesh, f: mesh.Fr) {
+    me.lathe(f, [0.14, 0.0, 0.14, 0.24, 0.135, 0.245, 0.0, 0.245], 14, mesh.Mat { wear: 160, reveal: RUST, ..metal(0x7f96a0) })
+}
+
+/// Rope cot. Doubles as a springboard.
+pub fn World.charpai(mut w: World, f: mesh.Fr, tint: u32) {
+    if w.folk.figs.len() > 0 { w.folk.thing(mut w.me, folk.COT, f.turn(1), 1.05, shade(tint, 1.35), 0, 0.0, 0.0) }
+    w.solid(f, -0.47, 0.47, 0.0, 0.43, -0.97, 0.97, BOUNCE)
+}
+
+/// Column stubs left for the floor that will be added one day.
+pub fn World.rebar(mut w: World, f: mesh.Fr, h: f32) {
+    let c = mat(CONC, 0xb4aea2)
+    w.me.cbox(f, -0.15, 0.15, 0.0, h, -0.15, 0.15, 0.01, c)
+    w.solid(f, -0.15, 0.15, 0.0, h, -0.15, 0.15, STONE)
+    let k = mat(RUST, 0x9a6a4a)
+    for q in 0..6u32 {
+        let x = -0.10 + 0.10 * (q % 3).to_f32()
+        let z = if q < 3 { -0.09f32 } else { 0.09 }
+        let l = w.rng.r(0.5, 0.95)
+        w.me.rod(f.at(x, h, z), f.at(x + w.rng.r(-0.12, 0.12), h + l, z + w.rng.r(-0.12, 0.12)), 0.009, 0.009, 5, k)
+    }
+}
+
+/// Leaf card: `p` is the stem end, `d` the growth direction. Tiles 0..7 of the foliage atlas (4 x 2).
+pub fn World.leaf(mut w: World, p: m.V3, d: m.V3, side: m.V3, size: f32, tile: u32, c: m.V3, tint: u32, wind: f32) {
+    let k = mesh.Mat { flags: mesh.FOLIAGE, wear: 0, layer: FLAT, tint: m.hex(tint), wind }
+    let u0 = (tile & 3).to_f32() * 0.25 + 0.003
+    let v0 = (tile >> 2).to_f32() * 0.5 + 0.006
+    let a = side.norm().mul(size)
+    let b = d.norm().mul(size)
+    let q = p.mad(a, -0.5)
+    // normals point away from the crown's centre so that the whole crown shades as one soft volume
+    let i0 = w.me.vl(q, q.sub(c).norm(), u0, v0 + 0.488, k, 0.0)
+    let i1 = w.me.vl(q.add(a), q.add(a).sub(c).norm(), u0 + 0.244, v0 + 0.488, k, 0.0)
+    let i2 = w.me.vl(q.add(a).add(b), q.add(a).add(b).sub(c).norm(), u0 + 0.244, v0, k, 0.0)
+    let i3 = w.me.vl(q.add(b), q.add(b).sub(c).norm(), u0, v0, k, 0.0)
+    w.me.tri(i0, i1, i2, k)
+    w.me.tri(i0, i2, i3, k)
+}
+
+/// Potted plant: clay pot or oil tin with a real spray of leaves.
+pub fn World.plant(mut w: World, f: mesh.Fr, s: f32) {
+    let k = w.rng.n(3)
+    if k == 0 { w.me.lathe(f, [0.11 * s, 0.0, 0.12 * s, 0.26 * s, 0.11 * s, 0.26 * s, 0.0, 0.23 * s], 14, mesh.Mat { wear: 120, reveal: RUST, ..metal(DYES[w.rng.n(10).to_u64()]) }) } else { w.prop(5, f, 1.15 * s, 0xffffff) }
+    let tile: u32 = if k == 1 { 6 } else if w.rng.chance(0.5) { 4 } else { 1 }
+    let c = f.at(0.0, 0.25 * s, 0.0)
+    let n = 5 + w.rng.n(3)
+    for i in 0..n {
+        let a = i.to_f32() / n.to_f32() * 6.28 + w.rng.r(0.0, 0.6)
+        let d = m.v(std.f32.cos(a) * 0.62, w.rng.r(0.7, 1.3), std.f32.sin(a) * 0.62)
+        w.leaf(f.at(0.0, 0.2 * s, 0.0), d, m.v(-std.f32.sin(a), 0.0, std.f32.cos(a)), w.rng.r(0.42, 0.66) * s, tile, c, 0xd8e8c0, 0.25)
+    }
+}
+
+/// Broadleaf street tree. A bent trunk forks into limbs, each limb carries a lobe of foliage, and every
+/// lobe is filled with twig-and-leaf cards that face outwards, sparser underneath so sky shows through.
+pub fn World.tree(mut w: World, p: m.V3, h: f32, spread: f32, tile: u32, lod: u32) {
+    if lod == 0 && w.folk.figs.len() > 0 {
+        // close by, a scanned banyan, roots and all
+        w.folk.thing(mut w.me, folk.BANYAN, mesh.Fr.yaw(p, w.rng.r(0.0, 6.28)), h / 11.0, [0xffffffu32, 0xf0f4d8, 0xe4f0e0][w.rng.n(3).to_u64()], 0, 0.0, 0.0)
+        return
+    }
+    let bark = mesh.Mat { wear: 0, ..mat(BARK, 0xa89c8c) }
+    let near = lod == 0
+    let r0 = 0.10 + h * 0.013
+    let mid = p.add(m.v(w.rng.r(-0.35, 0.35), h * 0.20, w.rng.r(-0.35, 0.35)))
+    let top = mid.add(m.v(w.rng.r(-0.6, 0.6), h * 0.17, w.rng.r(-0.6, 0.6)))
+    w.me.rod(p.add(m.v(0.0, -0.1, 0.0)), mid, r0 * 1.25, r0, if near { 11 } else { 6 }, bark)
+    w.me.rod(mid, top, r0, r0 * 0.82, if near { 11 } else { 6 }, bark)
+    let c = p.add(m.v(0.0, h * 0.60, 0.0))
+    let nb: u32 = if near { 11 } else if lod == 1 { 9 } else { 6 }
+    let greens = [0xc8d2b4u32, 0xb4c49c, 0xd2d6b0, 0xa6b892]
+    for i in 0..nb {
+        let a = i.to_f32() * 2.399 + w.rng.r(-0.35, 0.35)
+        let k = (i.to_f32() + 0.5) / nb.to_f32()
+        // lower limbs reach out, upper ones climb
+        let y = -0.12 + 1.02 * k
+        let rad = (1.0 - (k - 0.28) * (k - 0.28) * 1.35).max(0.12) * w.rng.r(0.62, 0.92)
+        let e = m.v(p.x + std.f32.cos(a) * spread * rad, p.y + h * (0.44 + 0.46 * y), p.z + std.f32.sin(a) * spread * rad)
+        let from = if k < 0.5 { mid.lerp(top, 0.6 + 0.8 * k) } else { top }
+        let el = from.lerp(e, 0.5).add(m.v(w.rng.r(-0.3, 0.3), h * 0.035, w.rng.r(-0.3, 0.3)))
+        w.me.rod(from, el, r0 * 0.52, r0 * 0.34, if near { 7 } else { 4 }, bark)
+        w.me.rod(el, e, r0 * 0.34, r0 * 0.16, if near { 6 } else { 4 }, bark)
+        let lobe = spread * w.rng.r(0.36, 0.50) * (1.12 - 0.35 * k)
+        let nl: u32 = if near { 74 } else if lod == 1 { 60 } else { 12 }
+        // its leaves are drawn by lot apart from everything else, so that their number moves nothing that is built later
+        let lot = m.Rng { s: w.rng.s ^ (0x9e37 + i) }
+        let was: u32 = if near { 74 } else if lod == 1 { 34 } else { 12 }
+        for _ in 0..was * 13 { let _ = w.rng.f() }
+        for j in 0..nl {
+            // points on a flattened ball, few of them on the underside
+            let o = m.v(lot.r(-1.0, 1.0), lot.r(-0.62, 1.0), lot.r(-1.0, 1.0)).norm()
+            let d = lobe * (0.50 + 0.50 * lot.f().sqrt())
+            let q = e.add(m.v(o.x * d, o.y * d * 0.72, o.z * d))
+            let g = o.mul(0.8).mad(q.sub(c).norm(), 0.45).add(m.v(lot.r(-0.5, 0.5), lot.r(-0.25, 0.45), lot.r(-0.5, 0.5))).norm()
+            let sz = if near { lot.r(0.85, 1.35) } else if lod == 1 { lot.r(0.90, 1.40) } else { lot.r(2.2, 3.2) }
+            let sd = g.cross(m.v(lot.r(-1.0, 1.0), lot.r(-1.0, 1.0), lot.r(-1.0, 1.0)))
+            if near && j % 9 == 0 { w.me.rod(e, q, r0 * 0.12, 0.010, 4, bark) }
+            w.leaf(q.mad(g, -0.45 * sz), g, sd, sz, tile + lot.n(2), e.lerp(c, 0.45).add(m.v(0.0, -lobe * 0.4, 0.0)), greens[lot.n(4).to_u64()], 0.35)
+        }
+    }
+}
+
+/// Coconut palm: a tall one with its younger neighbour.
+pub fn World.palm(mut w: World, p: m.V3, h: f32) {
+    if w.folk.figs.len() > 0 { w.folk.thing(mut w.me, folk.PALMS, mesh.Fr.yaw(p, w.rng.r(0.0, 6.28)), h * 0.088, 0xffffff, 0, 0.0, 0.0) }
+}
+
+/// Where a line that leaves `p` sideways (s = 1 or -1 along x) is made fast: the first house front that is high enough, else a pole near by.
+/// Below the ground when there is nothing to hold it, and then it must not be strung.
+pub fn World.tie(w: World, p: m.V3, s: f32) -> m.V3 {
+    let best = m.v(0.0, -1.0, 0.0)
+    let d: f32 = 26.0
+    for l in w.lots {
+        if p.z < l.z0 + 0.3 || p.z > l.z1 - 0.3 || l.y < 3.9 { continue }
+        let x = if s > 0.0 { l.x0 } else { l.x1 }
+        let e = (x - p.x) * s
+        if e > 2.0 && e < d { d = e
+            best = m.v(x, p.y.min(l.y - 0.3), p.z) }
+    }
+    if best.y > 0.0 { return best }
+    d = 9.0
+    for q in w.poles {
+        let e = (q.z - p.z).abs()
+        if (q.x - p.x) * s > 1.0 && e < d { d = e
+            best = m.v(q.x, p.y.min(6.9), q.z) }
+    }
+    best
+}
+/// Festoon bulbs on a sagging cable.
+pub fn World.bulbs(mut w: World, a: m.V3, b: m.V3, sag: f32, n: u32) {
+    w.me.wire(a, b, sag, 0.006, 14, plain(0x18181a, 0))
+    let cols = [0xffc36bu32, 0xffe0a8, 0xff9a4d, 0xffd28a]
+    for i in 1..n {
+        let t = i.to_f32() / n.to_f32()
+        let p = a.lerp(b, t)
+        p.y -= sag * 4.0 * t * (1.0 - t) + 0.07
+        w.me.lathe(mesh.Fr.yaw(p, 0.0), [0.001, -0.035, 0.026, -0.02, 0.030, 0.0, 0.016, 0.035, 0.014, 0.06, 0.001, 0.062], 7, mat(EMIT, cols[(i & 3).to_u64()]))
+    }
+}
+/// Paper bunting: triangles on a string.
+pub fn World.bunting(mut w: World, a: m.V3, b: m.V3, sag: f32) {
+    w.me.wire(a, b, sag, 0.004, 14, plain(0xd8d2c0, 0))
+    let l = b.sub(a).len()
+    let d = b.sub(a).norm()
+    let n = (l / 0.24).to_u32()
+    let nn = d.cross(m.v(0.0, 1.0, 0.0)).norm()
+    let cols = [0xd8322au32, 0xf2b418, 0x1f8f55, 0x1f62b0, 0xe8e2d2, 0xd84a92]
+    for i in 1..n {
+        let t = i.to_f32() / n.to_f32()
+        let p = a.lerp(b, t)
+        p.y -= sag * 4.0 * t * (1.0 - t)
+        let k = mesh.Mat { wear: 0, scale: 1.0, ..mesh.Mat { flags: mesh.CLOTH, ..mat(LINEN, cols[(i % 6).to_u64()]) } }
+        let i0 = w.me.vl(p.mad(d, -0.075), nn, 0.0, 0.0, k, 0.0)
+        let i1 = w.me.vl(p.add(m.v(0.0, -0.17, 0.0)), nn, 0.1, 0.3, mesh.Mat { wind: 0.5, ..k }, 0.0)
+        let i2 = w.me.vl(p.mad(d, 0.075), nn, 0.2, 0.0, k, 0.0)
+        w.me.tri(i0, i1, i2, k)
+    }
+}

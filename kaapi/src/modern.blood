@@ -1,0 +1,199 @@
+/// What has been built along the ring road since the companies came: glass over aluminium, panelled fronts with ribbon windows,
+/// blocks of flats with their balconies, and the big lit boards of the shops below.
+namespace modern
+
+const PANELS: [u32; 12] = [0xc4c8ca, 0x8a9096, 0xe4e2dc, 0x5a6068, 0xb8a890, 0xa83c30, 0x3a5a80, 0xd8d4cc, 0xc87838, 0x747a7e, 0xe8e6e0, 0x4a7060]
+const GLASSES: [u32; 6] = [0x24343c, 0x1c2c3a, 0x2c3830, 0x3a3028, 0x20282e, 0x2a4048]
+
+fn alu(c: u32) -> mesh.Mat { mesh.Mat { wear: 24, reveal: kit.DIRTY, ..kit.metal(c) } }
+
+/// A wall of glass between x0 and x1, y0 and y1, in `nx` by `ny` panes, none of them hung quite true. `on`: how likely a pane has light behind it.
+fn panes(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, nx: u32, ny: u32, c: u32, on: f32, lod: u32, mut r: m.Rng) {
+    let a = (x1 - x0) / nx.to_f32()
+    let b = (y1 - y0) / ny.to_f32()
+    for j in 0..ny { for i in 0..nx {
+        let g = f.moved(x0 + a * i.to_f32(), y0 + b * j.to_f32(), 0.0)
+        let t = if lod < 2 { r.r(-0.006, 0.006) } else { 0.0 }
+        let e = if lod < 2 { r.r(-0.006, 0.006) } else { 0.0 }
+        let k = mesh.Mat { flags: mesh.GLASS | mesh.GLOSS, wear: 0, dens: 0.4, ..kit.mat(kit.FLAT, c) }
+        w.me.quad(g.o, f.r.mul(a).mad(f.n, t * a), f.u.mul(b).mad(f.n, e * b), k)
+        // blinds let down to different heights, and rooms with the light on
+        if lod < 2 && r.chance(on) {
+            let cool = r.chance(0.7)
+            let h = b * r.r(0.10, 0.16)
+            for q in 0..2u32 { let y = b * (0.72 + 0.17 * q.to_f32())
+                w.me.panel(g, a * 0.12, y, a * 0.88, y + h * 0.28, 0.008, kit.mat(kit.EMIT, if cool { 0x59646b } else { 0x6b5030 })) }
+        } else if lod < 2 && r.chance(0.25) { w.me.panel(g, 0.04, b * r.r(0.35, 0.8), a - 0.04, b, 0.007, mesh.Mat { wear: 30, reveal: kit.DIRTY, dens: 0.4, ..kit.mat(kit.LINEN, 0x9a9890) }) }
+    } }
+}
+/// Uprights and rails in front of them.
+fn mullions(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, nx: u32, ny: u32, k: mesh.Mat, lod: u32) {
+    let d: f32 = if lod == 0 { 0.07 } else { 0.05 }
+    let q = mesh.Mat { dens: 0.3, ..k }
+    for i in 0..=nx { let x = x0 + (x1 - x0) * i.to_f32() / nx.to_f32()
+        w.me.box(f, x - 0.028, x + 0.028, y0, y1, 0.0, d, q, mesh.PZ | mesh.PX | mesh.NX) }
+    for j in 0..=ny { let y = y0 + (y1 - y0) * j.to_f32() / ny.to_f32()
+        w.me.box(f, x0, x1, y - 0.028, y + 0.028, 0.0, d - 0.01, q, mesh.PZ | mesh.PY | mesh.NY) }
+}
+/// Sheets of cladding with a dark joint between them.
+fn cladding(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, c: u32, lod: u32, mut r: m.Rng) {
+    if x1 - x0 < 0.05 || y1 - y0 < 0.05 { return }
+    let base = mesh.Mat { wear: 36, reveal: kit.DIRTY, flags: mesh.GLOSS, ..kit.mat(kit.SMOOTH, c) }
+    if lod > 1 { w.me.panel(f, x0, y0, x1, y1, 0.0, base)
+        return }
+    let nx = ((x1 - x0) / 1.22).round().max(1.0)
+    let ny = ((y1 - y0) / 1.3).round().max(1.0)
+    w.me.panel(f, x0, y0, x1, y1, 0.0, kit.plain(0x1c1c1c, 0))
+    let a = (x1 - x0) / nx
+    let b = (y1 - y0) / ny
+    for i in 0..nx.to_u32() { for j in 0..ny.to_u32() {
+        // sheets from another batch
+        let k = mesh.Mat { tint: m.shade(m.hex(c), r.r(0.93, 1.04)), dens: 0.6, ..base }
+        w.me.panel(f, x0 + a * i.to_f32() + 0.008, y0 + b * j.to_f32() + 0.008, x0 + a * (i.to_f32() + 1.0) - 0.008, y0 + b * (j.to_f32() + 1.0) - 0.008, 0.012, k)
+    } }
+}
+
+/// The lit box over a shop: panel, the board's picture, and a row of lamps shining on it.
+pub fn lightbox(mut w: kit.World, f: mesh.Fr, wid: f32, pick: u32, lod: u32, mut r: m.Rng) {
+    let h = wid * 0.1953
+    front.board(mut w, f.moved(0.0, 0.0, 0.22), wid, pick)
+    w.me.box(f, -0.04, wid + 0.04, -0.04, h + 0.04, 0.0, 0.17, alu(0x3a3c40), mesh.PX | mesh.NX | mesh.PY | mesh.NY)
+    if lod > 0 { return }
+    let n = (wid / 1.1).round().max(1.0)
+    for i in 0..n.to_u32() {
+        let x = wid * (i.to_f32() + 0.5) / n
+        w.me.rod(f.at(x, h + 0.02, 0.17), f.at(x, h + 0.16, 0.62), 0.008, 0.008, 4, alu(0x2a2c30))
+        w.me.cbox(f, x - 0.09, x + 0.09, h + 0.09, h + 0.16, 0.56, 0.66, 0.01, alu(0x2a2c30))
+        w.me.box(f, x - 0.07, x + 0.07, h + 0.084, h + 0.09, 0.57, 0.65, kit.mat(kit.EMIT, 0xfff2d8), mesh.NY)
+    }
+    w.lamps.push(kit.Lamp { p: f.at(wid * 0.1, h + 0.08, 0.60), a: f.r.mul(wid * 0.8), e: m.v(2.4, 2.2, 1.7).mul(r.r(0.6, 1.0)) })
+}
+
+/// Ground floor with showrooms behind plate glass, two or three steps up from the footpath.
+fn showroom(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, c: u32, lod: u32, mut r: m.Rng) {
+    let nb = (wid / 6.0).round().max(1.0)
+    let bay = wid / nb
+    let sill: f32 = 0.42
+    let head = h - 1.35
+    for b in 0..nb.to_u32() {
+        let x = bay * b.to_f32()
+        let g = f.moved(x, 0.0, 0.0)
+        w.me.box(g, 0.0, 0.42, 0.0, head, -0.4, 0.06, mesh.Mat { g0: 0.4, wear: 30, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) }, mesh.PZ | mesh.PX | mesh.NX)
+        if b + 1 == nb.to_u32() { w.me.box(g, bay - 0.42, bay, 0.0, head, -0.4, 0.06, mesh.Mat { g0: 0.4, wear: 30, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) }, mesh.PZ | mesh.PX | mesh.NX) }
+        // the steps, granite, along the whole of it
+        for i in 0..3u32 { let y = sill - 0.14 * i.to_f32()
+            w.me.box(g, 0.0, bay, 0.0, y, 0.0, 0.1 + 0.30 * i.to_f32(), mesh.Mat { wear: 60, reveal: kit.DIRTY, dens: 0.6, ..kit.mat(kit.MOSAIC, 0x6a6460) }, mesh.PZ | mesh.PY | mesh.PX | mesh.NX) }
+        let x0 = 0.42f32
+        let x1 = if b + 1 == nb.to_u32() { bay - 0.42 } else { bay }
+        if lod < 2 { front.room(mut w, g, x0, x1, sill, head, 2.6, joinery.SHOP_CLOTH + r.n(6), lod, mut r) } else { front.card(mut w, g.moved(x0, sill, 0.01), joinery.SHOP_CLOTH + r.n(6), x1 - x0, head - sill, 0xffffff, true) }
+        // frames, and a door left open in the middle
+        let n = ((x1 - x0) / 1.25).round().max(2.0).to_u32()
+        let k = alu(0x9aa0a4)
+        for i in 0..=n { let e = x0 + (x1 - x0) * i.to_f32() / n.to_f32()
+            w.me.box(g, e - 0.025, e + 0.025, sill, head, -0.05, 0.03, mesh.Mat { dens: 0.4, ..k }, mesh.PZ | mesh.PX | mesh.NX) }
+        w.me.box(g, x0, x1, 2.62, 2.68, -0.05, 0.03, k, mesh.PZ | mesh.PY | mesh.NY)
+        if lod < 2 && r.chance(0.8) { let bw = ((x1 - x0) - 0.2).min((h - head + 0.1) / 0.1953)
+            lightbox(mut w, g.moved((x0 + x1 - bw) * 0.5, head + 0.10, 0.0), bw, r.n(front.BOARDS), lod, mut r) } else { front.board(mut w, g.moved(x0 + 0.1, head + 0.1, 0.1), ((x1 - x0) - 0.2).min(5.4), r.n(front.BOARDS)) }
+    }
+    cladding(mut w, f, 0.0, wid, head, h, c, lod, mut r)
+}
+
+/// One street side. `how`: 0 glass, 1 ribbons, 2 flats.
+fn side(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, how: u32, shops: bool, c: u32, gl: u32, s: city.Style, lod: u32, mut r: m.Rng) {
+    let g = 0.0f32
+    if shops && top > 6.0 && wid > 3.5 {
+        if how < 2 && r.chance(0.7) { g = 4.6
+            showroom(mut w, f, wid, g, c, lod, mut r) } else { g = 3.45
+            front.shops(mut w, f, wid, g, top, s, lod, mut r) }
+    }
+    if how == 2 { front.storeys(mut w, f, wid, g, top, s, lod, mut r)
+        return }
+    let n = ((top - g) / 3.7).round().max(1.0)
+    let h = (top - g) / n
+    let rim = (wid * 0.07).clamp(0.5, 1.4)
+    let k = alu(if how == 0 { 0x8c9498 } else { 0xb8bcc0 })
+    if how == 0 {
+        // a frame of cladding round one sheet of glass, the floors showing as bands in it
+        cladding(mut w, f, 0.0, rim, g, top, c, lod, mut r)
+        cladding(mut w, f, wid - rim, wid, g, top, c, lod, mut r)
+        cladding(mut w, f, rim, wid - rim, top - 0.9, top, c, lod, mut r)
+        let y1 = top - 0.9
+        let nx = ((wid - rim * 2.0) / 1.45).round().max(1.0).to_u32()
+        let q = if lod < 2 { f.moved(0.0, 0.0, -0.10) } else { f }
+        for i in 0..n.to_u32() {
+            let a = g + h * i.to_f32()
+            let e = (a + h).min(y1)
+            panes(mut w, q, rim, wid - rim, a, a + 0.85, nx, 1, m.shade(gl, 0.75), 0.0, lod, mut r)
+            panes(mut w, q, rim, wid - rim, a + 0.85, e, nx, 1, gl, 0.42, lod, mut r)
+            if lod < 2 { mullions(mut w, q, rim, wid - rim, a, e, nx, 1, k, lod)
+                w.me.box(q, rim, wid - rim, a + 0.82, a + 0.88, 0.0, 0.04, mesh.Mat { dens: 0.3, ..k }, mesh.PZ | mesh.PY | mesh.NY) }
+        }
+        if lod < 2 { for x in [rim, wid - rim] { w.me.quad(f.at(x, g, if x == rim { 0.0 } else { -0.10 }), f.n.mul(if x == rim { -0.10 } else { 0.10 }), f.u.mul(y1 - g), k) }
+            w.me.quad(f.at(rim, y1, -0.10), f.r.mul(wid - rim * 2.0), f.n.mul(0.10), k) }
+    } else {
+        for i in 0..n.to_u32() {
+            let a = g + h * i.to_f32()
+            cladding(mut w, f, 0.0, wid, a, a + 1.05, c, lod, mut r)
+            cladding(mut w, f, 0.0, wid, a + 2.75, a + h, c, lod, mut r)
+            let nx = ((wid - rim * 2.0) / 1.3).round().max(1.0).to_u32()
+            cladding(mut w, f, 0.0, rim, a + 1.05, a + 2.75, c, lod, mut r)
+            cladding(mut w, f, wid - rim, wid, a + 1.05, a + 2.75, c, lod, mut r)
+            let q = if lod < 2 { f.moved(0.0, 0.0, -0.12) } else { f }
+            panes(mut w, q, rim, wid - rim, a + 1.05, a + 2.75, nx, 1, gl, 0.45, lod, mut r)
+            if lod < 2 {
+                mullions(mut w, q, rim, wid - rim, a + 1.05, a + 2.75, nx, 1, k, lod)
+                w.me.quad(f.at(rim, a + 1.05, 0.0), f.r.mul(wid - rim * 2.0), f.n.mul(-0.12), k)
+                w.me.quad(f.at(rim, a + 2.75, -0.12), f.r.mul(wid - rim * 2.0), f.n.mul(0.12), k)
+                // a shade over each strip
+                w.me.box(f, rim - 0.1, wid - rim + 0.1, a + 2.72, a + 2.80, 0.0, 0.42, mesh.Mat { dens: 0.4, ..k }, mesh.ALL)
+                // and compressors for whoever rents only half a floor
+                for j in 0..(wid / 5.0).to_u32() { if r.chance(0.5) { w.prop(1, f.moved(rim + 1.0 + 5.0 * j.to_f32() + r.r(0.0, 2.0), a + 0.30, 0.30), 0.52, 0xf4f1ea) } }
+            }
+        }
+    }
+    // a tall sign up one corner for everybody who is stuck in the traffic
+    if lod < 2 && top - g > 9.0 && r.chance(0.6) {
+        let hh = (top - g - 2.0).min(8.0)
+        front.blade(mut w, f.moved(if r.chance(0.5) { rim * 0.5 } else { wid - rim * 0.5 }, top - hh - 0.8, 0.0), hh / 6.0, hh, r.n(4))
+    }
+    if lod < 2 { w.me.box(f, 0.0, wid, top - 0.10, top - 0.02, 0.0, 0.14, mesh.Mat { dens: 0.4, ..k }, mesh.PZ | mesh.PY | mesh.NY) }
+}
+
+/// One of the newer buildings, with the same meaning of `sides` and `shops` as city.building.
+pub fn house(mut w: kit.World, l: city.Lot, lod: u32, sides: u32, shops: u32, s: city.Style, mut r: m.Rng) {
+    w.lots.push(l)
+    let keep = w.me.dens
+    w.me.dens = keep * [1.0f32, 0.5, 0.22, 0.12][lod.to_u64()]
+    let wx = l.x1 - l.x0
+    let wz = l.z1 - l.z0
+    let b = mesh.Fr.yaw(m.v(l.x0, 0.0, l.z1), 0.0)
+    let q = r.f()
+    let big = wx * wz > 220.0
+    let how: u32 = if q < (if big { 0.34 } else { 0.10 }) { 0 } else if q < (if big { 0.66 } else { 0.34 }) { 1 } else { 2 }
+    let c = PANELS[r.n(12).to_u64()]
+    let gl = GLASSES[r.n(6).to_u64()]
+    let k = city.Style { shade: r.chance(0.5), gap: r.r(0.9, 1.4), ..s }
+    for i in 0..4u32 {
+        let kind = (sides >> (i * 2)) & 3
+        if kind == 3 { continue }
+        let f = match i { 0 => b, 1 => b.moved(wx, 0.0, 0.0).turn(1), 2 => b.moved(wx, 0.0, -wz).turn(2), _ => b.moved(0.0, 0.0, -wz).turn(3) }
+        let wid = if (i & 1) == 0 { wx } else { wz }
+        let st = (shops >> (i * 2)) & 3
+        if kind > 0 { city.bare(mut w, f, wid, l.y, kind, lod)
+            continue }
+        // the show is for the road; round the corner it is an ordinary house
+        if st > 0 { side(mut w, f, wid, l.y, how, true, c, gl, k, lod, mut r) } else { front.storeys(mut w, f, wid, 0.0, l.y, k, lod, mut r)
+            if lod < 2 { front.plumbing(mut w, f, wid, l.y, lod, mut r) } }
+    }
+    if lod < 2 { w.cols.push(kit.Col { lo: m.v(l.x0, -1.0, l.z0), hi: m.v(l.x1, l.y, l.z1), kind: kit.STONE }) }
+    city.slab(mut w, l, if r.chance(0.6) { kit.ROOF } else { kit.CRACK }, [0xd2ccc0u32, 0xc4beb2, 0xb8b4aa][r.n(3).to_u64()])
+    city.crown(mut w, l, lod, if how == 2 { s.wall } else { mesh.Mat { wear: 36, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, c) } }, r.r(0.9, 1.25))
+    city.clutter(mut w, l, s, lod, mut r)
+    // up here is where the money for the house comes from: a hoarding over the road, or an operator's mast
+    if lod < 2 && wx > 9.0 && wz > 9.0 {
+        if r.chance(0.35) { let g = m.v(l.x1 - 0.7, l.y, l.z1 - 1.0)
+            if l.x0 < 0.0 { town.hoarding(mut w, g, m.v(0.0, 0.0, -1.0), (wz - 2.0).min(14.0), 5.4, r.n(4)) } else { town.hoarding(mut w, m.v(l.x0 + 0.7, l.y, l.z0 + 1.0), m.v(0.0, 0.0, 1.0), (wz - 2.0).min(14.0), 5.4, r.n(4)) } }
+        for i in 0..r.n(5) { town.heater(mut w, mesh.Fr.yaw(m.v(l.x0 + 2.2 + 2.2 * i.to_f32(), l.y, (l.z0 + l.z1) * 0.5 + r.r(-2.0, 2.0)), 0.0)) }
+    }
+    w.me.dens = keep
+}

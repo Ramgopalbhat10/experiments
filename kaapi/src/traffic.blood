@@ -1,0 +1,328 @@
+/// Wheels on the ring road, bumper to bumper: every lane a queue in which each keeps what it can to the one in front.
+namespace traffic
+
+pub const PARKED: u32 = 0
+pub const LANE: u32 = 1         // in one of the queues
+pub const DOWN: u32 = 4         // on its side in the road
+pub const COW: u32 = 6
+
+@derive(Copy)
+pub struct Car {
+    pub fig: u32, pub how: u32, pub tint: u32 = 0xffffff, pub now: m.V3, pub face: f32
+    pub r: f32 = 0.95, pub half: f32 = 0.55     // as wide as a circle of this radius, which slides this far fore and aft
+    pub v: f32 = 0.0, pub top: f32 = 0.0, pub acc: f32 = 0.0, pub steer: f32 = 0.0, pub spin: f32 = 0.0
+    pub t: f32 = 0.0, pub hit: f32 = 0.0, pub wait: f32 = 0.0
+    pub roll: f32 = 0.0, pub rv: f32 = 0.0, pub pitch: f32 = 0.0, pub pv: f32 = 0.0, pub heave: f32 = 0.0, pub hv: f32 = 0.0
+    pub free: f32 = 30.0        // road clear ahead
+    pub lane: u32 = 0, pub s: f32 = 0.0, pub off: f32 = 0.0, pub gap: f32 = 1.5     // which queue, how far along it, how much to one side of it, how close it creeps up
+    pub ahead: u32 = 0          // the one in front, counted from 1
+    pub foot: f32 = 0.0         // how hard the brake is on
+}
+/// Where people go on it, seen from the ground under its middle: hips, grips and pegs (mirrored left and right), and the steering head.
+@derive(Copy)
+pub struct Saddle { pub hip: m.V3, pub hip2: m.V3, pub bar: m.V3, pub peg: m.V3, pub peg2: m.V3, pub head: f32, pub base: f32, pub wheel: f32 }
+
+pub fn two(fig: u32) -> bool { match fig { folk.BIKE | folk.SPORT | folk.SCOOTER | folk.CYCLE => true, _ => false } }
+pub fn saddle(fig: u32) -> Saddle {
+    match fig {
+        folk.AUTO => Saddle { hip: m.v(0.0, 0.78, 0.08), hip2: m.v(0.24, 0.755, -0.70), bar: m.v(0.335, 1.005, 0.575), peg: m.v(0.17, 0.42, 0.50), peg2: m.v(0.14, 0.42, -0.24), head: 0.66, base: 2.0, wheel: 0.205 },
+        folk.CAR => Saddle { hip: m.v(-0.33, 0.60, 0.05), hip2: m.v(0.33, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.27, wheel: 0.242 },
+        folk.HATCH => Saddle { hip: m.v(-0.33, 0.60, 0.05), hip2: m.v(0.33, 0.60, 0.05), bar: m.v(-0.18, 0.95, 0.52), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 0.52, base: 2.345, wheel: 0.287 },
+        folk.GOODS => Saddle { hip: m.v(0.0, 0.70, 0.50), hip2: m.v(0.3, 0.70, 0.50), bar: m.v(0.30, 1.05, 0.95), peg: m.v(0.0, 0.0, 0.0), peg2: m.v(0.0, 0.0, 0.0), head: 1.2, base: 2.04, wheel: 0.273 },
+        folk.SCOOTER => Saddle { hip: m.v(0.0, 0.92, -0.14), hip2: m.v(0.0, 0.93, -0.46), bar: m.v(0.26, 1.00, 0.24), peg: m.v(0.12, 0.46, 0.17), peg2: m.v(0.20, 0.44, -0.24), head: 0.27, base: 1.25, wheel: 0.21 },
+        folk.CYCLE => Saddle { hip: m.v(0.0, 0.93, -0.22), hip2: m.v(0.0, 0.85, -0.62), bar: m.v(0.24, 0.97, 0.27), peg: m.v(0.11, 0.30, 0.02), peg2: m.v(0.18, 0.40, -0.50), head: 0.265, base: 1.116, wheel: 0.341 },
+        folk.SPORT => Saddle { hip: m.v(0.0, 1.00, -0.18), hip2: m.v(0.0, 1.11, -0.55), bar: m.v(0.30, 1.02, 0.39), peg: m.v(0.17, 0.46, -0.10), peg2: m.v(0.17, 0.58, -0.50), head: 0.32, base: 1.343, wheel: 0.317 },
+        _ => Saddle { hip: m.v(0.0, 0.87, -0.20), hip2: m.v(0.0, 0.90, -0.52), bar: m.v(0.29, 1.03, 0.27), peg: m.v(0.17, 0.41, 0.02), peg2: m.v(0.17, 0.47, -0.36), head: 0.30, base: 1.25, wheel: 0.29 },
+    }
+}
+
+/// How long and how wide it is, how high its lamps are and how far apart, and how far its two circles are from its middle.
+pub fn size(fig: u32) -> [f32; 5] {
+    match fig {
+        folk.AUTO => [2.65f32, 1.30, 0.86, 0.42, 0.70], folk.CAR => [3.10, 1.50, 0.70, 0.52, 0.90], folk.HATCH => [3.60, 1.50, 0.78, 0.55, 1.05], folk.GOODS => [3.80, 1.50, 0.80, 0.56, 1.10],
+        folk.SEDAN | folk.LOGAN => [4.35, 1.70, 0.68, 0.62, 1.35], folk.SWIFT | folk.JAZZ => [3.90, 1.70, 0.72, 0.60, 1.12], folk.SUV => [4.35, 1.82, 0.86, 0.66, 1.30], folk.SUV2 => [4.75, 1.86, 0.98, 0.70, 1.48],
+        folk.VAN => [6.20, 2.00, 0.92, 0.74, 2.15], folk.BUS => [11.4, 2.55, 0.86, 0.98, 4.45], folk.LORRY => [8.60, 2.45, 0.98, 0.92, 3.10], folk.DIGGER => [7.40, 2.30, 1.50, 0.50, 2.40],
+        folk.COW => [2.0, 0.6, 0.0, 0.0, 0.55], _ => [2.0, 0.7, 0.95, 0.0, 0.55],
+    }
+}
+pub fn put(mut v: Vec<Car>, fig: u32, how: u32, x: f32, z: f32, face: f32, top: f32) -> u32 {
+    let q = size(fig)
+    let r = if two(fig) { 0.42f32 } else if fig == folk.COW { 0.50 } else { q[1] * 0.5 + 0.02 }
+    v.push(Car { fig, how, tint: folk.paint(fig, v.len().to_u32()), now: m.v(x, road.level(x, z), z), face, top, v: top, r, half: q[4], t: x * 3.7 + z })
+    v.len().to_u32()
+}
+
+// ---------------------------------------------------------------- the queues
+
+const LONG: f32 = 1090.0            // from one end of what is driven to the other, where they come round again
+const NEAR_END: f32 = 330.0
+pub const LINES: u32 = 18
+/// Which way a queue goes: 1 north, away from the start, -1 south.
+pub fn way(l: u32) -> f32 { if l < 7 { 1.0 } else { -1.0 } }
+/// Where it is at `z`.
+pub fn at(l: u32, z: f32) -> f32 {
+    let into = std.f32.smoothstep(-230.0, -290.0, z)       // the two inner lanes swing over to the way down under the junction
+    let round = std.f32.smoothstep(-412.0, -446.0, z)      // and the service road round the station's yard
+    match l {
+        0 => -20.0,
+        1 => -17.0 + 10.0 * into,
+        2 => -14.1 + 10.8 * into,
+        3 => -18.6 + 0.3 * into,                                   // two-wheelers between the lanes, here and below
+        4 => -15.5 + 10.4 * into,
+        5 => -16.4 + 1.4 * into,                                   // what stays up beyond that
+        6 => -21.0,
+        7 => 2.7, 8 => 6.1, 9 => 9.5, 10 => 12.8,
+        11 => 4.4, 12 => 7.8, 13 => 11.15,
+        14 => 17.4 + 15.4 * round,
+        15 => 21.2 + 15.6 * round,
+        16 => 25.3 + 13.4 * round,
+        _ => 19.3 + 15.5 * round,
+    }
+}
+fn z_of(l: u32, s: f32) -> f32 { if way(l) > 0.0 { NEAR_END - s } else { NEAR_END - LONG + s } }
+/// Beyond this a queue does not get: somebody is lying in the road.
+const CLASH: f32 = -349.5
+fn stop(l: u32) -> f32 { if l == 14 || l == 15 || l == 17 { CLASH - NEAR_END + LONG } else if l == 10 { -318.4 - NEAR_END + LONG } else { 99999.0 } }
+
+/// Put something into queue `l`, its nose `s` metres along it. Everybody goes in from the front of the queue to the back.
+pub fn join(mut v: Vec<Car>, fig: u32, l: u32, s: f32, top: f32, off: f32) -> u32 {
+    let z = z_of(l, s)
+    let n = put(mut v, fig, LANE, at(l, z) + off, z, if way(l) > 0.0 { std.f32.PI } else { 0.0 }, top)
+    let c = v[(n - 1).to_u64()]
+    c.lane = l
+    c.s = s
+    c.off = off
+    c.v = 0.0
+    c.gap = 0.9 + 1.3 * m.unit(m.hash(n * 31 + 5))
+    v[(n - 1).to_u64()] = place(c)
+    n
+}
+/// Tell each one in the queues whom it is behind.
+pub fn line_up(mut v: Vec<Car>) {
+    for i in 0..v.len() { if v[i].how == LANE {
+        let c = v[i]
+        let best = 99999.0f32
+        for j in 0..v.len() { let o = v[j]
+            if j == i || o.how != LANE || o.lane != c.lane { continue }
+            let d = if o.s > c.s { o.s - c.s } else { o.s - c.s + LONG }
+            if d < best { best = d
+                c.ahead = j.to_u32() + 1 } }
+        v[i] = c
+    } }
+}
+/// From where it is along the queue to where it is in the world, and which way it points.
+fn place(c0: Car) -> Car {
+    let c = c0
+    let w = way(c.lane)
+    let z = z_of(c.lane, c.s)
+    // two-wheelers and autos never keep quite straight
+    let sway = c.off + (if two(c.fig) { 0.22f32 } else { 0.10 }) * std.f32.sin(c.s * 0.21 + c.t * 0.0) 
+    let x = at(c.lane, z) + sway
+    let x1 = at(c.lane, z - 1.0 * w) + c.off + (if two(c.fig) { 0.22f32 } else { 0.10 }) * std.f32.sin((c.s + 1.0) * 0.21)
+    let l = c.half * 0.8 + 0.3
+    let ya = road.level(x, z - l)
+    let yb = road.level(x, z + l)
+    let k = c.face
+    c.face = std.f32.atan2(x1 - x, -w)
+    if w > 0.0 && c.face < 0.0 { c.face += std.f32.TAU }
+    let _ = k
+    c.now = m.v(x, (ya + yb) * 0.5, z)
+    c.steer = m.wrap(std.f32.atan2(at(c.lane, z - 4.0 * w) - at(c.lane, z - 3.0 * w), -w) - std.f32.atan2(x1 - x, -w)).clamp(-0.5, 0.5) * 0.8
+    c
+}
+/// The slope of the road under it.
+fn slope(c: Car) -> f32 {
+    let f = std.f32.cos(c.face)
+    (road.level(c.now.x, c.now.z + f) - road.level(c.now.x, c.now.z - f)) * 0.5
+}
+
+/// The body of it on its wheels, as it leans, dips and bounces.
+pub fn frame(c: Car) -> mesh.Fr {
+    let f = mesh.Fr.yaw(c.now, c.face)
+    if c.how == DOWN { return mesh.Fr { o: f.at(0.0, 0.24, 0.0), r: f.r.mul(0.17).mad(f.u, 0.985), u: f.u.mul(0.17).mad(f.r, -0.985), n: f.n } }
+    // positive roll leans to its left
+    let sr = std.f32.sin(c.roll)
+    let cr = std.f32.cos(c.roll)
+    let u = f.u.mul(cr).mad(f.r, sr)
+    let r = f.r.mul(cr).mad(f.u, -sr)
+    let tilt = c.pitch + std.f32.atan(slope(c))
+    let sp = std.f32.sin(tilt)
+    let cp = std.f32.cos(tilt)
+    mesh.Fr { o: f.o.mad(f.u, c.heave), r, u: u.mul(cp).mad(f.n, sp), n: f.n.mul(cp).mad(u, -sp) }
+}
+
+
+/// One physics step. Returns 1 when the runner has gone into something, 2 when somebody leans on a horn.
+pub fn drive(mut v: Vec<Car>, who: Vec<crowd.Actor>, mut b: play.Body, dt: f32) -> u32 {
+    let what: u32 = 0
+    let _n = who.len()
+    let low = b.p.y < 1.6
+    for i in 0..v.len() {
+        let c = v[i]
+        let dx = b.p.x - c.now.x
+        let dz = b.p.z - c.now.z
+        c.t += dt
+        c.hit = (c.hit - dt).max(0.0)
+        let v0 = c.v
+        let mine = false
+        if c.how == LANE {
+            let q = size(c.fig)
+            let o = v[(c.ahead - 1).to_u64()]
+            let d = o.s - c.s
+            if d <= 0.0 { d += LONG }
+            c.free = d - (q[0] + size(o.fig)[0]) * 0.5
+            let vo = o.v
+            let e = stop(c.lane) - c.s - q[0] * 0.5
+            if e > -2.0 && e < c.free { c.free = e
+                vo = 0.0 }
+            // the runner, if they are in the way of it
+            if low && dx.abs() < c.r + 0.35 { let g = dz * (if way(c.lane) > 0.0 { -1.0 } else { 1.0 }) - q[0] * 0.5 - 0.3
+                if g > -0.6 && g < 9.0 && g < c.free { c.free = g
+                    vo = 0.0
+                    mine = true } }
+            // keep what can be braked in; everybody's idea of how fast this ought to go changes with the minute
+            let mood = 0.45 + 0.75 * m.noise(c.t * 0.05 + i.to_f32() * 7.3, i.to_f32() * 1.7)
+            let top = c.top * mood
+            let want = c.gap + (c.v * 0.85 + c.v * (c.v - vo) / 4.2).max(0.0)
+            let u = c.v / top.max(0.3)
+            let g = c.free.max(0.12)
+            c.acc = c.acc
+            let a = 1.7 * (1.0 - u * u * u - (want / g) * (want / g))
+            // nobody lets the clutch in for a hand's breadth
+            if c.v < 0.05 && c.free < c.gap + 0.8 { a = -1.0 }
+            c.v = (c.v + a.clamp(-6.5, 1.7) * dt).max(0.0)
+            c.s += c.v * dt
+            if c.s > LONG { c.s -= LONG }
+            c.foot += ((if a < -0.35 || c.v < 0.05 { 1.0f32 } else { 0.0 }) - c.foot) * m.ease(16.0, dt)
+            c = place(c)
+            c.spin += c.v / saddle(c.fig).wheel * dt
+            if mine && c.free < 3.5 && c.hit <= 0.0 && c.v < 2.5 { c.hit = 2.4
+                what = 2 }
+        }
+        let far = dx * dx + dz * dz
+        if far < 14400.0 && c.how != DOWN && c.how != COW {
+            // on its springs: nose down under the brake, over on the outside wheels, up and down with the road
+            let acc = (c.v - v0) / dt
+            c.acc += (acc - c.acc) * m.ease(12.0, dt)
+            let w = c.v * c.steer / saddle(c.fig).base
+            let side = w * c.v
+            let lean = if two(c.fig) { std.f32.atan(side / 9.81) } else { -side * 0.020 }
+            let rough = (m.noise(c.now.x * 1.9, c.now.z * 1.9) - 0.5) * 0.030 * (c.v * 0.5).min(1.0)
+            let tip = (m.noise(c.now.x * 1.3 + 40.0, c.now.z * 1.3) - 0.5) * 0.05 * (c.v * 0.5).min(1.0)
+            c.rv += ((lean + (if two(c.fig) { tip * 0.4 } else { tip }) - c.roll) * 110.0 - c.rv * (if two(c.fig) { 18.0 } else { 6.0 })) * dt
+            c.pv += ((-c.acc * 0.011 + tip * 0.3 - c.pitch) * 120.0 - c.pv * 7.0) * dt
+            c.hv += ((rough - c.heave) * 190.0 - c.hv * 9.0) * dt
+            c.roll += c.rv * dt
+            c.pitch += c.pv * dt
+            c.heave += c.hv * dt
+        }
+        if far < 60.0 && b.p.y < c.now.y + 1.15 && b.st != play.Move.Climb && b.st != play.Move.Down {
+            // long things are a circle drawn out fore and aft
+            let ex = dx
+            let ez = dz
+            let f = m.v(std.f32.sin(c.face), 0.0, std.f32.cos(c.face))
+            if c.how != DOWN { let along = (ex * f.x + ez * f.z).clamp(-c.half, c.half)
+                ex -= f.x * along
+                ez -= f.z * along }
+            let e = (ex * ex + ez * ez).sqrt()
+            let wide = c.r + 0.26
+            if e < wide && e > 0.01 {
+                let n = m.v(ex / e, 0.0, ez / e)
+                b.p = b.p.mad(n, (wide - e).min(4.0 * dt + 0.02))
+                let vn = b.v.x * n.x + b.v.z * n.z
+                if vn < 0.0 {
+                    b.v = b.v.mad(n, -vn)
+                    if vn < -2.0 && c.hit <= 0.0 {
+                        c.hit = 0.8
+                        // it rocks away from the blow
+                        let l = m.v(f.z, 0.0, -f.x)
+                        c.rv += vn * n.dot(l) * 0.16
+                        c.pv += vn * n.dot(f) * 0.05
+                        b.dipv -= 1.2
+                        b.bump = n.x * std.f32.cos(b.yaw) + n.z * std.f32.sin(b.yaw) + 0.01
+                        b.drive *= 0.5
+                        what = 1
+                    }
+                }
+            }
+        }
+        v[i] = c
+    }
+    what
+}
+
+pub fn show(mut me: mesh.Mesh, s: folk.Set, v: Vec<Car>, eye: m.V3, fwd: m.V3) {
+    if s.figs.len() == 0 { return }
+    let l = (fwd.x * fwd.x + fwd.z * fwd.z).max(0.01).sqrt()
+    let down = -fwd.y / l
+    for c in v {
+        let d = c.now.sub(eye)
+        let far = (d.x * d.x + d.z * d.z).sqrt()
+        let ahead = (d.x * fwd.x + d.z * fwd.z) / l
+        let side = (d.z * fwd.x - d.x * fwd.z) / l
+        let long = size(c.fig)[0] * 0.5
+        let wide = 3.0 + long + 1.35 * ahead.max(0.0)
+        if far > 420.0 || far > 4.0 + long && (ahead < -3.0 - long && down < 0.4 || side > wide || side < -wide - 8.0) { continue }
+        let f = frame(c)
+        let k = 1.0f32
+        // engines idle with a shiver, cows breathe
+        if c.how == COW { k = 1.0 + 0.006 * std.f32.sin(c.t * 1.6) } else if c.how != DOWN { f.o = f.o.mad(f.u, 0.0025 * std.f32.sin(c.t * 57.0)) }
+        let near = far - long
+        s.thing(mut me, c.fig, f, k, c.tint, if near < 11.0 * me.keen { 0 } else if near < 30.0 * me.keen { 1 } else if near < 85.0 * me.keen { 2 } else { 3 }, c.steer, c.spin)
+        if far < 45.0 { below(mut me, c, f) }
+        if c.how != COW && c.how != DOWN && c.fig != folk.CYCLE { lamps(mut me, c, f, eye, far) }
+    }
+}
+/// Head and tail lamps: small plates that light up, never let shrink to less than about a pixel.
+fn lamps(mut me: mesh.Mesh, c: Car, f: mesh.Fr, eye: m.V3, far: f32) {
+    let q = size(c.fig)
+    let front = eye.sub(f.o).dot(f.n) > 0.0
+    let n = if front { f.n } else { f.n.mul(-1.0) }
+    let r = if front { f.r } else { f.r.mul(-1.0) }
+    let z = q[0] * 0.5 + 0.02
+    let grow = (far * 0.0011).max(if front { 0.055 } else { 0.05 })
+    // at a standstill a good many put the lights out to spare the battery
+    let own = m.unit(m.hash((c.r * 900.0).to_u32() + (c.off * 1000.0 + 2000.0).to_u32() * 7 + c.lane * 77))
+    let bright = if front { if own < 0.16 { 0.0f32 } else { 0.55 + 0.45 * own } } else { 0.10 + 0.34 * c.foot }
+    if bright <= 0.0 || c.how == PARKED && own < 0.6 { return }
+    let tint = if front { m.hex(if own > 0.62 { 0xe8f0ff } else { 0xffe2b0 }) } else { m.hex(0xff1408) }
+    let k = mesh.Mat { tint: m.shade(tint, bright), ..kit.mat(kit.EMIT, 0xffffff) }
+    let one = two(c.fig) || c.fig == folk.AUTO && front
+    for i in 0..(if one { 1u32 } else { 2 }) {
+        let x = if one { 0.0f32 } else if i == 0 { -q[3] } else { q[3] }
+        let p = f.o.mad(f.u, q[2]).mad(r, x).mad(n, z)
+        let a = r.mul(grow * 2.0)
+        let b = f.u.mul(grow * (if front { 2.0 } else { 1.7 }))
+        me.quad(p.mad(a, -0.5).mad(b, -0.5), a, b, k)
+    }
+}
+
+/// The dark under a vehicle: its floor, and where each tyre stands.
+priv fn below(mut me: mesh.Mesh, c: Car, f: mesh.Fr) {
+    let z = f.n
+    if c.how == DOWN {
+        me.spot(c.now, z.mul(0.80), 0.34, 0.45, 0.10, 0.8)
+        return
+    }
+    if two(c.fig) {
+        let w = saddle(c.fig).base * 0.5
+        me.spot(c.now, z.mul(0.75), 0.13, 0.55, 0.22, 0.7)
+        for i in [-1.0f32, 1.0] { me.spot(c.now.mad(z, w * i), z.mul(0.10), 0.045, 0.35, 0.015, 0.95) }
+        return
+    }
+    if c.how == COW {
+        me.spot(c.now, z.mul(0.75), 0.24, 0.9, 0.75, 0.75)
+        for i in [-0.52f32, 0.48] { for j in [-0.13f32, 0.13] { me.spot(c.now.mad(z, i).mad(f.r, j), z.mul(0.07), 0.06, 0.3, 0.01, 0.9) } }
+        return
+    }
+    let (long, wide) = match c.fig { folk.AUTO => (1.22f32, 0.60f32), folk.CAR => (1.50f32, 0.70f32), folk.HATCH => (1.72f32, 0.74f32), folk.GOODS => (1.40f32, 0.70f32), _ => (size(c.fig)[0] * 0.47, size(c.fig)[1] * 0.47) }
+    me.spot(c.now, z.mul(long), wide, 0.95, 0.17, 0.97)
+    for i in [-0.64f32, 0.62] {
+        let row = [-0.86f32, 0.86]
+        for j in row {
+            let one = i > 0.0 && (c.fig == folk.AUTO || c.fig == folk.GOODS)
+            if one && j > 0.0 { continue }
+            me.spot(c.now.mad(z, long * i).mad(f.r, if one { 0.0 } else { wide * j }), z.mul(0.12), 0.075, 0.35, 0.012, 0.95)
+        }
+    }
+}

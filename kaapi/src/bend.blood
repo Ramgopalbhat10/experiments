@@ -1,0 +1,165 @@
+/// The ring road is not straight. Everything is laid out and played in the road's own measure, x metres to the right of its middle
+/// line and -z metres along it, and only what is seen is carried over to where it lies in the world.
+namespace bend
+
+const LAST: u32 = 175
+
+/// Where the middle line is at `z`, and how far it has turned to the right.
+pub fn at(z: f32) -> m.V3 {
+    let q = ((atlas.BEND_Z - z) / atlas.BEND_STEP).clamp(0.0, LAST.to_f32() - 0.001)
+    let i = q.floor()
+    let t = q - i
+    let o = i.to_u64() * 3
+    let x0 = atlas.BEND[o]
+    let z0 = atlas.BEND[o + 1]
+    let a0 = atlas.BEND[o + 2]
+    let x1 = atlas.BEND[o + 3]
+    let z1 = atlas.BEND[o + 4]
+    let a1 = atlas.BEND[o + 5]
+    let s = atlas.BEND_STEP
+    let t2 = t * t
+    let t3 = t2 * t
+    let h0 = 2.0 * t3 - 3.0 * t2 + 1.0
+    let h1 = t3 - 2.0 * t2 + t
+    let h2 = 3.0 * t2 - 2.0 * t3
+    let h3 = t3 - t2
+    m.v(x0 * h0 + x1 * h2 + s * (std.f32.sin(a0) * h1 + std.f32.sin(a1) * h3), a0 + (a1 - a0) * t, z0 * h0 + z1 * h2 - s * (std.f32.cos(a0) * h1 + std.f32.cos(a1) * h3))
+}
+/// Before the first and past the last measured point it runs straight on.
+priv fn over(z: f32) -> f32 {
+    let end = atlas.BEND_Z - atlas.BEND_STEP * LAST.to_f32()
+    if z > atlas.BEND_Z { z - atlas.BEND_Z } else if z < end { z - end } else { 0.0 }
+}
+pub fn p(a: m.V3) -> m.V3 {
+    let q = at(a.z)
+    let c = std.f32.cos(q.y)
+    let s = std.f32.sin(q.y)
+    let e = over(a.z)
+    m.v(q.x + a.x * c - e * s, a.y, q.z + a.x * s + e * c)
+}
+/// A direction, as seen from a place that lies at `z`.
+pub fn d(a: m.V3, z: f32) -> m.V3 {
+    let q = at(z).y
+    let c = std.f32.cos(q)
+    let s = std.f32.sin(q)
+    m.v(a.x * c - a.z * s, a.y, a.x * s + a.z * c)
+}
+pub fn fr(f: mesh.Fr) -> mesh.Fr { mesh.Fr { o: p(f.o), r: d(f.r, f.o.z), u: d(f.u, f.o.z), n: d(f.n, f.o.z) } }
+
+const PITCH: f32 = 4.0      // longer than this nothing stays in one piece along the road
+
+/// Bend the first `upto` vertices of a finished town. Long faces are first cut across the road every few metres, all at the same places,
+/// so that neighbours still meet after bending.
+pub fn town(mut me: mesh.Mesh, upto: u32) {
+    let fixed = me.v.len()      // from upto to here: far off, and already where it belongs
+    let a = cut(mut me, me.io, upto)
+    me.io = move a
+    let b = cut(mut me, me.ia, upto)
+    me.ia = move b
+    let c = cut(mut me, me.id, upto)
+    me.id = move c
+    for i in 0..me.v.len() {
+        if i >= upto.to_u64() && i < fixed { continue }
+        let v = me.v[i]
+        let q = p(m.v(v.x, v.y, v.z))
+        me.v[i].x = q.x
+        me.v[i].z = q.z
+        let w = v.n & 0xff000000
+        me.v[i].n = (mesh.pack_n(d(mesh.unpack_n(v.n), v.z), 0.0) & 0xffffff) | w
+    }
+}
+/// What moves: a few vertices, every frame.
+pub fn loose(mut me: mesh.Mesh) {
+    for i in 0..me.v.len() {
+        let v = me.v[i]
+        let q = p(m.v(v.x, v.y, v.z))
+        me.v[i].x = q.x
+        me.v[i].z = q.z
+        me.v[i].n = (mesh.pack_n(d(mesh.unpack_n(v.n), v.z), 0.0) & 0xffffff) | (v.n & 0xff000000)
+    }
+}
+
+priv fn cut(mut me: mesh.Mesh, src: Vec<u32>, upto: u32) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity<u32>(src.len() + src.len() / 4)
+    let t: u64 = 0
+    while t < src.len() {
+        let a = src[t]
+        let b = src[t + 1]
+        let c = src[t + 2]
+        t += 3
+        let za = me.v[a.to_u64()].z
+        let zb = me.v[b.to_u64()].z
+        let zc = me.v[c.to_u64()].z
+        let lo = za.min(zb).min(zc)
+        let hi = za.max(zb).max(zc)
+        let first = (lo / PITCH + 0.0005).floor() + 1.0
+        if a >= upto || hi - lo < 1.0 || first * PITCH >= hi - 0.002 {
+            out.push(a)
+            out.push(b)
+            out.push(c)
+            continue
+        }
+        // from the far end towards +z, slice by slice
+        let poly = [a, b, c, 0u32, 0, 0, 0, 0]
+        let n: u32 = 3
+        let k = first
+        while k * PITCH < hi - 0.002 && n >= 3 {
+            let z = k * PITCH
+            let near = [0u32; 8]
+            let nn: u32 = 0
+            let rest = [0u32; 8]
+            let nr: u32 = 0
+            for i in 0..n {
+                let p0 = poly[i.to_u64()]
+                let p1 = poly[((i + 1) % n).to_u64()]
+                let d0 = me.v[p0.to_u64()].z - z
+                let d1 = me.v[p1.to_u64()].z - z
+                if d0 <= 0.0001 {
+                    near[nn.to_u64()] = p0
+                    nn += 1
+                }
+                if d0 >= -0.0001 {
+                    rest[nr.to_u64()] = p0
+                    nr += 1
+                }
+                if d0 < -0.0001 && d1 > 0.0001 || d0 > 0.0001 && d1 < -0.0001 {
+                    let q = between(mut me, std.num.min<u32>(p0, p1), std.num.max<u32>(p0, p1), z)
+                    near[nn.to_u64()] = q
+                    nn += 1
+                    rest[nr.to_u64()] = q
+                    nr += 1
+                }
+            }
+            for i in 1..std.num.max<u32>(nn, 2) - 1 {
+                out.push(near[0])
+                out.push(near[i.to_u64()])
+                out.push(near[(i + 1).to_u64()])
+            }
+            poly = rest
+            n = nr
+            k += 1.0
+        }
+        for i in 1..std.num.max<u32>(n, 2) - 1 {
+            out.push(poly[0])
+            out.push(poly[i.to_u64()])
+            out.push(poly[(i + 1).to_u64()])
+        }
+    }
+    move out
+}
+/// A new vertex where the edge from `i` to `j` crosses `z`.
+priv fn between(mut me: mesh.Mesh, i: u32, j: u32, z: f32) -> u32 {
+    let a = me.v[i.to_u64()]
+    let b = me.v[j.to_u64()]
+    let t = ((z - a.z) / (b.z - a.z)).clamp(0.0, 1.0)
+    let n = mesh.unpack_n(a.n).lerp(mesh.unpack_n(b.n), t).norm()
+    let w = mix((a.n >> 24).to_f32(), (b.n >> 24).to_f32(), t) / 127.0
+    let col: u32 = 0
+    for q in 0..4u32 { col = col | ((mix(((a.col >> (q * 8)) & 255).to_f32(), ((b.col >> (q * 8)) & 255).to_f32(), t) + 0.5).to_u32() << (q * 8)) }
+    let ra = me.r[i.to_u64()]
+    let rb = me.r[j.to_u64()]
+    me.v.push(mesh.Vtx { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z, n: mesh.pack_n(n, w), u: mix(a.u, b.u, t), v: mix(a.v, b.v, t), col, ..a })
+    me.r.push(if ra.chart == rb.chart && ra.chart != 0xffffffff { mesh.Ref { chart: ra.chart, s: mix(ra.s, rb.s, t), t: mix(ra.t, rb.t, t) } } else { mesh.Ref { chart: 0xffffffff } })
+    me.v.len().to_u32() - 1
+}
+@inline priv fn mix(x: f32, y: f32, t: f32) -> f32 { x + (y - x) * t }

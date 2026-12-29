@@ -1,0 +1,427 @@
+/// The metro line that is being put up over the ring road: finished viaduct, girders just laid, the portals they lie on, and the station.
+namespace metro
+
+pub const FLOOR: f32 = 11.9         // where the runner's feet are between the webs
+pub const WEB: f32 = 1.2            // and how high those stand
+const SOFFIT: f32 = 11.15
+pub const LINE: f32 = 2.85          // each track this far from the middle of the two
+pub const MID: f32 = -6.0           // the finished viaduct's middle
+pub const END: f32 = -210.0         // where it stops for now
+pub const BEAM: f32 = 11.0          // top of the portal beams
+pub const PORTALS: [f32; 6] = [-239.0, -262.0, -285.0, -315.0, -345.0, -374.0]
+
+fn conc(c: u32) -> mesh.Mat { mesh.Mat { wear: 70, reveal: kit.CRACK, g0: 0.2, g1: 0.35, ..kit.mat(kit.CONC, c) } }
+fn steel(c: u32) -> mesh.Mat { mesh.Mat { wear: 120, reveal: kit.RUST, ..kit.metal(c) } }
+fn bar() -> mesh.Mat { mesh.Mat { wear: 0, ..kit.mat(kit.RUST, 0xd8b8a0) } }
+
+/// A shape with straight sides, its outline (x, y, anticlockwise as seen from its near end) pushed `len` away from the viewer.
+pub fn extrude(mut w: kit.World, f: mesh.Fr, prof: [f32], len: f32, k: mesh.Mat) {
+    let n = prof.len() / 2
+    for i in 0..n {
+        let j = (i + 1) % n
+        let a = f.at(prof[i * 2], prof[i * 2 + 1], 0.0)
+        let e = f.at(prof[j * 2], prof[j * 2 + 1], 0.0).sub(a)
+        if e.len() < 0.002 { continue }
+        w.me.quad(a, f.n.mul(-len), e, k)
+    }
+}
+
+/// One U-shaped girder, `len` long, seen from its near end: a floor to run on between two webs.
+fn girder(mut w: kit.World, f: mesh.Fr, len: f32, fresh: bool, mut r: m.Rng) {
+    let k = conc(if fresh { 0xccc8be } else { 0xbab5aa })
+    let y = SOFFIT - FLOOR
+    let c = 15.0f32
+    let n = (len / c).ceil().max(1.0)
+    let d = len / n
+    for i in 0..n.to_u32() {
+        let g = f.moved(0.0, 0.0, -d * i.to_f32())
+        extrude(mut w, g, [-1.95f32, y, 1.95, y, 2.14, y + 0.20, 2.62, 1.02, 2.62, WEB, 2.24, WEB, 2.12, 0.14, 1.98, 0.0, -1.98, 0.0, -2.12, 0.14, -2.24, WEB, -2.62, WEB, -2.62, 1.02, -2.14, y + 0.20], d, k)
+    }
+    // its two ends
+    for e in 0..2u32 {
+        let g = if e == 0 { f } else { f.moved(0.0, 0.0, -len).turn(2) }
+        w.me.panel(g, -1.98, y, 1.98, 0.0, 0.0, k)
+        for s in [-1.0f32, 1.0] {
+            let a = g.at(1.98 * s, y, 0.0)
+            let b = g.at(1.98 * s, 0.0, 0.0)
+            let t0 = g.at(2.24 * s, WEB, 0.0)
+            let t1 = g.at(2.62 * s, WEB, 0.0)
+            let c1 = g.at(2.62 * s, 1.02, 0.0)
+            let n = g.n
+            let i0 = w.me.vl(a, n, 0.0, 0.0, k, 0.1)
+            let i1 = w.me.vl(b, n, 0.0, 0.7, k, 0.1)
+            let i2 = w.me.vl(t0, n, 0.3, 1.9, k, 0.1)
+            let i3 = w.me.vl(t1, n, 0.6, 1.9, k, 0.1)
+            let i4 = w.me.vl(c1, n, 0.6, 1.7, k, 0.1)
+            if s > 0.0 {
+                w.me.tri(i0, i4, i1, k)
+                w.me.tri(i1, i4, i2, k)
+                w.me.tri(i4, i3, i2, k)
+            } else {
+                w.me.tri(i0, i1, i4, k)
+                w.me.tri(i1, i2, i4, k)
+                w.me.tri(i4, i2, i3, k)
+            }
+        }
+    }
+    // starter bars for the track beds, bent over by boots, and lifting eyes along the webs
+    for s in [-1.05f32, -0.45, 0.45, 1.05] {
+        let q = (len / 0.9).to_u32()
+        for i in 1..q {
+            if r.chance(0.12) { continue }
+            let x = s + r.r(-0.02, 0.02)
+            let z = -0.9 * i.to_f32()
+            w.me.rod(f.at(x, 0.0, z), f.at(x + r.r(-0.02, 0.02), 0.13, z + r.r(-0.02, 0.02)), 0.007, 0.007, 4, bar())
+        }
+    }
+    for s in [-1.0f32, 1.0] { for t in [0.2f32, 0.8] { w.me.rod(f.at(2.43 * s, WEB, -len * t), f.at(2.43 * s, WEB + 0.10, -len * t - 0.05), 0.012, 0.012, 5, bar())
+        w.me.rod(f.at(2.43 * s, WEB + 0.10, -len * t - 0.05), f.at(2.43 * s, WEB, -len * t - 0.10), 0.012, 0.012, 5, bar()) } }
+    // to stand on: cut into short lengths, because it may lie askew
+    let skew = f.n.x.abs() > 0.001
+    let m0 = if skew { (len / 1.5).ceil() } else { 1.0 }
+    let l = len / m0
+    for i in 0..m0.to_u32() {
+        let z = -l * i.to_f32()
+        w.solid(f, -2.3, 2.3, y, 0.0, z - l, z, kit.STONE)
+        for s in [-1.0f32, 1.0] { w.solid(f, if s < 0.0 { -2.62 } else { 2.24 }, if s < 0.0 { -2.24 } else { 2.62 }, 0.0, WEB, z - l, z, kit.STONE) }
+    }
+}
+/// The middle of the two tracks at `z`, past the finished part.
+pub fn middle(z: f32) -> f32 {
+    if z > END { return MID }
+    let zs = [END, PORTALS[0], PORTALS[1], PORTALS[2]]
+    let xs = [MID, -2.6f32, 1.9, 6.4]
+    for i in 0..3u64 { if z >= zs[i + 1] { return xs[i] + (xs[i + 1] - xs[i]) * (zs[i] - z) / (zs[i] - zs[i + 1]) } }
+    xs[3]
+}
+/// A frame on one of the two tracks, looking up the line.
+pub fn track(side: f32, z: f32) -> mesh.Fr {
+    let a = middle(z + 1.0)
+    let b = middle(z - 1.0)
+    let t = std.f32.atan2(b - a, 2.0)
+    let f = mesh.Fr.yaw(m.v(middle(z), FLOOR, z), -t)
+    f.moved(LINE * side, 0.0, 0.0)
+}
+
+/// Round pier with its hammerhead, `y` the ground at its foot.
+fn pier(mut w: kit.World, x: f32, z: f32) {
+    let k = conc(0xb4afa4)
+    let f = mesh.Fr.yaw(m.v(x, 0.0, z), 0.0)
+    w.me.lathe(f, [1.0, -0.1, 1.0, 8.4, 1.12, 8.9], 28, mesh.Mat { g0: 0.7, g1: 0.1, ..k })
+    // warning stripes at the height of a bumper, and what has been stuck on it since
+    for q in 0..4u32 { w.me.lathe(f, [1.004, 0.35 + 0.42 * q.to_f32(), 1.004, 0.75 + 0.42 * q.to_f32()], 28, mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, if (q & 1) == 0 { 0xe0b020 } else { 0x26241f }) }) }
+    let p = [-1.15f32, 0.0, 1.15, 0.0, 4.6, 1.35, 4.6, 2.05, -4.6, 2.05, -4.6, 1.35]
+    let g = f.moved(0.0, 8.75, 1.1)
+    extrude(mut w, g, p, 2.2, k)
+    cap(mut w, g, p, k)
+    cap(mut w, g.moved(0.0, 0.0, -2.2).turn(2), p, k)
+    for s in [-1.0f32, 1.0] { for t in [-1.35f32, 1.35] { w.me.cbox(f, LINE * s + t - 0.35, LINE * s + t + 0.35, 10.8, SOFFIT, -0.8, 0.8, 0.02, conc(0xa8a398)) } }
+    w.solid(f, -1.0, 1.0, 0.0, 8.8, -1.0, 1.0, kit.STONE)
+}
+/// Close the near end of a convex outline.
+pub fn cap(mut w: kit.World, f: mesh.Fr, prof: [f32], k: mesh.Mat) {
+    let n = (prof.len() / 2).to_u32()
+    let base = w.me.v.len().to_u32()
+    for i in 0..n.to_u64() { w.me.vl(f.at(prof[i * 2], prof[i * 2 + 1], 0.0), f.n, prof[i * 2], prof[i * 2 + 1], k, 0.2) }
+    for i in 1..n - 1 { w.me.tri(base, base + i, base + i + 1, k) }
+}
+
+/// A portal over the whole of the northbound road. `state`: 0 the beam is there, 1 its steel is being tied, 2 only the columns stand.
+fn portal(mut w: kit.World, z: f32, state: u32, mut r: m.Rng) {
+    let k = conc(0xc2bdb2)
+    for x in [-10.2f32, 27.9] {
+        let y0 = 0.0f32
+        let f = mesh.Fr.yaw(m.v(x, y0, z), 0.0)
+        let top = if state == 2 { 6.4f32 + r.r(0.0, 1.2) } else { BEAM - 2.1 }
+        w.me.cbox(f, -0.9, 0.9, -0.1, top, -0.9, 0.9, 0.12, mesh.Mat { g0: 0.75, g1: 0.15, ..k })
+        for q in 0..4u32 { w.me.cbox(f, -0.905, 0.905, 0.35 + 0.42 * q.to_f32(), 0.75 + 0.42 * q.to_f32(), -0.905, 0.905, 0.12, mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, if (q & 1) == 0 { 0xe0b020 } else { 0x26241f }) }) }
+        w.solid(f, -0.9, 0.9, 0.0, top, -0.9, 0.9, kit.STONE)
+        if state > 0 {
+            // starter bars, 24 of them, with their rings
+            for i in 0..24u32 {
+                let s = i % 6
+                let e = -0.72 + 1.44 * s.to_f32() / 6.0
+                let (a, b) = match i / 6 { 0 => (e, -0.72f32), 1 => (0.72f32, e), 2 => (-e, 0.72f32), _ => (-0.72f32, -e) }
+                w.me.rod(f.at(a, top - 0.02, b), f.at(a + r.r(-0.03, 0.03), top + r.r(1.5, 2.6), b + r.r(-0.03, 0.03)), 0.016, 0.016, 5, bar())
+            }
+            for j in 0..7u32 { let y = top + 0.12 + 0.2 * j.to_f32()
+                for q in 0..4u32 { let g = f.turn(q)
+                    w.me.rod(g.at(-0.74, y, 0.74), g.at(0.74, y, 0.74), 0.008, 0.008, 4, bar()) } }
+        }
+    }
+    let f = mesh.Fr.yaw(m.v(0.0, BEAM, z), 0.0)
+    if state == 0 {
+        let p = [-11.4f32, -2.1, 29.0, -2.1, 29.0, 0.0, -11.4, 0.0]
+        // a beam is wider than it is deep, its lower corners taken off
+        let n: u32 = 4
+        for i in 0..n {
+            let a = -11.4 + 40.4 * i.to_f32() / n.to_f32()
+            let b = -11.4 + 40.4 * (i.to_f32() + 1.0) / n.to_f32()
+            w.me.box(f, a, b, -1.9, 0.0, -1.1, 1.1, k, mesh.PZ | mesh.NZ | mesh.PY)
+            w.me.box(f, a, b, -2.1, -1.9, -0.9, 0.9, k, mesh.NY)
+            for s in [-1.0f32, 1.0] { if s > 0.0 { w.me.quad(f.at(a, -2.1, 0.9), f.r.mul(b - a), m.v(0.0, 0.2, 0.2), k) } else { w.me.quad(f.at(b, -2.1, -0.9), f.r.mul(a - b), m.v(0.0, 0.2, -0.2), k) } }
+        }
+        cap(mut w, mesh.Fr { o: f.o, r: f.n.mul(-1.0), u: f.u, n: f.r }.moved(0.0, 0.0, 29.0), [-0.9f32, -2.1, 0.9, -2.1, 1.1, -1.9, 1.1, 0.0, -1.1, 0.0, -1.1, -1.9], k)
+        cap(mut w, mesh.Fr { o: f.o, r: f.n, u: f.u, n: f.r.mul(-1.0) }.moved(0.0, 0.0, 11.4), [-0.9f32, -2.1, 0.9, -2.1, 1.1, -1.9, 1.1, 0.0, -1.1, 0.0, -1.1, -1.9], k)
+        w.solid(f, -11.4, 29.0, -2.1, 0.0, -1.1, 1.1, kit.STONE)
+        // a wire rope along its edges, on posts, for whoever has to walk here
+        for s in [-1.04f32, 1.04] { for i in 0..14u32 {
+            let x = -10.8 + 3.0 * i.to_f32()
+            let c = middle(z)
+            if x > c - 6.0 && x < c + 6.0 { continue }
+            w.me.rod(f.at(x, 0.0, s), f.at(x, 1.05, s), 0.02, 0.02, 5, steel(0xd8b020))
+            if x + 3.0 < c - 6.0 || x > c + 6.0 && i < 13 { for y in [0.55f32, 1.02] { w.me.wire(f.at(x, y, s), f.at(x + 3.0, y, s), 0.04, 0.006, 4, kit.plain(0x5a5c5e, mesh.GLOSS)) } }
+        } }
+        for e in [-LINE, LINE] { for t in [-1.35f32, 1.35] { w.me.cbox(f.moved(middle(z) + e + t, 0.0, 0.0), -0.35, 0.35, 0.0, SOFFIT - BEAM, -0.9, 0.9, 0.02, conc(0xa8a398)) } }
+    }
+    if state == 1 {
+        // the cage of the beam, tied on a truss that spans the road
+        let t = steel(0x2f6aa8)
+        for s in [-1.25f32, 1.25] {
+            for y in [-4.1f32, -2.7] { w.me.box(f, -11.0, 28.6, y - 0.12, y + 0.12, s - 0.1, s + 0.1, t, mesh.ALL) }
+            for i in 0..22u32 { let x = -11.0 + 1.8 * i.to_f32()
+                w.me.rod(f.at(x, if (i & 1) == 0 { -4.1 } else { -2.7 }, s), f.at(x + 1.8, if (i & 1) == 0 { -2.7 } else { -4.1 }, s), 0.05, 0.05, 6, t) }
+        }
+        for i in 0..18u32 { let x = -10.6 + 2.28 * i.to_f32()
+            w.me.box(f, x - 0.06, x + 0.06, -2.58, -2.46, -1.7, 1.7, t, mesh.ALL) }
+        w.me.box(f, -11.0, 28.6, -2.46, -2.42, -1.6, 1.6, kit.mat(kit.PLANK, 0xb89c78), mesh.ALL)
+        for i in 0..9u32 { let a = i.to_f32() / 8.0
+            for y in [-2.2f32, -0.3] { w.me.rod(f.at(-10.8, y, -0.9 + 1.8 * a), f.at(28.5, y, -0.9 + 1.8 * a), 0.016, 0.016, 5, bar()) } }
+        for i in 0..5u32 { let y = -2.2 + 1.9 * i.to_f32() / 4.0
+            for s in [-0.9f32, 0.9] { w.me.rod(f.at(-10.8, y, s), f.at(28.5, y, s), 0.014, 0.014, 5, bar()) } }
+        for i in 0..150u32 { let x = -10.7 + 0.26 * i.to_f32()
+            for s in [-0.92f32, 0.92] { w.me.rod(f.at(x, -2.24, s), f.at(x, -0.26, s), 0.007, 0.007, 4, bar()) }
+            for y in [-2.24f32, -0.26] { w.me.rod(f.at(x, y, -0.92), f.at(x, y, 0.92), 0.007, 0.007, 4, bar()) } }
+        for i in 0..12u32 { let x = -10.0 + 3.2 * i.to_f32()
+            for s in [-1.62f32, 1.62] { w.me.rod(f.at(x, -2.4, s), f.at(x, -1.35, s), 0.02, 0.02, 5, steel(0xd8b020)) } }
+        for s in [-1.62f32, 1.62] { for y in [-1.9f32, -1.36] { w.me.rod(f.at(-10.6, y, s), f.at(28.2, y, s), 0.018, 0.018, 5, steel(0xd8b020)) } }
+    }
+}
+
+/// Tube scaffold with planks: bays of `bay` along x, its deck at `y`. A runner can stand on it.
+pub fn scaffold(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y0: f32, y: f32, rail: bool, mut r: m.Rng) {
+    let t = steel(0xa4a8a8)
+    let nx = ((x1 - x0) / 2.0).round().max(1.0)
+    let nz = ((z1 - z0) / 1.6).round().max(1.0)
+    let bx = (x1 - x0) / nx
+    let bz = (z1 - z0) / nz
+    let up = if rail { y + 1.1 } else { y + 0.15 }
+    for i in 0..=nx.to_u32() { for j in 0..=nz.to_u32() {
+        let x = x0 + bx * i.to_f32()
+        let z = z0 + bz * j.to_f32()
+        let edge = i == 0 || i == nx.to_u32()
+        w.me.rod(m.v(x, y0, z), m.v(x, if edge { up } else { y + 0.12 }, z), 0.024, 0.024, 6, t)
+        w.me.box(mesh.Fr.yaw(m.v(x, y0, z), 0.0), -0.07, 0.07, 0.0, 0.01, -0.07, 0.07, t, mesh.PY | mesh.SIDES)
+    } }
+    let lev = ((y - y0) / 1.9).round().max(1.0)
+    for l in 0..lev.to_u32() {
+        let h = y0 + (y - y0) * (l.to_f32() + 1.0) / lev - 0.07
+        for j in 0..=nz.to_u32() { let z = z0 + bz * j.to_f32()
+            w.me.rod(m.v(x0 - 0.15, h, z), m.v(x1 + 0.15, h, z), 0.024, 0.024, 6, t) }
+        for i in 0..=nx.to_u32() { let x = x0 + bx * i.to_f32()
+            w.me.rod(m.v(x, h - 0.06, z0 - 0.15), m.v(x, h - 0.06, z1 + 0.15), 0.024, 0.024, 6, t) }
+        // braces across the outside bays
+        for i in 0..nx.to_u32() { let x = x0 + bx * i.to_f32()
+            let lo = h - (y - y0) / lev
+            for z in [z0 - 0.05, z1 + 0.05] { if (i + l) % 2 == 0 { w.me.rod(m.v(x, lo, z), m.v(x + bx, h, z), 0.022, 0.022, 5, t) } else { w.me.rod(m.v(x + bx, lo, z), m.v(x, h, z), 0.022, 0.022, 5, t) } } }
+    }
+    let nb = ((x1 - x0 + 0.3) / 0.26).round().max(1.0)
+    let b = (x1 - x0 + 0.3) / nb
+    for i in 0..nb.to_u32() {
+        let k = mesh.Mat { wear: 60, reveal: kit.DIRTY, ..kit.mat(kit.PLANK, [0xc8ac84u32, 0xb89c74, 0xa88c68, 0xd0b48c][r.n(4).to_u64()]) }
+        let f = mesh.Fr.yaw(m.v(x0 - 0.15 + b * i.to_f32(), y - 0.045, z1 + 0.12 + r.r(-0.06, 0.10)), r.r(-0.003, 0.003))
+        w.me.box(f, 0.006, b - 0.006, 0.0, 0.045, -(z1 - z0) - 0.24, 0.0, k, mesh.ALL)
+    }
+    if rail { for y1 in [y + 0.55, y + 1.05] { for x in [x0, x1] { w.me.rod(m.v(x, y1, z0), m.v(x, y1, z1), 0.022, 0.022, 5, t) } }
+        for x in [x0, x1] { w.cols.push(kit.Col { lo: m.v(x - 0.05, y, z0), hi: m.v(x + 0.05, y + 1.05, z1), kind: kit.WOOD }) } }
+    w.cols.push(kit.Col { lo: m.v(x0 - 0.15, y - 0.12, z0 - 0.12), hi: m.v(x1 + 0.15, y, z1 + 0.12), kind: kit.WOOD })
+}
+
+/// A cage of reinforcement lying ready: `wid` across the way, `h` high.
+pub fn cage(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, deep: f32) {
+    let n = (wid / 0.17).round().to_u32()
+    for i in 0..=n { let x = -wid * 0.5 + wid * i.to_f32() / n.to_f32()
+        for q in 0..4u32 { let a = match q { 0 => (0.0f32, -deep * 0.5), 1 => (0.0f32, deep * 0.5), 2 => (h, deep * 0.5), _ => (h, -deep * 0.5) }
+            let b = match q { 0 => (0.0f32, deep * 0.5), 1 => (h, deep * 0.5), 2 => (h, -deep * 0.5), _ => (0.0f32, -deep * 0.5) }
+            w.me.rod(f.at(x, a.0 + 0.03, a.1), f.at(x, b.0 + 0.03, b.1), 0.006, 0.006, 4, bar()) } }
+    for i in 0..=4u32 { let t = i.to_f32() / 4.0
+        for s in [-0.5f32, 0.5] { w.me.rod(f.at(-wid * 0.5 - 0.2, 0.03 + h * t, deep * s), f.at(wid * 0.5 + 0.2, 0.03 + h * t, deep * s), 0.011, 0.011, 5, bar()) }
+        for y in [0.03f32, h + 0.03] { w.me.rod(f.at(-wid * 0.5 - 0.2, y, deep * (t - 0.5)), f.at(wid * 0.5 + 0.2, y, deep * (t - 0.5)), 0.011, 0.011, 5, bar()) } }
+    w.solid(f, -wid * 0.5, wid * 0.5, 0.0, h + 0.04, -deep * 0.5, deep * 0.5, kit.WOOD)
+}
+/// A steel drum, lying (`down`) or standing.
+pub fn drum(mut w: kit.World, f: mesh.Fr, c: u32) {
+    let k = mesh.Mat { wear: 150, reveal: kit.RUST, ..kit.metal(c) }
+    w.me.lathe(f, [0.0, 0.0, 0.285, 0.0, 0.295, 0.02, 0.285, 0.04, 0.285, 0.28, 0.297, 0.30, 0.285, 0.32, 0.285, 0.57, 0.297, 0.59, 0.285, 0.61, 0.285, 0.85, 0.295, 0.87, 0.275, 0.88, 0.270, 0.86, 0.0, 0.86], 24, k)
+    w.solid(f, -0.27, 0.27, 0.0, 0.88, -0.27, 0.27, kit.SHEET)
+}
+
+/// The finished viaduct, its piers, and the girders that have been laid since.
+pub fn line(mut w: kit.World) {
+    let keep = w.me.dens
+    let r = m.Rng { s: 2031 }
+    w.me.dens = 2.0
+    for i in 0..13u32 {
+        let z = END + 28.0 * i.to_f32()
+        let near = z < 40.0
+        w.me.dens = if near { 3.0 } else { 0.7 }
+        for s in [-1.0f32, 1.0] { girder(mut w, mesh.Fr.yaw(m.v(MID + LINE * s, FLOOR, z + 27.97), 0.0), 27.94, false, mut r) }
+        pier(mut w, MID, z + (if i == 0 { 1.2 } else { 0.0 }))
+    }
+    w.me.dens = 3.0
+    // on the right-hand track every length is down; on the left one is still missing
+    for i in 0..3u32 {
+        let a = if i == 0 { END } else { PORTALS[(i - 1).to_u64()] }
+        let b = PORTALS[i.to_u64()]
+        for s in [-1.0f32, 1.0] {
+            if s < 0.0 && i == 1 { continue }
+            let f = track(s, (a + b) * 0.5)
+            let len = (a - b) / f.n.z.max(0.5)
+            let short = if s > 0.0 && i == 1 { 4.6f32 } else { 0.12 }     // slid on along its bearings, waiting for the jacks
+            girder(mut w, f.moved(0.0, 0.0, len * 0.5 - short), len - short - 0.12, true, mut r)
+        }
+    }
+    for i in 0..6u32 { portal(mut w, PORTALS[i.to_u64()], if i < 3 { 0 } else if i == 3 { 1 } else { 2 }, mut r) }
+    w.me.dens = keep
+}
+
+/// The station: frames over the sunken lanes, a concourse, the platforms, and as much of the roof as there is.
+pub const PLAT: f32 = 13.4
+pub const HALL: f32 = 6.8
+pub const HEAD: f32 = -449.0        // the near edge of the concourse
+pub fn station(mut w: kit.World) {
+    let keep = w.me.dens
+    let r = m.Rng { s: 77 }
+    let k = conc(0xbeb9ae)
+    w.me.dens = 2.2
+    let last: f32 = -604.0
+    // frames every 14 m
+    for i in 0..12u32 {
+        let z = HEAD - 1.0 - 14.0 * i.to_f32()
+        for x in [-10.6f32, 16.4, 28.0] {
+            let f = mesh.Fr.yaw(m.v(x, 0.0, z), 0.0)
+            let up = if x < 20.0 { PLAT - 1.5 } else { HALL - 1.0 }
+            w.me.cbox(f, -0.6, 0.6, -0.1, up, -0.7, 0.7, 0.05, mesh.Mat { g0: 0.6, ..k })
+            w.solid(f, -0.6, 0.6, 0.0, up, -0.7, 0.7, kit.STONE)
+        }
+        let f = mesh.Fr.yaw(m.v(0.0, 0.0, z), 0.0)
+        w.me.box(f, -11.4, 28.8, HALL - 1.6, HALL - 0.35, -0.6, 0.6, k, mesh.PZ | mesh.NZ | mesh.NY)
+        w.me.box(f, -11.4, 17.2, PLAT - 2.6, PLAT - 1.35, -0.6, 0.6, k, mesh.PZ | mesh.NZ | mesh.NY | mesh.PX | mesh.NX)
+    }
+    // the concourse floor, its edge raw
+    let floor = mesh.Mat { flags: mesh.FLOOR, wear: 70, reveal: kit.CRACK, ..kit.mat(kit.CONC, 0xb4aea2) }
+    slab(mut w, -11.4, 28.8, last, HEAD, HALL, 0.35, floor, k)
+    // the platforms, with the track between them lower
+    slab(mut w, -11.4, 0.0, last, HEAD - 6.0, PLAT, 1.35, floor, k)
+    slab(mut w, 8.0, 16.6, last, HEAD - 12.0, PLAT, 1.35, floor, k)
+    slab(mut w, 0.0, 8.0, last, HEAD - 6.0, PLAT - 1.1, 0.35, floor, k)
+    // where the stairs come up
+    slab(mut w, 16.6, 21.4, HEAD - 22.0, HEAD - 12.8, PLAT, 0.35, floor, k)
+    stairs(mut w, 17.2, 20.4, HEAD - 2.6, HEAD - 12.8, HALL, PLAT, k)
+    // yellow edge of the platforms, where the tiles have been started
+    for i in 0..18u32 { w.me.box(mesh.Fr.yaw(m.v(8.35, PLAT, HEAD - 14.0 - 1.2 * i.to_f32()), 0.0), 0.0, 0.42, 0.0, 0.018, -1.16, 0.0, mesh.Mat { wear: 40, reveal: kit.DIRTY, ..kit.mat(kit.PAVER, 0xe8c040) }, mesh.PY | mesh.PX | mesh.PZ) }
+    // steel of the roof: bowed ribs on both platforms, purlins, a few sheets on already
+    let s = mesh.Mat { wear: 40, reveal: kit.RUST, ..kit.metal(0xe4e6e6) }
+    for i in 0..10u32 {
+        let z = HEAD - 22.0 - 13.6 * i.to_f32()
+        for e in 0..2u32 {
+            let x = if e == 0 { -8.0f32 } else { 13.2 }
+            w.me.rod(m.v(x, PLAT, z), m.v(x, PLAT + 4.6, z), 0.17, 0.15, 12, s)
+        }
+        let prev = m.v(-13.0, PLAT + 3.3, z)
+        for q in 1..=16u32 {
+            let t = q.to_f32() / 16.0
+            let p = m.v(-13.0 + 31.4 * t, PLAT + 3.3 + 3.9 * std.f32.sin(t * std.f32.PI), z)
+            w.me.rod(prev, p, 0.12, 0.12, 8, s)
+            w.me.rod(prev.add(m.v(0.0, -0.75, 0.0)), p.add(m.v(0.0, -0.75, 0.0)), 0.07, 0.07, 6, s)
+            w.me.rod(p, p.add(m.v(0.0, -0.75, 0.0)), 0.04, 0.04, 5, s)
+            w.me.rod(prev.add(m.v(0.0, -0.75, 0.0)), p, 0.035, 0.035, 5, s)
+            if i < 9 && q % 2 == 0 { w.me.rod(p, p.add(m.v(0.0, 0.0, -13.6)), 0.05, 0.05, 6, s) }
+            if i > 3 && i < 9 && q > 1 && q < 15 && r.chance(0.86) {
+                let a = prev.add(m.v(0.0, 0.10, 0.0))
+                w.me.quad(a, p.sub(prev), m.v(0.0, 0.0, -13.6), mesh.Mat { wear: 20, reveal: kit.DIRTY, ..kit.mat(kit.TIN, 0xdfe6ea) })
+                w.me.quad(a.add(m.v(0.0, -0.02, -13.6)), p.sub(prev), m.v(0.0, 0.0, 13.6), kit.mat(kit.TIN, 0xb8c0c4))
+            }
+            prev = p
+        }
+    }
+    // rails to keep people from the edge: tube and green net
+    fence(mut w, m.v(8.2, PLAT, HEAD - 12.2), m.v(14.0, PLAT, HEAD - 12.2), 0.0)
+    fence(mut w, m.v(21.2, PLAT, HEAD - 13.0), m.v(21.2, PLAT, HEAD - 21.8), 0.0)
+    fence(mut w, m.v(-11.2, PLAT, HEAD - 6.2), m.v(-0.2, PLAT, HEAD - 6.2), 0.0)
+    fence(mut w, m.v(-11.2, HALL, HEAD - 0.2), m.v(15.4, HALL, HEAD - 0.2), 0.0)
+    fence(mut w, m.v(22.0, HALL, HEAD - 0.2), m.v(28.6, HALL, HEAD - 0.2), 0.0)
+    w.me.dens = keep
+}
+fn slab(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, d: f32, top: mesh.Mat, k: mesh.Mat) {
+    parts.ground(mut w, x0, x1, z0, z1, y, top)
+    let nz = ((z1 - z0) / 20.0).ceil()
+    let b = (z1 - z0) / nz
+    for i in 0..nz.to_u32() { let z = z1 - b * i.to_f32()
+        w.me.quad(m.v(x1, y - d, z), m.v(x0 - x1, 0.0, 0.0), m.v(0.0, 0.0, -b), k)
+        w.me.quad(m.v(x1, y - d, z), m.v(0.0, 0.0, -b), m.v(0.0, d, 0.0), k)
+        w.me.quad(m.v(x0, y - d, z - b), m.v(0.0, 0.0, b), m.v(0.0, d, 0.0), k)
+    }
+    w.me.quad(m.v(x0, y - d, z1), m.v(x1 - x0, 0.0, 0.0), m.v(0.0, d, 0.0), k)
+    w.me.quad(m.v(x1, y - d, z0), m.v(x0 - x1, 0.0, 0.0), m.v(0.0, d, 0.0), k)
+    w.cols.push(kit.Col { lo: m.v(x0, y - d, z0), hi: m.v(x1, y, z1), kind: kit.STONE })
+}
+/// A flight cast between two floors, still with its shuttering boards along one side.
+fn stairs(mut w: kit.World, x0: f32, x1: f32, z1: f32, z0: f32, y0: f32, y1: f32, k: mesh.Mat) {
+    let n = ((y1 - y0) / 0.165).round()
+    let h = (y1 - y0) / n
+    let d = (z1 - z0) / n
+    for i in 0..n.to_u32() {
+        let t = i.to_f32()
+        let f = mesh.Fr.yaw(m.v(0.0, y0 + h * t, z1 - d * t), 0.0)
+        w.me.box(f, x0, x1, 0.0, h, -d, 0.0, mesh.Mat { dens: 0.6, ..k }, mesh.PZ | mesh.PY)
+    }
+    let run = m.v(0.0, y1 - y0, z0 - z1)
+    let e = m.v(0.0, 0.42, 0.0)
+    w.me.quad(m.v(x1, y0 - 0.25, z1), run, e, k)
+    w.me.quad(m.v(x0, y0 - 0.25, z1).add(run), run.mul(-1.0), e, k)
+    w.me.quad(m.v(x0, y0 - 0.25, z1), run, m.v(x1 - x0, 0.0, 0.0), k)
+    w.cols.push(kit.Col { lo: m.v(x0, y0 - 0.3, z0), hi: m.v(x1, y0 + 0.02, z1), kind: kit.STONE, dz: y1 - y0 })
+    let s = steel(0xd8b020)
+    for x in [x0 + 0.05, x1 - 0.05] {
+        for y in [0.55f32, 1.05] { w.me.rod(m.v(x, y0 + y, z1), m.v(x, y1 + y, z0), 0.02, 0.02, 6, s) }
+        for i in 0..7u32 { let t = i.to_f32() / 6.0
+            let p = m.v(x, y0, z1).mad(run, t)
+            w.me.rod(p, p.add(m.v(0.0, 1.07, 0.0)), 0.022, 0.022, 6, s) }
+        w.cols.push(kit.Col { lo: m.v(x - 0.05, y0, z0), hi: m.v(x + 0.05, y0 + 1.0, z1), kind: kit.WOOD, dz: y1 - y0 })
+    }
+}
+/// Tube rail with a strip of green net tied to it, between two points on an axis.
+pub fn fence(mut w: kit.World, a: m.V3, b: m.V3, _s: f32) {
+    let d = b.sub(a)
+    let l = d.len()
+    let e = d.mul(1.0 / l)
+    let n = (l / 2.0).round().max(1.0)
+    let k = steel(0xd8b020)
+    for i in 0..=n.to_u32() { let p = a.mad(e, l * i.to_f32() / n)
+        w.me.rod(p, p.add(m.v(0.0, 1.12, 0.0)), 0.022, 0.022, 6, k) }
+    for y in [0.55f32, 1.08] { w.me.rod(a.add(m.v(0.0, y, 0.0)), b.add(m.v(0.0, y, 0.0)), 0.02, 0.02, 6, k) }
+    let net = mesh.Mat { flags: mesh.CLOTH, wear: 0, wind: 0.02, ..kit.mat(kit.LINEN, 0x3f8f5a) }
+    w.me.quad(a.add(m.v(0.0, 0.04, 0.0)), d, m.v(0.0, 0.98, 0.0), net)
+    w.cols.push(kit.Col { lo: m.v(a.x.min(b.x) - 0.05, a.y, a.z.min(b.z) - 0.05), hi: m.v(a.x.max(b.x) + 0.05, a.y + 1.1, a.z.max(b.z) + 0.05), kind: kit.WOOD })
+}
+
+/// The old footbridge over the cross road, a steel truss on its columns.
+pub fn skywalk(mut w: kit.World) {
+    let k = steel(0x8f9a9c)
+    let f = mesh.Fr.yaw(m.v(65.0, 5.9, -395.0), 0.0)
+    let len: f32 = 32.0
+    w.me.box(f, -1.7, 1.7, -0.25, 0.0, -len, 0.0, conc(0xa8a49a), mesh.ALL)
+    for x in [-1.7f32, 1.7] {
+        for y in [0.0f32, 2.6] { w.me.box(f, x - 0.08, x + 0.08, y - 0.08, y + 0.08, -len, 0.0, k, mesh.ALL) }
+        for i in 0..16u32 { let z = -2.0 * i.to_f32()
+            w.me.box(f, x - 0.05, x + 0.05, 0.0, 2.6, z - 0.05, z + 0.05, k, mesh.SIDES)
+            w.me.rod(f.at(x, if (i & 1) == 0 { 0.0 } else { 2.6 }, z), f.at(x, if (i & 1) == 0 { 2.6 } else { 0.0 }, z - 2.0), 0.04, 0.04, 5, k) }
+    }
+    w.me.sheet(f.at(-2.1, 2.72, 0.3), f.r.mul(4.2), f.n.mul(-len - 0.6), 0.02, 0.15, mesh.Mat { wear: 70, reveal: kit.RUST, ..kit.mat(kit.TIN, 0x4a78a8) })
+    for z in [-1.0f32, -len + 1.0] { for x in [-1.5f32, 1.5] { w.me.rod(f.at(x, -5.9, z), f.at(x, -0.2, z), 0.2, 0.2, 10, k) } }
+    // its stairs, one down either end
+    for e in [-1.0f32, 1.0] { let z = if e > 0.0 { 0.0f32 } else { -len }
+        for i in 0..32u32 { let t = i.to_f32()
+            w.me.box(f, 1.8 + 0.30 * t, 2.12 + 0.30 * t, -0.18 * (t + 1.0) - 0.04, -0.18 * (t + 1.0) + 0.02, z - (if e > 0.0 { 2.0 } else { 0.0 }), z + (if e > 0.0 { 0.0 } else { 2.0 }), conc(0xa8a49a), mesh.ALL) } }
+}

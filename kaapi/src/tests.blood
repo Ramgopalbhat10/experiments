@@ -1,0 +1,343 @@
+/// Behaviour the run depends on. `blood test`
+namespace tests
+
+const DT: f32 = 1.0 / 120.0
+
+/// Two flat roofs with a gap of `gap` metres between them, the second `drop` lower; wide enough that whoever falls comes back (`play.spawn`) on the first.
+priv fn roofs(gap: f32, drop: f32) -> Vec<kit.Col> {
+    let v: Vec<kit.Col> = []
+    let e = 9.0f32
+    v.push(kit.Col { lo: m.v(-e, 0.0, -10.0), hi: m.v(e, 9.0, 10.0) })
+    v.push(kit.Col { lo: m.v(-e, 0.0, -40.0), hi: m.v(e, 9.0 - drop, -10.0 - gap) })
+    v
+}
+priv fn at(z: f32) -> play.Body { play.Body { p: m.v(0.0, 9.0, z), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run, stage: town.YARD } }
+
+test "standing still stays put" {
+    let c = roofs(3.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(0.0)
+    for i in 0..240u32 { play.step(c, z, mut b, play.Input {}, DT) }
+    assert (b.p.y - 9.0).abs() < 0.01
+    assert b.p.z.abs() < 0.01
+    assert b.st == play.Move.Run
+}
+test "running builds up to a steady speed" {
+    let c = roofs(0.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    for i in 0..360u32 { play.step(c, z, mut b, play.Input { mz: 1.0 }, DT) }
+    assert b.speed > 6.0 && b.speed < 9.5
+    assert b.p.z < -5.0
+}
+test "a running jump clears a four metre lane" {
+    let c = roofs(4.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    let i: u32 = 0
+    while i < 900 && b.p.z > -18.0 {
+        play.step(c, z, mut b, play.Input { mz: 1.0, jump: b.p.z < -9.3 && b.p.z > -10.0 }, DT)
+        i += 1
+    }
+    assert b.p.z <= -18.0
+    assert b.n.deaths == 0
+    assert (b.p.y - 9.0).abs() < 0.05
+}
+test "missing the jump costs a fall, then you are back" {
+    let c = roofs(9.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    for i in 0..1200u32 { play.step(c, z, mut b, play.Input { mz: if b.n.deaths == 0 { 1.0 } else { 0.0 } }, DT) }
+    assert b.n.deaths == 1
+    assert b.st != play.Move.Down
+}
+test "the clock stops at the catch" {
+    let c = roofs(0.0, 0.0)
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    b.on = true
+    for i in 0..60u32 { play.step(c, z, mut b, play.Input { mz: 1.0 }, DT) }
+    let t = b.time
+    assert t > 0.3
+    b.st = play.Move.Won
+    for i in 0..60u32 { play.step(c, z, mut b, play.Input {}, DT) }
+    assert b.time == t
+}
+test "sliding fits under a bar that stops a runner" {
+    let z: Vec<kit.Zip> = []
+    for pass in 0..2u32 {
+        let c = roofs(0.0, 0.0)
+        c.push(kit.Col { lo: m.v(-5.0, 10.1, -1.0), hi: m.v(5.0, 12.5, -0.7) })
+        let b = at(8.0)
+        for i in 0..360u32 { play.step(c, z, mut b, play.Input { mz: 1.0, duck: pass == 1 && b.p.z < 2.0 }, DT) }
+        if pass == 1 { assert b.p.z < -1.5 } else { assert b.p.z > -1.2 }
+    }
+}
+test "the string never jumps between frames" {
+    let p = life.guide(5.0)
+    let s: u32 = 0
+    while s < 4800 {
+        let q = life.guide(5.0 - s.to_f32() * 0.05)
+        assert q.sub(p).len() < 0.45
+        p = q
+        s += 1
+    }
+}
+test "birds stay near home and at sane speeds" {
+    let sp: Vec<kit.Spot> = []
+    sp.push(kit.Spot { p: m.v(0.0, 9.0, -80.0), kind: 0, a: 0.0 })
+    let b: Vec<life.Bird> = []
+    life.flocks(sp, mut b)
+    let up: u32 = 0
+    for i in 0..3600u32 { up += life.fly(mut b, m.v(0.0, 9.0, -78.0), i.to_f32() * DT, DT) }
+    assert up == 34
+    for q in b { assert q.v.len() <= 13.01 && q.p.sub(q.home).len() < 80.0 }
+}
+test "a long drop is rolled out of, a short one is not" {
+    for pass in 0..2u32 {
+        let c = roofs(1.5, if pass == 0 { 2.2 } else { 0.2 })
+        let z: Vec<kit.Zip> = []
+        let b = at(0.0)
+        let deep = 0.0f32
+        for i in 0..500u32 {
+            play.step(c, z, mut b, play.Input { mz: 1.0, jump: b.p.z < -9.3 && b.p.z > -10.0 }, DT)
+            deep = deep.max(b.roll)
+        }
+        if pass == 0 {
+            assert b.n.rolls == 1 && deep > 0.5
+            // up again, running, on the lower roof
+            assert b.roll <= 0.0 && b.speed > 5.0
+            assert (b.p.y - 6.8).abs() < 0.05
+        } else { assert b.n.rolls == 0 }
+        assert b.n.deaths == 0 && b.n.hard == 0
+    }
+}
+test "a low wall is vaulted without stopping" {
+    let c = roofs(0.0, 0.0)
+    c.push(kit.Col { lo: m.v(-5.0, 9.0, -4.0), hi: m.v(5.0, 9.95, -3.7) })
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    let slow = 99.0f32
+    for i in 0..420u32 {
+        let z0 = b.p.z
+        play.step(c, z, mut b, play.Input { mz: 1.0 }, DT)
+        if b.st == play.Move.Climb && b.t > 0.05 { slow = slow.min((z0 - b.p.z) / DT) }
+    }
+    assert b.n.climbs == 1
+    assert b.p.z < -6.0 && (b.p.y - 9.0).abs() < 0.05
+    assert slow > 2.0
+}
+test "a wall above the head is climbed, a taller one is not" {
+    for pass in 0..2u32 {
+        let c = roofs(0.0, 0.0)
+        c.push(kit.Col { lo: m.v(-5.0, 9.0, -9.0), hi: m.v(5.0, if pass == 0 { 11.5 } else { 12.6 }, -3.0) })
+        let z: Vec<kit.Zip> = []
+        let b = at(8.0)
+        for i in 0..540u32 { play.step(c, z, mut b, play.Input { mz: 1.0, jump: b.p.z < -2.0 && b.p.z > -2.6 }, DT) }
+        if pass == 0 { assert (b.p.y - 11.5).abs() < 0.05 || b.p.z < -8.0 } else { assert b.p.y < 9.1 && b.p.z > -3.1 }
+    }
+}
+test "a parapet over a drop is left for jumping from" {
+    let c = roofs(4.0, 0.0)
+    c.push(kit.Col { lo: m.v(-5.0, 9.0, -10.0), hi: m.v(5.0, 9.9, -9.8) })
+    let z: Vec<kit.Zip> = []
+    let b = at(8.0)
+    let i: u32 = 0
+    while i < 600 && b.p.z > -9.1 { play.step(c, z, mut b, play.Input { mz: 1.0 }, DT)
+        i += 1 }
+    assert b.st == play.Move.Run
+}
+/// Down from one roof to the next, and something in the way at every distance from where the feet come down.
+priv fn after_drop(d: f32, gap: bool, press: bool) -> play.Body {
+    let c: Vec<kit.Col> = []
+    c.push(kit.Col { lo: m.v(-5.0, 0.0, -10.0), hi: m.v(5.0, 9.0, 10.0) })
+    let edge = -14.0 - d
+    if gap {
+        c.push(kit.Col { lo: m.v(-5.0, 0.0, edge), hi: m.v(5.0, 7.2, -11.5) })
+        c.push(kit.Col { lo: m.v(-5.0, 0.0, -60.0), hi: m.v(5.0, 7.2, edge - 3.0) })
+    } else {
+        c.push(kit.Col { lo: m.v(-5.0, 0.0, -60.0), hi: m.v(5.0, 7.2, -11.5) })
+        c.push(kit.Col { lo: m.v(-5.0, 7.2, edge - 0.3), hi: m.v(5.0, 8.15, edge) })
+    }
+    let z: Vec<kit.Zip> = []
+    let b = at(4.0)
+    let i: u32 = 0
+    while i < 900 && b.p.z > edge - 6.0 {
+        let second = press && b.p.z < edge + (if gap { 0.7 } else { 1.3 }) && b.p.z > edge
+        play.step(c, z, mut b, play.Input { mz: 1.0, jump: b.p.z < -9.0 && b.p.z > -10.0 || second }, DT)
+        i += 1
+    }
+    b
+}
+test "a wall at any distance after a landing is still got over" {
+    for q in 0..30u32 {
+        let d = 2.0 + 0.25 * q.to_f32()
+        for k in 0..2u32 {
+            let b = after_drop(d, false, k == 1)
+            assert b.p.z <= -19.9 - d
+            assert b.n.climbs + b.n.jumps >= 2
+        }
+    }
+}
+test "a gap at any distance after a landing can still be jumped" {
+    for q in 0..28u32 {
+        let d = 2.5 + 0.25 * q.to_f32()
+        let b = after_drop(d, true, true)
+        assert b.n.deaths == 0
+        assert b.p.z <= -19.9 - d
+    }
+}
+test "a gap wants a run-up" {
+    // from the edge at a walk, four metres are too far; and nobody clears six at any speed
+    for pass in 0..2u32 {
+        let c = roofs(if pass == 0 { 4.0 } else { 6.4 }, 0.0)
+        let z: Vec<kit.Zip> = []
+        let b = at(if pass == 0 { -8.9 } else { 8.0 })
+        for i in 0..500u32 { play.step(c, z, mut b, play.Input { mz: if b.n.deaths == 0 { 1.0 } else { 0.0 }, jump: b.p.z < -9.5 && b.n.jumps == 0 }, DT) }
+        assert b.n.deaths == 1
+    }
+}
+
+/// A floor to drop things on, and nobody about.
+priv fn yard() -> Vec<kit.Col> {
+    let v: Vec<kit.Col> = []
+    v.push(kit.Col { lo: m.v(-30.0, -1.0, -30.0), hi: m.v(30.0, 9.0, 30.0) })
+    v
+}
+priv fn settle(mut s: phys.Lot, c: Vec<kit.Col>, mut b: play.Body, n: u32) {
+    let who: Vec<crowd.Actor> = []
+    let cars: Vec<traffic.Car> = []
+    for i in 0..n { phys.step(mut s, c, mut b, who, cars, DT) }
+}
+test "whatever stands on its foot goes on standing, and falls asleep" {
+    let c = yard()
+    let away = play.Body { p: m.v(20.0, 9.0, 20.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run, stage: town.YARD }
+    let s = phys.Lot.new()
+    for k in 0..24u32 {
+        s.put(k, m.v(k.to_f32() * 1.2 - 14.0, 9.0, 0.0), 0.3 * k.to_f32(), 0xffffff)
+        s.b[k.to_u64()].still = 0.0
+    }
+    settle(mut s, c, mut away, 360)
+    for k in 0..24u64 {
+        let b = s.b[k]
+        assert (b.p.x - (k.to_f32() * 1.2 - 14.0)).abs() < 0.03
+        assert b.f.u.y > 0.99
+        assert b.p.y > 9.0 && b.p.y < 9.6
+        assert b.still >= 0.5
+    }
+}
+test "a dropped thing bounces no higher than it fell and comes to rest on the floor" {
+    let c = yard()
+    let away = play.Body { p: m.v(20.0, 9.0, 20.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run, stage: town.YARD }
+    let s = phys.Lot.new()
+    for k in 0..24u32 {
+        s.put(k, m.v(k.to_f32() * 1.2 - 14.0, 10.6, 0.0), 0.3 * k.to_f32(), 0xffffff)
+        let i = k.to_u64()
+        s.b[i].still = 0.0
+        s.b[i].w = m.v(1.7, 0.4, -2.3)
+    }
+    let who: Vec<crowd.Actor> = []
+    let cars: Vec<traffic.Car> = []
+    for t in 0..1200u32 {
+        phys.step(mut s, c, mut away, who, cars, DT)
+        for k in 0..24u64 { assert s.b[k].p.y > 8.99 && s.b[k].p.y < 11.3 }
+    }
+    let up: u32 = 0
+    for k in 0..24u64 { if s.b[k].still >= 0.5 { up += 1 } }
+    assert up >= 23
+    assert s.count[0] + s.count[1] + s.count[2] + s.count[3] > 12
+}
+test "a stack of crates stands until somebody runs into it" {
+    let c = yard()
+    let b = play.Body { p: m.v(0.0, 9.0, 6.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run, stage: town.YARD }
+    let s = phys.Lot.new()
+    for k in 0..4u32 {
+        s.put(phys.CRATE, m.v(0.0, 9.0 + 0.266 * k.to_f32(), 0.0), 0.04 * k.to_f32(), 0xffffff)
+        s.b[k.to_u64()].still = 0.0
+    }
+    settle(mut s, c, mut b, 300)
+    assert s.b[3].p.y > 9.75
+    assert s.b[3].f.u.y > 0.98
+    // straight through it at a run
+    for i in 0..240u32 {
+        b.v = m.v(0.0, 0.0, -7.0)
+        b.p.z -= 7.0 * DT
+        settle(mut s, c, mut b, 1)
+    }
+    settle(mut s, c, mut b, 480)
+    assert s.kicks > 0
+    let far = 0.0f32
+    for k in 0..4u64 {
+        assert s.b[k].p.y < 9.7
+        far = far.max(-s.b[k].p.z)
+    }
+    assert far > 0.8 && far < 16.0
+}
+test "a football runs on, a carton does not" {
+    let c = yard()
+    let away = play.Body { p: m.v(20.0, 9.0, 20.0), v: m.v(0.0, 0.0, 0.0), st: play.Move.Run, stage: town.YARD }
+    let s = phys.Lot.new()
+    s.put(phys.FOOTBALL, m.v(-2.0, 9.0, 0.0), 0.0, 0xffffff)
+    s.put(phys.CARTON, m.v(2.0, 9.0, 0.0), 0.0, 0xffffff)
+    for i in 0..2u64 {
+        s.b[i].still = 0.0
+        s.b[i].v = m.v(0.0, 0.0, -5.0)
+    }
+    settle(mut s, c, mut away, 360)
+    assert s.b[0].p.z < -5.0
+    assert s.b[1].p.z > -5.0 && s.b[1].p.z < -0.6
+}
+
+/// One 35 cm strand hanging from a point that goes sideways at `v` for a tenth of a second and stops; after `n` steps, its length and how far its tip has strayed.
+priv fn swing(n: u32, v: f32) -> [f32; 2] {
+    let far = m.v(0.0, 50.0, 0.0)
+    let bar = [far, far, far, far, far, far]
+    let d = hair.Head { who: 0, last: 0.0, p: [], q: [], r: [], b: [] }
+    let goal: Vec<m.V3> = []
+    for i in 0..hair.NN {
+        let p = m.v(0.0, 1.6 - 0.05 * i.to_f32(), 0.0)
+        d.p.push(p)
+        d.q.push(p)
+        d.r.push(p)
+        goal.push(p)
+        for c in 0..3u32 { d.b.push(0.0) }
+    }
+    for q in 0..n {
+        for i in 0..hair.NN { goal[i] = d.r[i].add(m.v(if q < 10 { v * 0.01 } else { 0.0 }, 0.0, 0.0)) }
+        hair.strand(mut d, goal, bar, 0, 1.0, 0.01, m.v(0.0, 0.0, 0.0), m.v(0.0, 0.0, 0.0), 0.35, 0.0073)
+        for i in 0..hair.NN { d.r[i] = goal[i] }
+    }
+    let l = 0.0f32
+    for i in 1..hair.NN { l += d.p[i].sub(d.p[i - 1]).len() }
+    [l, d.p[hair.NN - 1].sub(d.r[hair.NN - 1]).len()]
+}
+test "hair trails behind a head that moves, never stretches, and settles" {
+    let now = swing(10, 4.0)
+    assert (now[0] - 0.35).abs() < 0.001
+    assert now[1] > 0.05 && now[1] < 0.5
+    let later = swing(400, 4.0)
+    assert (later[0] - 0.35).abs() < 0.001
+    assert later[1] < 0.01
+}
+
+test "nobody in a queue drives through whoever is in front, and the queues that can move do" {
+    let who: Vec<crowd.Actor> = []
+    let cars: Vec<traffic.Car> = []
+    street.cast(mut who, mut cars)
+    assert cars.len() > 400
+    who = []
+    let b = at(0.0)
+    let went: Vec<f32> = []
+    for _ in cars { went.push(0.0) }
+    let worst = 1000.0f32
+    for i in 0..3600u32 {
+        traffic.drive(mut cars, who, mut b, 1.0 / 60.0)
+        for j in 0..cars.len() { let c = cars[j]
+            went[j] = went[j] + c.v / 60.0
+            if i % 20 == 0 && c.how == traffic.LANE { worst = worst.min(c.free) } }
+    }
+    assert worst > 0.0
+    let sum = 0.0f32
+    for j in 0..cars.len() { if cars[j].lane == 8 { sum += went[j] } }
+    assert sum > 600.0
+}

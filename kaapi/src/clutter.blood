@@ -1,0 +1,102 @@
+/// What stands about on the roofs and out in the road, waiting to be knocked over.
+namespace clutter
+
+const REDS: [u32; 8] = [0xb8322c, 0x2456a0, 0x2f7f52, 0xd8a028, 0xf0ece2, 0x2456a0, 0xb8322c, 0x7a4a8c]
+
+/// Is there flat floor at `y` under all of it, and nothing in the way above?
+priv fn room(cols: Vec<kit.Col>, x: f32, y: f32, z: f32, r: f32, h: f32) -> bool {
+    let k: u32 = 0
+    for i in 0..4u32 {
+        let a = i.to_f32() * 1.5708 + 0.785
+        if (play.floor_at(cols, x + r * std.f32.sin(a), z + r * std.f32.cos(a), 0.01, y + 0.3, mut k) - y).abs() > 0.015 || k == kit.BOUNCE { return false }
+    }
+    for c in cols { if c.lo.x < x + r && c.hi.x > x - r && c.lo.z < z + r && c.hi.z > z - r && play.top_at(c, z) > y + 0.03 && c.lo.y < y + h { return false } }
+    true
+}
+
+pub fn strew(mut s: phys.Lot, cols: Vec<kit.Col>) {
+    let r = m.Rng { s: 20931 }
+    let n = play.STEPS.to_u64()
+    let left = 0.8f32
+    let last: u32 = 99
+    for i in 1..n {
+        let a = m.v(play.PATH[i * 3 - 3], 0.0, play.PATH[i * 3 - 2])
+        let b = m.v(play.PATH[i * 3], 0.0, play.PATH[i * 3 + 1])
+        if b.z < -290.0 { break }
+        let len = b.sub(a).len()
+        let t = left
+        while t < len {
+            let q = a.lerp(b, t / len)
+            t += r.r(1.5, 3.2)
+            let k: u32 = 0
+            let out = if r.chance(0.22) { r.r(0.0, 0.5) } else { r.r(0.9, 3.4) }
+            let x = q.x + out * (if r.chance(0.5) { 1.0 } else { -1.0 })
+            let y = play.floor_at(cols, x, q.z, 0.05, life.guide_y(q.z) + 0.8, mut k)
+            if y < life.guide_y(q.z) - 3.2 || !room(cols, x, y, q.z, 0.34, 1.0) { continue }
+            let what = r.n(13)
+            if what == last { what = (what + 5) % 13 }
+            last = what
+            let c = REDS[r.n(8).to_u64()]
+            let turn = r.r(0.0, 6.28)
+            let p = m.v(x, y, q.z)
+            let e = m.v(std.f32.sin(turn), 0.0, std.f32.cos(turn))
+            let f = m.v(e.z, 0.0, -e.x)
+            match what {
+                0 | 1 => { s.put(phys.BUCKET, p, turn, c)
+                    s.put(phys.MUG, p.mad(e, 0.27), turn * 1.7, REDS[r.n(8).to_u64()]) }
+                2 => { s.put(phys.WATER, p.mad(e, 0.15), turn, 0xffffff)
+                    if r.chance(0.6) { s.lay(phys.WATER, p.mad(e, -0.18), turn, 0xffffff) } }
+                3 => { let m2 = r.n(3) + 1
+                    for j in 0..m2 { s.put(phys.CRATE, p.add(m.v(0.0, 0.265 * j.to_f32(), 0.0)), turn + r.r(-0.12, 0.12), c) } }
+                4 | 5 => { s.put(phys.CHAIR, p, turn, [0xc23a34u32, 0x2f62b0, 0xf2f0ea, 0xf2f0ea][r.n(4).to_u64()]) }
+                6 => { for j in 0..3u32 { s.put(phys.POT, p.mad(e, 0.31 * (j.to_f32() - 1.0)).mad(f, r.r(-0.04, 0.04)), r.r(0.0, 6.0), 0xffffff) } }
+                7 => { s.put(phys.TIN, p, turn, 0xffffff)
+                    s.put(phys.CAN, p.mad(e, 0.22), turn, 0xffffff)
+                    s.lay(phys.CAN, p.mad(f, 0.25), turn, 0xffffff) }
+                8 => { s.put(phys.JERRY, p.mad(e, 0.17), turn, c)
+                    s.put(phys.GALLON, p.mad(e, -0.16), turn + 0.4, 0xffffff) }
+                9 => { s.put(phys.TYRE, p, turn, 0xffffff)
+                    if r.chance(0.5) { s.put(phys.TYRE, p.add(m.v(0.03, 0.166, 0.02)), turn + 1.0, 0xffffff) } }
+                10 => { s.put(phys.STOOL, p, turn, 0xffffff)
+                    s.put(phys.THALI, p.mad(e, 0.42), turn, 0xffffff)
+                    s.put(phys.JUG, p.mad(f, 0.36), turn, 0xffffff) }
+                11 => { s.put(phys.CARTON, p, turn, 0xffffff)
+                    if r.chance(0.6) { s.put(phys.CARTON, p.add(m.v(0.0, 0.302, 0.0)), turn + r.r(-0.2, 0.2), 0xffffff) } }
+                _ => { s.put(phys.FOOTBALL, p, turn, 0xffffff)
+                    s.put(phys.BASKET, p.mad(e, 0.36), turn, 0xffffff) }
+            }
+        }
+        left = t - len
+    }
+    lane(mut s, mut r)
+    s.keep()
+}
+
+/// Down in the road: cones and blocks round whoever is lying in it, what the riders dropped, what the hawkers have set out.
+priv fn lane(mut s: phys.Lot, mut r: m.Rng) {
+    let w: u32 = 0xffffff
+    let cones = [16.4f32, -336.6, 18.2, -337.4, 20.4, -337.0, 22.0, -338.6, 16.2, -347.6, 21.6, -347.8]
+    for i in 0..6u64 { if i == 2 { s.lay(phys.CONE, m.v(cones[i * 2], 0.0, cones[i * 2 + 1]), r.r(0.0, 6.0), w) } else { s.put(phys.CONE, m.v(cones[i * 2], 0.0, cones[i * 2 + 1]), r.r(0.0, 6.0), w) } }
+    // off the bike that went down: somebody's dinner, on its way to somebody
+    s.lay(phys.WATER, m.v(19.6, 0.0, -341.2), 0.7, w)
+    s.put(phys.CARTON, m.v(20.4, 0.0, -340.2), 0.4, w)
+    s.lay(phys.CARTON, m.v(18.3, 0.0, -339.4), 1.9, w)
+    for i in 0..11u32 { let a = r.r(0.0, 6.28)
+        let d = 0.3 + 1.7 * r.f()
+        s.put([phys.FRUIT, phys.LIME, phys.ONION][(i % 3).to_u64()], m.v(19.2 + d * std.f32.sin(a), 0.0, -341.0 + d * std.f32.cos(a)), a, w) }
+    // coconuts and crates along the footpath
+    for i in 0..9u32 { s.put(phys.COCONUT, m.v(27.0 + 0.20 * (i % 3).to_f32() + r.r(-0.01, 0.01), 0.18, -330.6 + 0.20 * (i / 3).to_f32()), r.r(0.0, 6.0), w) }
+    for i in 0..4u32 { s.put(phys.COCONUT, m.v(27.1 + 0.20 * (i % 2).to_f32(), 0.325, -330.5 + 0.20 * (i / 2).to_f32()), r.r(0.0, 6.0), w) }
+    for i in 0..3u32 { s.put(phys.CRATE, m.v(27.6, 0.18 + 0.265 * i.to_f32(), -352.2), 0.2 + r.r(-0.1, 0.1), 0x3f8a58) }
+    for i in 0..2u32 { s.put(phys.CRATE, m.v(28.2, 0.18 + 0.265 * i.to_f32(), -352.0), -0.1 + r.r(-0.1, 0.1), 0xc8462e) }
+    for i in 0..5u64 { s.put(phys.CHAIR, m.v([27.3f32, 28.4, 27.1, 28.2, 27.6][i], 0.18, [-361.2f32, -362.1, -363.4, -376.6, -377.4][i]), [2.6f32, -1.4, 0.7, 1.2, -0.9][i], [0xc23a34u32, 0xf2f0ea, 0x2f62b0, 0xf2f0ea, 0xc23a34][i]) }
+    s.put(phys.STOOL, m.v(28.3, 0.18, -360.6), 0.3, w)
+    // the site's yard
+    for i in 0..5u32 { s.put(phys.TIN, m.v(17.2 + 0.4 * i.to_f32(), 0.0, -433.6 - 0.3 * (i & 1).to_f32()), i.to_f32(), w) }
+    s.put(phys.BUCKET, m.v(22.4, 0.0, -436.0), 0.3, 0x2456a0)
+    s.put(phys.TYRE, m.v(24.6, 0.0, -434.4), 0.0, w)
+    s.put(phys.TYRE, m.v(24.63, 0.166, -434.42), 0.7, w)
+    for i in 0..3u32 { s.put(phys.CONE, m.v(18.4 + 2.4 * i.to_f32(), 0.0, -429.4), r.r(0.0, 6.0), w) }
+    // and one of everything that rolls, wherever it got to
+    for i in 0..8u32 { s.put([phys.CAN, phys.GALLON, phys.COCONUT, phys.TIN][(i % 4).to_u64()], m.v(r.r(16.0, 26.0), 0.0, r.r(-386.0, -322.0)), r.r(0.0, 6.0), w) }
+}

@@ -1,0 +1,318 @@
+/// What stands along the ring road and who is out on it this evening.
+namespace street
+
+/// Facing the road from the east kerb, and from the west one.
+fn east(x: f32, z: f32) -> mesh.Fr { mesh.Fr.yaw(m.v(x, 0.18, z), -1.5708) }
+fn west(x: f32, z: f32) -> mesh.Fr { mesh.Fr.yaw(m.v(x, 0.18, z), 1.5708) }
+
+/// A concrete pole with its cross-arms and what has been hung on it, and lines to the one before.
+fn poles(mut w: kit.World, x: f32, z0: f32, z1: f32, mut r: m.Rng) {
+    let n = ((z1 - z0) / 29.0).to_u32()
+    let last: m.V3 = m.v(0.0, 0.0, 0.0)
+    for i in 0..=n {
+        let p = m.v(x + r.r(-0.15, 0.15), 0.18, z1 - 29.0 * i.to_f32())
+        let f = mesh.Fr.yaw(p, r.r(-0.05, 0.05))
+        let k = mesh.Mat { wear: 80, reveal: kit.DIRTY, ..kit.mat(kit.CONC, 0xb4aea2) }
+        w.me.box(f, -0.12, 0.12, 0.0, 8.6, -0.09, 0.09, k, mesh.SIDES | mesh.PY)
+        for y in [7.6f32, 8.2] { w.me.box(f, -0.85, 0.85, y, y + 0.08, -0.05, 0.05, kit.metal(0x6a6e70), mesh.ALL)
+            for q in [-0.75f32, 0.0, 0.75] { w.me.lathe(f.moved(q, y + 0.08, 0.0), [0.03, 0.0, 0.055, 0.03, 0.03, 0.06, 0.05, 0.09, 0.02, 0.14], 8, kit.plain(0xe8e4d8, mesh.GLOSS)) } }
+        w.solid(f, -0.12, 0.12, 0.0, 8.6, -0.09, 0.09, kit.STONE)
+        w.poles.push(p)
+        // coils of fibre nobody has claimed
+        if r.chance(0.7) { let c = f.at(0.16, r.r(4.4, 5.4), 0.0)
+            for q in 0..5u32 { w.me.lathe(mesh.Fr { o: c.add(m.v(0.0, r.r(-0.05, 0.05), 0.0)), r: m.v(0.0, 0.0, 1.0), u: m.v(1.0, r.r(-0.2, 0.2), 0.0).norm(), n: m.v(0.0, 1.0, 0.0) }, [r.r(0.24, 0.30), -0.01, 0.31, 0.0, r.r(0.24, 0.30), 0.01], 16, kit.plain(0x17181a, 0)) } }
+        if i > 0 {
+            for y in [7.74f32, 8.34] { for q in [-0.75f32, 0.0, 0.75] { w.me.wire(last.add(m.v(q, y - 0.0, 0.0)), p.add(m.v(q, y, 0.0)), r.r(0.35, 0.6), 0.008, 10, kit.plain(0x3a3c3e, 0)) } }
+            for q in 0..6u32 { w.me.wire(last.add(m.v(0.14, 4.9 + 0.13 * q.to_f32(), 0.0)), p.add(m.v(0.14, 4.9 + 0.13 * q.to_f32(), 0.0)), r.r(0.4, 1.5), r.r(0.006, 0.016), 12, kit.plain(0x141516, 0)) }
+        }
+        last = p
+    }
+}
+/// A bus stop of the kind the city puts up: steel posts, a bowed roof, a bench of rods, an advertisement at one end.
+fn shelter(mut w: kit.World, f: mesh.Fr, wid: f32, ad: u32) {
+    let k = kit.metal(0xb4b8bc)
+    let blue = mesh.Mat { wear: 60, reveal: kit.RUST, ..kit.metal(0x2c5c94) }
+    for x in [-wid * 0.5, 0.0, wid * 0.5] { w.me.rod(f.at(x, 0.0, -0.9), f.at(x, 2.55, -0.9), 0.045, 0.045, 10, k)
+        w.me.rod(f.at(x, 2.5, -0.95), f.at(x, 2.85, 0.75), 0.035, 0.035, 8, k)
+        w.solid(f, x - 0.05, x + 0.05, 0.0, 2.6, -0.95, -0.85, kit.SHEET) }
+    w.me.sheet(f.at(-wid * 0.5 - 0.3, 2.56, -1.05), f.r.mul(wid + 0.6), f.n.mul(1.95).mad(f.u, 0.34), 0.012, 0.16, blue)
+    w.me.sheet(f.at(wid * 0.5 + 0.3, 2.55, -1.05), f.r.mul(-wid - 0.6), f.n.mul(1.95).mad(f.u, 0.34), 0.012, 0.16, blue)
+    w.me.box(f, -wid * 0.5 - 0.3, wid * 0.5 + 0.3, 2.72, 3.08, 0.86, 0.92, blue, mesh.ALL)
+    front.board(mut w, f.moved(-1.2, 2.70, 0.94), 1.9, 19)
+    for i in 0..5u32 { w.me.rod(f.at(-wid * 0.42, 0.46, -0.72 + 0.09 * i.to_f32()), f.at(wid * 0.42, 0.46, -0.72 + 0.09 * i.to_f32()), 0.018, 0.018, 8, k) }
+    for x in [-wid * 0.4, 0.0, wid * 0.4] { w.me.box(f, x - 0.02, x + 0.02, 0.0, 0.45, -0.72, -0.36, k, mesh.ALL) }
+    w.solid(f, -wid * 0.42, wid * 0.42, 0.0, 0.48, -0.75, -0.33, kit.SHEET)
+    let g = mesh.Fr { o: f.at(wid * 0.5 + 0.05, 0.35, -0.8), r: f.n, u: f.u, n: f.r.mul(-1.0) }
+    front.bill(mut w, g.o, g.r.mul(1.3), g.u.mul(1.75), ad)
+    w.me.box(g, -0.05, 1.35, -0.05, 1.8, -0.1, -0.01, kit.metal(0x3a3c40), mesh.ALL)
+}
+/// Yellow police barricade across the way, waist high; it is there to be jumped.
+pub fn barricade(mut w: kit.World, x: f32, z: f32, yaw: f32) {
+    let f = mesh.Fr.yaw(m.v(x, 0.0, z), yaw)
+    folk.put(mut w, folk.BARRICADE, f, 1.0, 0xffffff)
+    let c = std.f32.cos(yaw).abs()
+    let s = std.f32.sin(yaw).abs()
+    w.cols.push(kit.Col { lo: m.v(x - 0.95 * c - 0.12 * s - 0.05, 0.0, z - 0.95 * s - 0.12 * c - 0.05), hi: m.v(x + 0.95 * c + 0.12 * s + 0.05, 0.98, z + 0.95 * s + 0.12 * c + 0.05), kind: kit.SHEET })
+}
+/// Broken-off branch laid on the road behind something that has stopped for good: what everybody here uses for a warning triangle.
+fn branch(mut w: kit.World, p: m.V3, a: f32) {
+    let k = mesh.Mat { wear: 0, ..kit.mat(kit.BARK, 0xa89c8c) }
+    let e = m.v(std.f32.sin(a), 0.0, std.f32.cos(a))
+    let s = m.v(e.z, 0.0, -e.x)
+    w.me.rod(p.add(m.v(0.0, 0.05, 0.0)), p.mad(e, 1.5).add(m.v(0.0, 0.22, 0.0)), 0.03, 0.014, 6, k)
+    for i in 0..26u32 { let t = 0.3 + 1.25 * w.rng.f()
+        let q = p.mad(e, t).add(m.v(0.0, 0.10 + 0.1 * t, 0.0))
+        w.leaf(q, e.mad(s, w.rng.r(-1.2, 1.2)).add(m.v(0.0, w.rng.r(0.0, 0.8), 0.0)), s.mad(m.v(0.0, 1.0, 0.0), w.rng.r(-0.6, 0.6)), w.rng.r(0.34, 0.55), 0, p, 0xb8d090, 0.2) }
+}
+
+pub fn build(mut w: kit.World) {
+    let r = m.Rng { s: 3301 }
+    let keep = w.me.dens
+    // the blue sheets along both sides of the works
+    let z = 190.0f32
+    while z > -230.0 {
+        let near = z < -20.0
+        for x in [road.MID_W + 0.25, road.MID_E - 0.25] {
+            if near { w.me.dens = 1.6
+                road.sheets(mut w, m.v(x, 0.12, z), m.v(x, 0.12, z - 14.0), mut r) } else { w.me.dens = 0.5
+                w.me.box(mesh.Fr.yaw(m.v(x, 0.12, z), 0.0), -0.03, 0.03, 0.05, 2.1, -14.0, 0.0, mesh.Mat { wear: 110, reveal: kit.RUST, g0: 0.7, ..kit.mat(kit.TIN, 0x2c62a4) }, mesh.PX | mesh.NX | mesh.PY) }
+        }
+        z -= 14.0
+    }
+    w.me.dens = 2.4
+    poles(mut w, 29.5, -424.0, 60.0, mut r)
+    poles(mut w, -25.4, -390.0, 60.0, mut r)
+    shelter(mut w, west(-24.6, -214.0), 6.0, 2)
+    shelter(mut w, east(28.9, -300.0), 6.0, 5)
+    shelter(mut w, west(-24.6, -340.0), 6.0, 0)
+
+    // the east footpath, from where the runner comes down to the corner
+    parts.stall(mut w, mesh.Fr { o: m.v(29.9, 0.02, -331.0), ..east(0.0, 0.0) }, 3.4, 0x2a62a8, mut r)
+    parts.stall(mut w, mesh.Fr { o: m.v(29.9, 0.02, -335.4), ..east(0.0, 0.0) }, 3.0, 0xd8742c, mut r)
+    parts.stall(mut w, mesh.Fr { o: m.v(29.9, 0.02, -362.4), ..east(0.0, 0.0) }, 3.6, 0x3c8a62, mut r)
+    parts.stall(mut w, mesh.Fr { o: m.v(29.9, 0.02, -378.0), ..east(0.0, 0.0) }, 3.2, 0xc8462e, mut r)
+    parts.pitch(mut w, mesh.Fr { o: m.v(29.7, 0.18, -346.0), ..east(0.0, 0.0) }, 3.0, true, mut r)
+    parts.pitch(mut w, mesh.Fr { o: m.v(29.7, 0.18, -370.0), ..east(0.0, 0.0) }, 3.2, true, mut r)
+    folk.put(mut w, folk.PANI, east(27.9, -355.2), 1.0, 0xffffff)
+    w.solid(east(27.9, -355.2), -0.9, 0.9, 0.0, 1.0, -0.6, 0.6, kit.WOOD)
+    folk.put(mut w, folk.CHAAT, east(27.8, -324.0), 1.0, 0xffffff)
+    w.solid(east(27.8, -324.0), -1.0, 1.0, 0.0, 1.0, -0.7, 0.7, kit.WOOD)
+    folk.put(mut w, folk.FRUIT, mesh.Fr.yaw(m.v(25.4, 0.0, -383.6), -1.3), 1.0, 0xffffff)
+    w.solid(mesh.Fr.yaw(m.v(25.4, 0.0, -383.6), -1.3), -1.0, 1.0, 0.0, 0.95, -0.6, 0.6, kit.WOOD)
+    parts.handcart(mut w, mesh.Fr.yaw(m.v(25.2, 0.0, -329.2), 0.3), mut r)
+    // rubbish on its corner, sand and jelly stone of somebody who is building
+    folk.put(mut w, folk.TRASH, mesh.Fr.yaw(m.v(28.6, 0.18, -388.0), 0.8), 1.0, 0xffffff)
+    folk.put(mut w, folk.SAND, mesh.Fr.yaw(m.v(28.2, 0.18, -316.0), 0.4), 0.8, 0xe8c8a0)
+    folk.put(mut w, folk.RUBBLE, mesh.Fr.yaw(m.v(-23.6, 0.18, -236.0), 0.9), 0.8, 0xffffff)
+    // two-wheelers on the footpath, where else
+    for i in 0..9u32 { let id = [folk.SCOOTER, folk.BIKE, folk.SPORT][(i % 3).to_u64()]
+        w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(27.4 + r.r(-0.1, 0.1), 0.18, -303.6 - 0.95 * i.to_f32()), -1.2 + r.r(-0.08, 0.08)), 1.0, folk.paint(id, i), 1, r.r(-0.4, 0.4), 0.01)
+        w.solid(mesh.Fr.yaw(m.v(27.4, 0.18, -303.6 - 0.95 * i.to_f32()), 0.0), -0.8, 0.8, 0.0, 0.9, -0.35, 0.35, kit.SOFT) }
+    for i in 0..14u32 { let id = [folk.BIKE, folk.SCOOTER, folk.SCOOTER, folk.SPORT][(i % 4).to_u64()]
+        w.folk.thing(mut w.me, id, mesh.Fr.yaw(m.v(-24.6 + r.r(-0.1, 0.1), 0.18, -96.0 - 0.9 * i.to_f32()), 1.9 + r.r(-0.08, 0.08)), 1.0, folk.paint(id, i + 2), 2, r.r(-0.4, 0.4), 0.01) }
+    // the bus that broke down, and what its conductor has put behind it
+    branch(mut w, m.v(12.2, road.level(12.8, -317.0), -316.6), 1.2)
+    branch(mut w, m.v(13.4, road.level(12.8, -317.4), -317.0), 2.4)
+    let y = road.level(12.8, -303.5)
+    w.cols.push(kit.Col { lo: m.v(11.55, -2.0, -309.2), hi: m.v(14.05, y + 3.06, -297.8), kind: kit.SHEET })
+    let q = road.level(13.2, -314.0)
+    w.cols.push(kit.Col { lo: m.v(12.35, -2.0, -315.2), hi: m.v(14.05, q + 1.64, -312.6), kind: kit.SHEET })
+    w.cols.push(kit.Col { lo: m.v(12.25, -2.0, -312.6), hi: m.v(14.15, q + 1.02, -311.3), kind: kit.SHEET })
+    // round the clash, and at the mouth of the junction
+    barricade(mut w, 24.2, -349.4, 0.10)
+    barricade(mut w, 21.2, -391.8, -0.06)
+    barricade(mut w, 24.0, -392.4, 0.12)
+    barricade(mut w, 17.6, -424.6, 0.05)
+    w.me.dens = keep
+}
+
+// ---------------------------------------------------------------- the part that moves
+
+fn pair(mut v: Vec<crowd.Actor>, mut r: m.Rng, one: u32, two: u32, role: u32, a: m.V3, b: m.V3) {
+    crowd.add(mut v, mut r, one, role, a, 0.0)
+    crowd.add(mut v, mut r, two, role, b, 0.0)
+    crowd.wed(mut v, v.len() - 2, v.len() - 1)
+}
+/// Somebody standing somewhere because of what is going on at `at`.
+fn see(mut v: Vec<crowd.Actor>, mut r: m.Rng, fig: u32, role: u32, p: m.V3, at: m.V3) {
+    let b = std.f32.atan2(at.x - p.x, at.z - p.z) + r.r(-0.2, 0.2)
+    crowd.add(mut v, mut r, fig, role, p, b)
+    crowd.last(mut v, crowd.Actor { focus: at, ..v[v.len() - 1] })
+}
+/// Somebody on vehicle `c`: 1 for the front seat, 2 behind, 3 behind and side-saddle.
+fn ride(mut v: Vec<crowd.Actor>, mut r: m.Rng, fig: u32, c: u32, how: u32) {
+    crowd.add(mut v, mut r, fig, if how == 1 { crowd.RIDE } else { crowd.PILLION }, m.v(c.to_f32() * 0.37, 0.0, -300.0), 0.0)
+    crowd.last(mut v, crowd.Actor { seat: c, yaw: if how == 3 { 1.45 } else { 0.0 }, size: 0.97, r: 0.0, ..v[v.len() - 1] })
+}
+/// There and back between two places.
+fn walk(mut v: Vec<crowd.Actor>, mut r: m.Rng, fig: u32, a: m.V3, b: m.V3) {
+    crowd.add(mut v, mut r, fig, crowd.STROLL, a, 0.0)
+    let c = v[v.len() - 1]
+    c.to = b
+    crowd.stroller(mut c, mut r)
+    // already on the way when we find them
+    c.now = c.home.lerp(c.to, r.r(0.0, 0.8))
+    c.mode = 3
+    c.clip = folk.his(fig, c.gait)
+    c.speed = 1.0
+    crowd.last(mut v, c)
+}
+const DRIVERS: [u32; 4] = [folk.SHIRT, folk.CAP, folk.OLD, folk.POLO]
+const FARES: [u32; 6] = [folk.JEANS, folk.KAMEEZ, folk.TEE, folk.SARI2, folk.KAMEEZ2, folk.SHIRT]
+const RIDERS: [u32; 7] = [folk.SHIRT, folk.POLO, folk.TEE, folk.JEANS, folk.TRACK, folk.CAP, folk.SHIRT]
+const ASTRIDE: [u32; 3] = [folk.TEE, folk.JEANS, folk.SHIRT]
+const ASIDE: [u32; 3] = [folk.SARI, folk.SARI2, folk.KAMEEZ]
+/// Whoever drives or rides a thing of this kind.
+fn crew(mut v: Vec<crowd.Actor>, mut r: m.Rng, id: u32, c: u32) {
+    if id == folk.AUTO {
+        let i = r.n(4).to_u64()
+        let j = r.n(6).to_u64()
+        ride(mut v, mut r, DRIVERS[i], c, 1)
+        if r.chance(0.55) { ride(mut v, mut r, FARES[j], c, 2) }
+    }
+    if traffic.two(id) {
+        let i = r.n(7).to_u64()
+        let j = r.n(3).to_u64()
+        ride(mut v, mut r, RIDERS[i], c, 1)
+        if id != folk.CYCLE && r.chance(0.35) { let how = r.n(2)
+            ride(mut v, mut r, if how == 1 { ASIDE[j] } else { ASTRIDE[j] }, c, 2 + how) }
+    }
+}
+const FOUR: [u32; 20] = [folk.HATCH, folk.SEDAN, folk.SWIFT, folk.AUTO, folk.SUV, folk.LOGAN, folk.JAZZ, folk.HATCH, folk.SUV2, folk.SEDAN, folk.GOODS, folk.SWIFT, folk.AUTO, folk.LOGAN, folk.VAN, folk.SUV, folk.HATCH, folk.BUS, folk.JAZZ, folk.LORRY]
+
+/// Fill queue `l` from its front backwards: bumper to bumper where it is `tight`, else with `loose` metres between.
+fn fill(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>, mut r: m.Rng, l: u32, from: f32, to: f32, loose: f32) {
+    let s = from
+    let slim = traffic.at(l, 0.0) == traffic.at(3, 0.0) || l == 4 || l == 6 || l == 11 || l == 12 || l == 13 || l == 16 || l == 17
+    while s > to {
+        let id = if slim { [folk.SCOOTER, folk.BIKE, folk.SPORT, folk.SCOOTER, folk.SPORT, folk.BIKE, folk.CYCLE][r.n(if l == 16 || l == 6 { 7 } else { 6 }).to_u64()] } else { FOUR[r.n(20).to_u64()] }
+        // buses keep to the kerb and lorries are not let in before nine
+        if id == folk.BUS && !(l == 0 || l == 10 || l == 14) { id = folk.VAN }
+        if id == folk.LORRY && r.chance(0.7) { id = folk.SUV }
+        let long = traffic.size(id)[0]
+        let c = traffic.join(mut cars, id, l, s - long * 0.5, if slim { r.r(5.0, 8.0) } else { r.r(4.0, 7.0) }, if slim { r.r(-0.25, 0.25) } else if id == folk.AUTO { r.r(-0.45, 0.45) } else { r.r(-0.18, 0.18) })
+        // nobody is seen on what is too far off to be looked at
+        let z = cars[(c - 1).to_u64()].now.z
+        if z < 40.0 && z > -560.0 { crew(mut v, mut r, id, c) }
+        s -= long + r.r(1.0, 2.4) + loose * r.r(0.3, 1.7)
+    }
+}
+
+pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
+    let r = m.Rng { s: 77 }
+    // it has not moved since five
+    let stop = traffic.PARKED
+    fill(mut v, mut cars, mut r, 0, 1086.0, 0.0, 7.0)
+    fill(mut v, mut cars, mut r, 1, 1086.0, 0.0, 2.0)
+    fill(mut v, mut cars, mut r, 2, 1086.0, 0.0, 1.6)
+    fill(mut v, mut cars, mut r, 3, 1086.0, 0.0, 34.0)
+    fill(mut v, mut cars, mut r, 4, 1086.0, 0.0, 40.0)
+    fill(mut v, mut cars, mut r, 6, 1086.0, 0.0, 70.0)
+    fill(mut v, mut cars, mut r, 7, 1086.0, 0.0, 1.4)
+    fill(mut v, mut cars, mut r, 8, 1086.0, 0.0, 1.0)
+    fill(mut v, mut cars, mut r, 9, 1086.0, 0.0, 1.3)
+    // the lane that ends behind the broken-down bus
+    fill(mut v, mut cars, mut r, 10, 441.0, 0.0, 0.8)
+    fill(mut v, mut cars, mut r, 11, 1086.0, 0.0, 30.0)
+    fill(mut v, mut cars, mut r, 12, 1086.0, 0.0, 34.0)
+    fill(mut v, mut cars, mut r, 13, 1086.0, 0.0, 44.0)
+    // and the service road, which ends where somebody is lying in it
+    fill(mut v, mut cars, mut r, 14, 410.0, 0.0, 0.7)
+    fill(mut v, mut cars, mut r, 15, 410.0, 0.0, 0.7)
+    traffic.line_up(mut cars)
+    traffic.put(mut cars, folk.BUS, stop, 12.8, -303.5, 0.0, 0.0)
+    traffic.put(mut cars, folk.SUV, stop, 13.2, -313.5, 0.0, 0.0)
+
+    // the clash: a rider on his side against an auto, dinner all over the road, and everyone has an opinion
+    let crash = m.v(19.6, 0.6, -341.4)
+    let auto = traffic.put(mut cars, folk.AUTO, stop, 17.4, -342.8, 0.55, 0.0)
+    let _ = auto
+    traffic.put(mut cars, folk.SCOOTER, traffic.DOWN, 19.4, -341.0, 1.35, 0.0)
+    pair(mut v, mut r, folk.SHIRT, folk.POLO, crowd.QUARREL, m.v(19.0, 0.0, -343.4), m.v(20.2, 0.0, -342.9))
+    see(mut v, mut r, folk.POLICE, crowd.AUDIENCE, m.v(20.6, 0.0, -344.6), m.v(19.6, 1.4, -343.0))
+    see(mut v, mut r, folk.TEE, crowd.FILM, m.v(17.6, 0.0, -339.6), crash)
+    see(mut v, mut r, folk.JEANS, crowd.FILM, m.v(21.0, 0.0, -339.8), crash)
+    see(mut v, mut r, folk.SARI, crowd.AUDIENCE, m.v(17.0, 0.0, -345.6), crash)
+    see(mut v, mut r, folk.CAP, crowd.WAIT, m.v(18.2, 0.0, -345.8), crash)
+    see(mut v, mut r, folk.KAMEEZ, crowd.AUDIENCE, m.v(16.4, 0.0, -340.4), crash)
+    pair(mut v, mut r, folk.GRANDPA, folk.OLD, crowd.CHAT, m.v(27.2, 0.18, -341.6), m.v(27.9, 0.18, -342.4))
+
+    // the road south of it is empty for once: cricket, with a crate for a wicket
+    crowd.add(mut v, mut r, folk.BOY, crowd.BAT, m.v(23.35, 0.0, -320.2), 3.14 + 0.5)
+    crowd.add(mut v, mut r, folk.BOY2, crowd.KEEP, m.v(23.2, 0.0, -317.4), 3.14)
+    crowd.add(mut v, mut r, folk.BOY2, crowd.BOWL, m.v(23.2, 0.0, -333.0), 0.0)
+    see(mut v, mut r, folk.GIRL, crowd.CHEER, m.v(25.6, 0.0, -325.6), m.v(23.4, 0.9, -322.0))
+    see(mut v, mut r, folk.GIRL2, crowd.CHEER, m.v(26.0, 0.0, -326.5), m.v(23.4, 0.9, -322.0))
+    see(mut v, mut r, folk.BOY, crowd.POINT, m.v(16.6, 0.0, -329.4), m.v(23.4, 0.9, -322.0))
+
+    // two who would like to settle it with their fists, and friends who would rather get home
+    let fight = m.v(24.9, 1.4, -358.6)
+    pair(mut v, mut r, folk.TEE, folk.POLO, crowd.QUARREL, m.v(25.4, 0.0, -358.9), m.v(24.4, 0.0, -358.3))
+    for i in 0..2u64 { let j = v.len() - 1 - i
+        v[j] = crowd.Actor { ball: 1.0, ..v[j] } }
+    let n = v.len().to_u32()
+    see(mut v, mut r, folk.SHIRT, crowd.PEACE, m.v(25.7, 0.0, -359.55), fight)
+    crowd.last(mut v, crowd.Actor { mate: n - 1, ..v[v.len() - 1] })
+    see(mut v, mut r, folk.TRACK, crowd.PEACE, m.v(24.1, 0.0, -357.65), fight)
+    crowd.last(mut v, crowd.Actor { mate: n, ..v[v.len() - 1] })
+    see(mut v, mut r, folk.SARI2, crowd.AUDIENCE, m.v(27.0, 0.18, -357.4), fight)
+    see(mut v, mut r, folk.JEANS, crowd.FILM, m.v(26.9, 0.18, -360.2), fight)
+    see(mut v, mut r, folk.GRANNY, crowd.AUDIENCE, m.v(28.0, 0.18, -359.0), fight)
+
+    // a cow that has seen worse, and one on the footpath
+    traffic.put(mut cars, folk.COW, traffic.COW, 24.4, -372.0, 0.5, 0.0)
+    traffic.put(mut cars, folk.COW, traffic.COW, -23.8, -252.0, 1.9, 0.0)
+
+    // people with somewhere to be: along both footpaths, and across the road between the bumpers
+    for i in 0..34u32 {
+        let e = i % 3 != 0
+        let x = if e { r.r(26.9, 28.6) } else { r.r(-25.0, -22.4) }
+        let z = if e { r.r(-428.0, -240.0) } else { r.r(-390.0, -60.0) }
+        let who = folk.someone(mut r, 0.08)
+        let to = m.v(x + r.r(-0.6, 0.6), 0.18, z + (if r.chance(0.5) { 1.0 } else { -1.0 }) * r.r(14.0, 34.0))
+        walk(mut v, mut r, who, m.v(x, 0.18, z), to)
+    }
+    for i in 0..7u32 { let z = -336.0 - 13.0 * i.to_f32() + r.r(-2.0, 2.0)
+        let who = folk.someone(mut r, 0.1)
+        let to = m.v(15.8, 0.0, z + r.r(-3.0, 3.0))
+        walk(mut v, mut r, who, m.v(26.0, 0.0, z), to) }
+    for i in 0..9u32 { let z = -398.0 - 3.0 * i.to_f32()
+        let who = folk.someone(mut r, 0.05)
+        let to = m.v(27.0, 0.0, z + r.r(-2.0, 2.0))
+        walk(mut v, mut r, who, m.v(-22.0, 0.0, z), to) }
+    // waiting for a bus that is out there somewhere
+    for i in 0..5u32 { let who = folk.someone(mut r, 0.0)
+        see(mut v, mut r, who, [crowd.TEXT, crowd.WAIT, crowd.CALL][(i % 3).to_u64()], m.v(-23.0, 0.18, -211.6 - 1.1 * i.to_f32()), m.v(-18.0, 1.0, -200.0)) }
+    for i in 0..5u32 { let who = folk.someone(mut r, 0.0)
+        see(mut v, mut r, who, [crowd.WAIT, crowd.TEXT, crowd.CALL][(i % 3).to_u64()], m.v(27.6, 0.18, -297.8 - 1.1 * i.to_f32()), m.v(20.0, 1.0, -320.0)) }
+    // those who have got out to see what it is
+    for i in 0..6u64 { see(mut v, mut r, [folk.SHIRT, folk.POLO, folk.KAMEEZ2, folk.OLD, folk.TEE, folk.JEANS][i], [crowd.CALL, crowd.WAIT, crowd.TEXT, crowd.WAIT, crowd.CALL, crowd.FILM][i], m.v([16.2f32, 22.5, 22.6, 16.1, 22.7, 16.2][i], 0.0, [-353.0f32, -354.6, -363.0, -371.0, -379.0, -386.0][i]), m.v(19.6, 1.2, -343.0)) }
+    // the conductor and his passengers beside the bus
+    see(mut v, mut r, folk.OLD, crowd.CALL, m.v(11.0, -0.4, -309.8), m.v(12.0, 1.0, -316.0))
+    // tea under the awning
+    pair(mut v, mut r, folk.SHIRT, folk.CAP, crowd.CHAI, m.v(27.3, 0.18, -364.4), m.v(27.0, 0.18, -365.5))
+    pair(mut v, mut r, folk.JEANS, folk.KAMEEZ2, crowd.CHAT, m.v(26.8, 0.18, -353.4), m.v(27.1, 0.18, -352.4))
+    // a policeman who has given up on the junction
+    see(mut v, mut r, folk.POLICE, crowd.CALL, m.v(23.2, 0.0, -408.6), m.v(10.0, 1.4, -404.0))
+
+    // in the station's yard and on it
+    pair(mut v, mut r, folk.CAP, folk.TRACK, crowd.CHAT, m.v(25.6, 0.0, -440.6), m.v(26.6, 0.0, -441.2))
+    see(mut v, mut r, folk.SHIRT, crowd.WAIT, m.v(23.0, metro.HALL, -453.0), m.v(18.0, 7.6, -450.0))
+    // and the one all this is for
+    see(mut v, mut r, folk.GRANDPA, crowd.WAIT, m.v(12.3, metro.PLAT, -469.4), m.v(13.0, 14.6, -462.0))
+    crowd.last(mut v, crowd.Actor { r: 0.0, ..v[v.len() - 1] })
+
+    // the cross road, solid from kerb to kerb
+    let x = -60.0f32
+    for i in 0..26u32 {
+        let id = FOUR[(i * 7 % 20).to_u64()]
+        if id == folk.BUS { id = folk.SEDAN }
+        let long = traffic.size(id)[0]
+        let up = (i & 1) == 0
+        let at = x + long * 0.5
+        // room is left where everybody walks
+        if (at + long * 0.5 < 15.6 || at - long * 0.5 > 24.4) { let c = traffic.put(mut cars, id, stop, at, if up { -403.0 + r.r(-0.4, 0.4) } else { -417.0 + r.r(-0.4, 0.4) }, if up { 1.5708 } else { -1.5708 }, 0.0)
+            crew(mut v, mut r, id, c) }
+        if !up { x += long + r.r(1.2, 2.6) }
+    }
+}
