@@ -296,10 +296,15 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     see(mut v, mut r, folk.POLICE, crowd.CALL, m.v(23.2, 0.0, -408.6), m.v(10.0, 1.4, -404.0))
 
     // in the station's yard and on it
-    pair(mut v, mut r, folk.CAP, folk.TRACK, crowd.CHAT, m.v(25.6, 0.0, -440.6), m.v(26.6, 0.0, -441.2))
-    see(mut v, mut r, folk.SHIRT, crowd.WAIT, m.v(23.0, metro.HALL, -453.0), m.v(18.0, 7.6, -450.0))
+    pair(mut v, mut r, folk.CREW, folk.CREW2, crowd.CHAT, m.v(25.6, 0.0, -440.6), m.v(26.6, 0.0, -441.2))
+    see(mut v, mut r, folk.CREW2, crowd.WAIT, m.v(23.0, metro.HALL, -453.0), m.v(18.0, 7.6, -450.0))
+    see(mut v, mut r, folk.CREW, crowd.CALL, m.v(17.0, 0.0, -437.4), m.v(20.0, 1.0, -430.0))
+    // the shift up on the viaduct has stopped to look at who is coming; always on the track that is not in the way
+    pair(mut v, mut r, folk.CREW2, folk.CREW, crowd.CHAT, m.v(-3.5, metro.FLOOR, -181.0), m.v(-2.7, metro.FLOOR, -181.8))
+    see(mut v, mut r, folk.CREW, crowd.AUDIENCE, m.v(-9.2, metro.FLOOR, -223.0), m.v(-3.2, 13.4, -212.0))
+    see(mut v, mut r, folk.CREW2, crowd.CALL, m.v(-8.3, metro.FLOOR, -226.0), m.v(-3.2, 13.4, -212.0))
     // and the one all this is for
-    see(mut v, mut r, folk.GRANDPA, crowd.WAIT, m.v(12.3, metro.PLAT, -469.4), m.v(13.0, 14.6, -462.0))
+    see(mut v, mut r, folk.GUARD, crowd.WAIT, m.v(12.3, metro.PLAT, -469.4), m.v(13.0, 14.6, -462.0))
     crowd.last(mut v, crowd.Actor { r: 0.0, ..v[v.len() - 1] })
 
     // the cross road, solid from kerb to kerb

@@ -95,10 +95,14 @@ pub const VAN: u32 = 116
 pub const BUS: u32 = 117
 pub const LORRY: u32 = 118
 pub const DIGGER: u32 = 119
+// the metro's own people
+pub const CREW: u32 = 120
+pub const CREW2: u32 = 121
+pub const GUARD: u32 = 122
 
-pub fn person(fig: u32) -> bool { fig < BIKE || fig > RUNNER && fig <= JEANS }
+pub fn person(fig: u32) -> bool { fig < BIKE || fig > RUNNER && fig <= JEANS || fig >= CREW }
 pub fn child(fig: u32) -> bool { fig >= BOY && fig <= GIRL || fig == GIRL2 }
-pub fn elder(fig: u32) -> bool { fig == OLD || fig == GRANDPA || fig == GRANNY }
+pub fn elder(fig: u32) -> bool { fig == OLD || fig == GRANDPA || fig == GRANNY || fig == GUARD }
 /// 0 for him, 1 for her: every clip but the last few was captured once for each.
 pub fn sex(fig: u32) -> u32 { match fig { SARI | SARI2 | KAMEEZ | KAMEEZ2 | ABAYA | GIRL | GIRL2 | GRANNY | JEANS => 1, _ => 0 } }
 
@@ -611,6 +615,7 @@ pub fn dress(fig: u32, mut r: m.Rng) -> Dress {
         KAMEEZ2 => Dress { top: if r.chance(0.5) { PALE[r.n(6).to_u64()] } else { a }, low: b, acc: b },
         GRANNY => { let k = WIDOWS[r.n(4).to_u64()]
             Dress { top: k, low: k, acc: k } }
+        CREW | CREW2 | GUARD => Dress { top: 0xffffff, low: 0xffffff, acc: 0xffffff },
         POLICE => Dress { top: 0xbfa67c, low: 0xbfa67c, acc: 0xbfa67c },
         BOY | BOY2 | GIRL2 | JEANS => Dress { top: BRIGHT[r.n(8).to_u64()], low: b, acc: a },
         _ => Dress { top: SHIRTS[r.n(14).to_u64()], low: TROUSERS[r.n(7).to_u64()], acc: a },

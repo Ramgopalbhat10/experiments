@@ -50,7 +50,7 @@ export const spotAt = (cam) => { const l = Math.hypot(cam.z[0], cam.z[2]) || 1, 
 
 /** The eye, the sun and its three shadow cascades. `fd` is the block of numbers every shader reads; look() fills its first 152. */
 export function createEye(sky, SM, fd) {
-  const az = Math.atan2(-Math.sin(65 * Math.PI / 180), -Math.cos(65 * Math.PI / 180)), el = sky.el * Math.PI / 180, sun = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+  const west = (sky.az ?? 65) * Math.PI / 180, az = Math.atan2(-Math.sin(west), -Math.cos(west)), el = sky.el * Math.PI / 180, sun = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
   const lx = (() => { const l = Math.hypot(sun[0], sun[2]); return [sun[2] / l, 0, -sun[0] / l]; })(), ly = [sun[1] * lx[2] - sun[2] * lx[1], sun[2] * lx[0] - sun[0] * lx[2], sun[0] * lx[1] - sun[1] * lx[0]];
   const splits = [13, 52, 190], casc = splits.map(() => ({ m: null, c: null, age: 0 })); let prevVP = null;
   const camVP = (cam, w, h) => { const th = Math.tan(cam.fov / 2), ta = th * w / h; return M4.mul(new Float32Array([1 / ta, 0, 0, 0, 0, 1 / th, 0, 0, 0, 0, -(FAR + NEAR) / (FAR - NEAR), -1, 0, 0, -2 * FAR * NEAR / (FAR - NEAR), 0]), M4.view(cam.eye, cam.x, cam.y, cam.z)); };

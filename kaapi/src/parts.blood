@@ -268,24 +268,22 @@ pub fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
         w.me.lathe(mesh.Fr { o: g.at(-half, 2.42, 0.13), r: g.u.mul(-1.0), u: g.r, n: g.n }, [0.0, 0.0, 0.11, 0.0, 0.11, half * 2.0, 0.0, half * 2.0], 12, sh)
         for q in [-1.0f32, 1.0] { w.me.box(g, (half * q).min(half * q - 0.05 * q), (half * q).max(half * q - 0.05 * q), 0.0, 2.5, 0.0, 0.34, kit.metal(0x6a7078), mesh.SIDES) }
         let shelf: [u32] = match name {
-            0 => [folk.REELS, folk.REELS, folk.PACKS]
-            1 => [folk.BANGLES]
+            0 => [folk.PACKS, folk.JARS, folk.PACKS2]
+            1 => [folk.BOTTLES, folk.PACKS]
             2 => [folk.JARS, folk.JARS2, folk.PACKS]
-            3 => [folk.PEARLS]
-            4 => [folk.PACKS2, folk.BOTTLES, folk.REELS]
+            3 => [folk.PACKS2, folk.PACKS, folk.ATTAR]
+            4 => [folk.PACKS2, folk.BOTTLES]
             5 => [folk.FOLDED]
-            6 => [folk.ATTAR, folk.BOTTLES]
+            6 => [folk.PACKS2]
             _ => [folk.STEEL]
         }
         for j in 0..4u32 {
             let y = 0.55 + 0.46 * j.to_f32()
             w.me.box(g, -half + 0.05, half - 0.05, y - 0.025, y, 0.02, 0.30, if name == 3 || name == 6 { kit.plain(0xb8bcc0, mesh.GLOSS) } else { kit.mat(kit.PLANK, 0xa88460) }, mesh.PZ | mesh.PY | mesh.NY)
-            if name == 0 && j > 1 { continue }
             row(mut w, g.moved(0.0, y, 0.155), half * 2.0 - 0.14, shelf, mut r)
         }
-        if name == 0 { row(mut w, g.moved(0.0, 2.36, 0.33), half * 2.0 - 0.1, [folk.KITES], mut r) }
         // strings of sachets hang where your head goes
-        if name == 2 || name == 6 || name == 4 && r.chance(0.5) { row(mut w, g.moved(0.0, 2.40, 0.62), half * 1.7, [folk.STRINGS], mut r) }
+        if name == 0 || name == 2 || name == 4 && r.chance(0.5) { row(mut w, g.moved(0.0, 2.40, 0.62), half * 1.7, [folk.STRINGS], mut r) }
         // a tube light, on its batten
         w.me.box(g, -0.62, 0.62, 2.40, 2.44, 0.34, 0.38, kit.plain(0xe8e8e4, 0), mesh.ALL)
         w.me.quad(g.at(-0.58, 2.37, 0.385), g.r.mul(1.16), g.u.mul(0.032), kit.mat(kit.EMIT, 0xf2f6ff))
@@ -293,16 +291,16 @@ pub fn stall(mut w: kit.World, f: mesh.Fr, wid: f32, c: u32, mut r: m.Rng) {
         w.lamps.push(kit.Lamp { p: g.at(-0.58, 2.35, 0.40), a: g.r.mul(1.16), e: if r.chance(0.3) { m.v(2.6, 2.0, 1.25) } else { m.v(1.9, 2.05, 2.2) } })
     }
     let bw = (wid - 0.25).min(3.6)
-    front.board(mut w, mesh.Fr { o: g.at(-bw * 0.5, 2.66, 0.15), u: g.u.mul(0.985).mad(g.n, 0.17), n: g.n.mul(0.985).mad(g.u, -0.17), ..g }, bw, [7u32, 5, 6, 0, 3, 8, 1, 9][name.to_u64()])
+    front.board(mut w, mesh.Fr { o: g.at(-bw * 0.5, 2.66, 0.15), u: g.u.mul(0.985).mad(g.n, 0.17), n: g.n.mul(0.985).mad(g.u, -0.17), ..g }, bw, [0u32, 15, 7, 1, 2, 9, 12, 13][name.to_u64()])
     awn(mut w, g, wid, c, mut r)
     if r.chance(0.75) {
         w.me.cbox(g.moved(0.0, 0.0, 0.85), -wid * 0.38, wid * 0.38, 0.0, 0.62, -0.32, 0.32, 0.02, kit.mat(kit.PLANK, 0xb89878))
         // the counter: the same trade when it is open, a fruit seller's pitch when it is not
         if open && name != 2 && name != 4 {
             let t: [u32] = match name {
-                0 => [folk.REELS]
-                1 => [folk.BANGLES]
-                3 => [folk.PEARLS]
+                0 => [folk.PACKS]
+                1 => [folk.BOTTLES]
+                3 => [folk.ATTAR]
                 5 => [folk.FOLDED]
                 6 => [folk.ATTAR]
                 _ => [folk.STEEL]

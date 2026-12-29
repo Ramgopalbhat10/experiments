@@ -93,7 +93,7 @@ fn showroom(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, c: u32, lod: u32, mu
             w.me.box(g, e - 0.025, e + 0.025, sill, head, -0.05, 0.03, mesh.Mat { dens: 0.4, ..k }, mesh.PZ | mesh.PX | mesh.NX) }
         w.me.box(g, x0, x1, 2.62, 2.68, -0.05, 0.03, k, mesh.PZ | mesh.PY | mesh.NY)
         if lod < 2 && r.chance(0.8) { let bw = ((x1 - x0) - 0.2).min((h - head + 0.1) / 0.1953)
-            lightbox(mut w, g.moved((x0 + x1 - bw) * 0.5, head + 0.10, 0.0), bw, r.n(front.BOARDS), lod, mut r) } else { front.board(mut w, g.moved(x0 + 0.1, head + 0.1, 0.1), ((x1 - x0) - 0.2).min(5.4), r.n(front.BOARDS)) }
+            lightbox(mut w, g.moved((x0 + x1 - bw) * 0.5, head + 0.10, 0.0), bw, r.n(front.SHOPS), lod, mut r) } else { front.board(mut w, g.moved(x0 + 0.1, head + 0.1, 0.1), ((x1 - x0) - 0.2).min(5.4), r.n(front.SHOPS)) }
     }
     cladding(mut w, f, 0.0, wid, head, h, c, lod, mut r)
 }
@@ -153,8 +153,8 @@ fn side(mut w: kit.World, f: mesh.Fr, wid: f32, top: f32, how: u32, shops: bool,
     }
     // a tall sign up one corner for everybody who is stuck in the traffic
     if lod < 2 && top - g > 9.0 && r.chance(0.6) {
-        let hh = (top - g - 2.0).min(8.0)
-        front.blade(mut w, f.moved(if r.chance(0.5) { rim * 0.5 } else { wid - rim * 0.5 }, top - hh - 0.8, 0.0), hh / 6.0, hh, r.n(4))
+        let hh = (top - g - 2.0).min(6.6)
+        front.blade(mut w, f.moved(if r.chance(0.5) { rim * 0.5 } else { wid - rim * 0.5 }, top - hh - 0.8, 0.0), hh / 3.0, hh, r.n(4))
     }
     if lod < 2 { w.me.box(f, 0.0, wid, top - 0.10, top - 0.02, 0.0, 0.14, mesh.Mat { dens: 0.4, ..k }, mesh.PZ | mesh.PY | mesh.NY) }
 }

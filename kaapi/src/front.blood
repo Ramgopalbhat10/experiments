@@ -65,12 +65,14 @@ priv fn twin(w: kit.World, p: m.V3, id: u32) -> f32 {
 
 /// How many boards are painted, five to a sheet; after them a sheet of bills and hoardings, and one of posters and tall signs.
 pub const BOARDS: u32 = 20
+/// The last board is the bus stop's.
+pub const SHOPS: u32 = 19
 const BILLS: u32 = joinery.SIGNS + 4
 /// A shop's board. Two shops of one name do not stand next to each other: if this one is up nearby, whichever is furthest off.
 pub fn board(mut w: kit.World, f: mesh.Fr, wid: f32, pick: u32) {
     let id = pick
     let best = twin(w, f.o, pick)
-    if best < 40.0 { for i in 0..BOARDS { let j = (pick + i * 7) % BOARDS
+    if best < 40.0 && pick < SHOPS { for i in 0..SHOPS { let j = (pick + i * 7) % SHOPS
         let d = twin(w, f.o, j)
         if d > best + 2.0 { best = d
             id = j } } }
@@ -368,7 +370,7 @@ pub fn room(mut w: kit.World, f: mesh.Fr, x0: f32, x1: f32, y0: f32, y1: f32, de
     w.lamps.push(kit.Lamp { p: tube.mad(f.u, -0.05), a: f.r.mul(len), e: if r.chance(0.3) { m.v(3.0, 2.3, 1.4) } else { m.v(2.2, 2.4, 2.6) } })
 }
 /// Which of the ten boards goes with what is on the shelves.
-const TRADE: [u32; 12] = [2, 12, 6, 16, 9, 19, 4, 14, 1, 11, 5, 3]
+const TRADE: [u32; 12] = [2, 12, 6, 16, 9, 8, 4, 14, 1, 11, 5, 3]
 
 /// Shops along the street, `h` high in all. A plinth, a pier between each two, boards over them.
 pub fn shops(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, top: f32, s: city.Style, lod: u32, mut r: m.Rng) {
@@ -412,7 +414,7 @@ pub fn shops(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, top: f32, s: city.S
         let bw = (bay - 0.1).min((h - head + 0.35) / 0.1953)
         let g = f.moved(x + (bay - bw) * 0.5, head + 0.02, 0.14)
         let t = mesh.Fr { u: g.u.mul(0.985).mad(g.n, 0.17), n: g.n.mul(0.985).mad(g.u, -0.17), ..g }
-        board(mut w, t, bw, if q < 0.58 { TRADE[(id * 2 + r.n(2)).to_u64()] } else { r.n(BOARDS) })
+        board(mut w, t, bw, if q < 0.58 { TRADE[(id * 2 + r.n(2)).to_u64()] } else { r.n(SHOPS) })
         if lod < 2 && r.chance(0.35) { 
             // one that sticks out over the pavement, read from both ends of the street
             let o = f.at(x + bay * r.r(0.1, 0.9), h + 0.35, 0.10)

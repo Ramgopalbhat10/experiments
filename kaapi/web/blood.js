@@ -76,7 +76,7 @@ export function buildCity(b, props, propsBin, folk, folkBin) {
 /** The playing half: its own small instance, fed only the colliders, cables and spots. */
 export function makeGame(b, lev) {
   const x = b.x, lp = b.alloc(lev.data.length * 4); b.f32(lp, lev.data.length).set(lev.data);
-  const h = b.guard(() => x.kaapi_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 200000, MI = 900000, MR = 1 << 18, MD = 4096, MS = 9000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4), rp = b.alloc(MR * 4), dp = b.alloc(MD * 4), sp = b.alloc(MS * 4);
+  const h = b.guard(() => x.kaapi_game_new(lp, lev.data.length, lev.nc, lev.nz, lev.ns)), ip = b.alloc(64), op = b.alloc(256), MV = 200000, MI = 900000, MR = 1 << 18, MD = 16384, MS = 18000, vp = b.alloc(MV * 36), xp = b.alloc(MI * 4), rp = b.alloc(MR * 4), dp = b.alloc(MD * 4), sp = b.alloc(MS * 4);
   return {
     b, h,
     tick(i, dt) { b.f32(ip, 9).set([i.mx || 0, i.mz || 0, i.yaw || 0, i.pitch || 0, i.jump ? 1 : 0, i.duck ? 1 : 0, i.auto ? 1 : 0, i.clock ? 1 : 0, i.level ? 1 : 0]); b.guard(() => x.kaapi_game_tick(h, ip, 9, dt)); },

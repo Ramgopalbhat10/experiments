@@ -56,7 +56,8 @@ def wheel(c, R, w, part, rim='rim', dish=1., steel=True):
     for s in (1, -1):
         for i in range(4): a = i*PI/2+.4; lathe([(.009, 0), (.009, .012), (.001, .013)], c+[s*.20*w*dish, r*.45*C(a), r*.45*S(a)], (s, 0, 0), 'steel', seg=6, part=part)
 # ---------------------------------------------------------------- the auto
-def auto():
+def auto():   # green below, yellow above: the way they come in this city
+    MAT['paint'] = ((.035, .30, .13), .24, 0, 1); MAT['canvas'] = ((.90, .62, .05), .55, 0, 1)
     # plan of the tub: up the left side, round the back, down the right
     side = np.array([(.505, .66), (.545, .40), (.575, .0), (.600, -.45), (.612, -.80), (.612, -1.08)]); a = np.linspace(0, PI/2, 9)[1:]; back = np.stack([.612-.19+.19*C(a), -1.08-.24*S(a)], 1); left = np.vstack([curve(side, 40), back, [[.2, -1.333], [0, -1.336]]]); plan = np.vstack([left, (left*[-1, 1])[-2::-1]]); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(plan, axis=0), axis=1))]; L /= L[-1]; at = lambda s: (np.interp(s, L, plan[:, 0]), np.interp(s, L, plan[:, 1]))
     top = lambda z: .40+.58*ss(-.24, -.58, z)+.50*ss(.36, .70, z); low = lambda z: .285+.07*ss(-1.0, -1.35, z)
@@ -92,7 +93,7 @@ def auto():
     for s in ():  surf(lambda u, v, s=s: hood(s+(u-.5)*.018, v*.97, .0035), 2, 90, 'black')   # sewn seams
     surf(lambda u, v: hood(.29+.42*u, .80+.115*v, .004), 20, 14, 'glass'); q_ = np.r_[np.linspace(.28, .72, 20), np.full(10, .72), np.linspace(.72, .28, 20), np.full(10, .28)]; v_ = np.r_[np.full(20, .795), np.linspace(.795, .92, 10), np.full(20, .92), np.linspace(.92, .795, 10)]; tube(np.stack([np.squeeze(k) for k in hood(q_, v_, .004)], 1), .008, 'black', seg=6, closed=True)
     # the board over the windscreen, posts, rails on the traffic side, rolled-up curtain on the other
-    surf(lambda u, v: (.40*(u*2-1), 1.545+.085*v, .845-.10*(u*2-1)**2*1.0-.035*v), 20, 3, 'white', solid=.008, w=2.5); text('సాయి కృప', .068, (0, 1.588, .838), (1, 0, 0), (0, .925, -.38), 'stripe:te')
+    surf(lambda u, v: (.40*(u*2-1), 1.545+.085*v, .845-.10*(u*2-1)**2*1.0-.035*v), 20, 3, 'white', solid=.008, w=2.5); text('ನಮ್ಮ ಆಟೋ', .068, (0, 1.588, .838), (1, 0, 0), (0, .925, -.38), 'stripe:te')
     for s in (1, -1):
         tube(curve([(s*.505, .985, .665), (s*.512, 1.25, .60), (s*.52, 1.50, .545)], 10), .016, 'black'); tube([(s*.566, .40, -.12), (s*.572, .9, -.125), (s*.578, 1.46, -.13)], .013, 'black'); tube([(s*.602, .95, -.93), (s*.600, 1.50, -.94)], .013, 'black'); tube(curve([(s*.52, 1.50, .545), (s*.572, 1.475, .15), (s*.590, 1.470, -.35), (s*.597, 1.465, -.95)], 16), .013, 'black')
         for i in range(6): lathe([(.006, 0), (.006, .004), (.001, .006)], (s*.613, .93, -.72-.06*i), (s, 0, 0), 'steel', seg=8)
@@ -111,13 +112,13 @@ def auto():
     # lights, plates, engine door, bumper, mirrors
     p = at_nose(0, .800); lathe([(.100, -.02), (.102, .015), (.092, .034), (.084, .036), (.082, .030)], p, (0, .06, 1), 'chrome', seg=44); lathe([(.083, .030), (.060, .042), (.030, .048), (.001, .050)], p, (0, .06, 1), 'lens', seg=36); lathe([(.118, -.03), (.116, .002), (.100, .006)], p, (0, .06, 1), 'paint', seg=44)
     for s in (1, -1): p = at_nose(s*.50, .80); n = np.array([s*.55, .05, .85]); lathe([(.040, -.005), (.040, .012), (.034, .016)], p, n, 'black', seg=24); lathe([(.034, .012), (.030, .030), (.016, .040), (.001, .042)], p, n, 'amber', seg=24)
-    p = at_nose(0, .628); r_ = np.array([[1, 0, 0], [0, .995, -.1], [0, .1, .995]]); box(p+[0, 0, .012], (.30, .085, .006), 'plate', bevel=.004, r=r_, w=3.5); text('TS 09 UB 4127', .033, p+[0, .001, .0165], (1, 0, 0), (0, .995, -.1), 'ink')
+    p = at_nose(0, .628); r_ = np.array([[1, 0, 0], [0, .995, -.1], [0, .1, .995]]); box(p+[0, 0, .012], (.30, .085, .006), 'plate', bevel=.004, r=r_, w=3.5); text('KA 03 AC 4127', .033, p+[0, .001, .0165], (1, 0, 0), (0, .995, -.1), 'ink')
     for s in (1, -1): box((s*.50, .800, -1.318), (.085, .155, .030), 'black', bevel=.01, r=[[.94, 0, -s*.34], [0, 1, 0], [s*.34, 0, .94]]); box((s*.505, .828, -1.333), (.066, .070, .016), 'red', bevel=.006, r=[[.94, 0, -s*.34], [0, 1, 0], [s*.34, 0, .94]]); box((s*.505, .760, -1.333), (.066, .050, .016), 'amber', bevel=.006, r=[[.94, 0, -s*.34], [0, 1, 0], [s*.34, 0, .94]])
     surf(lambda u, v: ((.37-.0*v)*(u*2-1), .425+.34*v, -1.3565-.006*S(PI*v)), 20, 10, 'paint', solid=.006, off=0, bevel=.003, flip=True)
     for i in range(7):
         for s in (1, -1): box((s*.185, .485+.034*i, -1.367), (.25, .014, .010), 'black', bevel=.004, r=[[1, 0, 0], [0, .8, .6], [0, -.6, .8]])
     for s in (1, -1): lathe([(.012, 0), (.012, .012), (.001, .014)], (s*.33, .735, -1.362), (0, 0, -1), 'chrome', seg=14)
-    box((0, .845, -1.362), (.30, .150, .007), 'plate', bevel=.004, w=3.5); text('TS 09 UB', .044, (0, .880, -1.3665), (-1, 0, 0), (0, 1, 0), 'ink'); text('4127', .056, (0, .815, -1.3665), (-1, 0, 0), (0, 1, 0), 'ink'); text('HORN OK PLEASE', .036, (0, .452, -1.360), (-1, 0, 0), (0, 1, 0), 'stripe')
+    box((0, .845, -1.362), (.30, .150, .007), 'plate', bevel=.004, w=3.5); text('KA 03 AC', .044, (0, .880, -1.3665), (-1, 0, 0), (0, 1, 0), 'ink'); text('4127', .056, (0, .815, -1.3665), (-1, 0, 0), (0, 1, 0), 'ink'); text('HORN OK PLEASE', .036, (0, .452, -1.360), (-1, 0, 0), (0, 1, 0), 'stripe')
     tube(curve([(.60, .40, -1.10), (.585, .395, -1.30), (.48, .39, -1.405), (0, .39, -1.415), (-.48, .39, -1.405), (-.585, .395, -1.30), (-.60, .40, -1.10)], 48), .018, 'black', seg=12); [box((s*.30, .40, -1.375), (.03, .03, .08), 'black') for s in (1, -1)]
     for s in (1, -1): tube(curve([(s*.50, 1.04, .66), (s*.60, 1.09, .72), (s*.665, 1.15, .73)], 10), .006, 'black', seg=7); lathe([(.056, -.008), (.062, -.006), (.060, .004), (.040, .016), (.001, .020)], (s*.675, 1.19, .73), (0, 0, 1), 'black', seg=30); lathe([(.001, -.006), (.056, -.007)], (s*.675, 1.19, .73), (0, 0, 1), 'mirror', seg=30)
     # what hangs off the bumper keeps the evil eye away
@@ -136,14 +137,36 @@ def auto():
     return dict(band=BAND, joints=[[0, 0, 0], hd.tolist(), ax.tolist(), [0, .205, -.98], (np.array([0, .34, -.18])/np.hypot(.34, .18)).tolist()], tyres=[(ax, .205, .05), ((.545, .205, -.98), .205, .05), ((-.545, .205, -.98), .205, .05)], near=34000, mid=11000, far=3000, tiny=650)
 # ---------------------------------------------------------------- other people's models
 MODELS = dict(   # which way is ahead in the file (degrees to turn it), length in metres, what to leave out, materials to repaint, tyres
-  nano=dict(turn=90, plates=[(-.215, .215, .43, .538, 'z+', ('TS 10 EA 4471',), 'w'), (-.215, .215, .44, .548, 'z-', ('TS 10 EA 4471',), 'w')], badges=[(0, .785, 1.2, 1.7, .065)], long=3.10, keep=100000, mats={'^chrome$': 'chrome', 'carpaint': 'paintw', 'outdoor|plastic_mat$|speaker|cerna|solid_paint|lether': 'trim', 'Glass': 'glass', 'chrome_red|red_glass': 'red', 'orage': 'amber', 'kuze_nova$': 'cloth', 'pneu': 'rubber'}, tyre='pneu', near=44000, mid=22000, far=5200, tiny=700, imp={}),
-  bike=dict(turn=0, plates=[(-.107, .107, .616, .755, 'z-', ('TS 08', 'HK 3316'), 'w')], long=1.98, drop='ground', keep=80000, mats={}, pitch=-4.2, hubs=[(0, .29, -.54, .295, .09), (0, .30, .71, .295, .09)], rake=27, dye='blue', pages=1, near=20000, mid=6500, far=1900, tiny=420, imp={}),
-  scooter=dict(turn=180, plates=[(-.088, .088, .37, .497, 'z-', ('AP 28', 'BQ 1904'), 'w')], long=1.76, keep=60000, mats={}, hubs=[(0, .21, -.55, .225, .09), (0, .21, .70, .225, .09)], rake=25, saw=(.55, .93, .33), dye='red', pages=1, near=16000, mid=5500, far=1700, tiny=400, imp={}),
+  nano=dict(turn=90, plates=[(-.215, .215, .43, .538, 'z+', ('KA 02 MC 4471',), 'w'), (-.215, .215, .44, .548, 'z-', ('KA 02 MC 4471',), 'w')], badges=[(0, .785, 1.2, 1.7, .065)], long=3.10, keep=100000, mats={'^chrome$': 'chrome', 'carpaint': 'paintw', 'outdoor|plastic_mat$|speaker|cerna|solid_paint|lether': 'trim', 'Glass': 'glass', 'chrome_red|red_glass': 'red', 'orage': 'amber', 'kuze_nova$': 'cloth', 'pneu': 'rubber'}, tyre='pneu', near=44000, mid=22000, far=5200, tiny=700, imp={}),
+  bike=dict(turn=0, plates=[(-.107, .107, .616, .755, 'z-', ('KA 53', 'HK 3316'), 'w')], long=1.98, drop='ground', keep=80000, mats={}, pitch=-4.2, hubs=[(0, .29, -.54, .295, .09), (0, .30, .71, .295, .09)], rake=27, dye='blue', pages=1, near=20000, mid=6500, far=1900, tiny=420, imp={}),
+  scooter=dict(turn=180, plates=[(-.088, .088, .37, .497, 'z-', ('KA 04', 'JQ 1904'), 'w')], long=1.76, keep=60000, mats={}, hubs=[(0, .21, -.55, .225, .09), (0, .21, .70, .225, .09)], rake=25, saw=(.55, .93, .33), dye='red', pages=1, near=16000, mid=5500, far=1700, tiny=400, imp={}),
   cycle=dict(turn=-90, long=1.80, keep=60000, mats={}, hubs=[(0, .34, -.555, .35, .05), (0, .34, .565, .35, .05)], rake=20, pages=1, near=14000, mid=5000, far=1500, tiny=380, imp={}),
   pulsar=dict(turn=180, long=2.00, keep=60000, mats={'glass': 'tint'}, hubs=[(0, .31, -.65, .32, .10), (0, .31, .71, .32, .10)], rake=25, near=24000, mid=8000, far=2200, tiny=480, imp={}),
   panipuri=dict(turn=-15, long=2.57, keep=110000, mats={}, hubs=[(.526, .335, -.537, .338, .06), (-.526, .335, -.537, .338, .06), (-.005, .335, .985, .338, .06)], slice=.034, rake=20, near=30000, mid=10000, far=2800, tiny=600, imp={}),
-  goods=dict(file='tk_hiru', turn=90, plates=[(-.17, .17, .75, .83, 'z+', ('TS 07 UH 9035',), 'y'), (-.17, .17, .74, .82, 'z-', ('TS 07 UH 9035',), 'y'), (-1.35, -.15, 1.14, 1.27, 'x+', ('SRI BALAJI TRANSPORT',), ''), (-1.35, -.15, 1.14, 1.27, 'x-', ('SRI BALAJI TRANSPORT',), ''), (-.5, .5, 1.25, 1.42, 'z-', ('SOUND HORN',), '')], long=3.15, keep=90000, drop='^Plane.0(10|25)_0', tyre='009', bars=False, hubs=[(.655, .281, -.735, .284, .11), (-.655, .281, -.735, .284, .11), (.008, .273, 1.303, .276, .115)], mats={'^Material$': 'paintw', '002': 'panel', '003|005|008|011': 'trim', '004': 'mirror', '006|012': 'lens', '007': 'tint', '009': 'rubber', '010': 'rim', 'Cyl': 'steel'}, rake=0, near=28000, mid=9000, far=2400, tiny=560, imp={}),
-  wagonr=dict(turn=0, plates=[(-.25, .25, .355, .485, 'z+', ('TS 09 FC 2286',), 'w'), (-.192, .192, .828, .916, 'z-', ('TS 09 FC 2286',), 'w')], long=3.60, keep=90000, drop='^Object_(20|21|23|24|38|40|42|63|64|75|76|87|88|99|100) ', mats={'Material.(015|017|016|001)$|material_0': 'paintw', 'Material.006': 'paintw', 'Material.014': 'tint', 'Material.013': 'rubber', 'Material.(004|012)$': 'rim', 'Material.003': 'mesh', 'Material.00[2789]|Material$': 'trim', 'Material.005': 'white'}, tyre='Material.013', thin={'Material.003'}, w=dict(mesh=2.2), near=44000, mid=22000, far=5200, tiny=700, imp={}, rim=(.20, .20, .21)),
+  goods=dict(file='tk_hiru', turn=90, plates=[(-.17, .17, .75, .83, 'z+', ('KA 51 D 9035',), 'y'), (-.17, .17, .74, .82, 'z-', ('KA 51 D 9035',), 'y'), (-1.35, -.15, 1.14, 1.27, 'x+', ('KENCHA GOODS CARRIER',), ''), (-1.35, -.15, 1.14, 1.27, 'x-', ('KENCHA GOODS CARRIER',), ''), (-.5, .5, 1.25, 1.42, 'z-', ('SOUND HORN',), '')], long=3.15, keep=90000, drop='^Plane.0(10|25)_0', tyre='009', bars=False, hubs=[(.655, .281, -.735, .284, .11), (-.655, .281, -.735, .284, .11), (.008, .273, 1.303, .276, .115)], mats={'^Material$': 'paintw', '002': 'panel', '003|005|008|011': 'trim', '004': 'mirror', '006|012': 'lens', '007': 'tint', '009': 'rubber', '010': 'rim', 'Cyl': 'steel'}, rake=0, near=28000, mid=9000, far=2400, tiny=560, imp={}),
+  wagonr=dict(turn=0, plates=[(-.25, .25, .355, .485, 'z+', ('KA 05 MK 2286',), 'w'), (-.192, .192, .828, .916, 'z-', ('KA 05 MK 2286',), 'w')], long=3.60, keep=90000, drop='^Object_(20|21|23|24|38|40|42|63|64|75|76|87|88|99|100) ', mats={'Material.(015|017|016|001)$|material_0': 'paintw', 'Material.006': 'paintw', 'Material.014': 'tint', 'Material.013': 'rubber', 'Material.(004|012)$': 'rim', 'Material.003': 'mesh', 'Material.00[2789]|Material$': 'trim', 'Material.005': 'white'}, tyre='Material.013', thin={'Material.003'}, w=dict(mesh=2.2), near=44000, mid=22000, far=5200, tiny=700, imp={}, rim=(.20, .20, .21)),
+  # what stands in a queue on the ring road; wheels: borrowed from another model where the file has none; clear: windows told by the holes in the picture
+  sedan=dict(file='vento', turn=0, long=4.39, lamps=[(1, .90)], lampglass=1, lift=.157, keep=95000, wheels=dict(file='duster', turn=0, long=4.32, at=(.80, .335, 1.33), r=.36, half=.16, R=.305, to=[(.775, 1.346), (-.775, 1.346), (.775, -1.222), (-.775, -1.222)]), hubs=[(.775, .305, 1.346, .32, .15), (-.775, .305, 1.346, .32, .15), (.775, .305, -1.222, .32, .15), (-.775, .305, -1.222, .32, .15)],
+    mats={'^body1': 'paintw', '^salon1': 'cloth', '^(black1|plastik1|eng1|priborka|gra1)': 'trim', '^chrome1': 'chrome', '^glass1': 'glass', '^red1': 'red', '^dno': 'under', '^pov_': 'amber', '^faras': 'red', '^(fog1|far_f|lampglass)': 'lens', '^polik': 'mat', 'wheel_rubber': 'rubber', '^metal': 'rim', '^(brakes|black_plastic|chrome)$': 'steel'}, drop='zapas', badges=[(0, .682, 1.7, 2.4, .070), (0, .907, -2.4, -1.6, .062), (.43, .665, -2.4, -1.6, .085), (-.43, .665, -2.4, -1.6, .085)],
+    slabs=[(-.25, .25, .485, .60, 1), (-.25, .25, .70, .815, -1)], plates=[(-.25, .25, .485, .60, 'z+', ('KA 03 MX 4182',), 'w'), (-.25, .25, .70, .815, 'z-', ('KA 03 MX 4182',), 'w')], near=40000, mid=18000, far=5000, tiny=700, imp={}),
+  swift=dict(file='swift2', turn=0, long=3.86, keep=110000, drop='Philippine|DEFOG', hubs=[(.735, .31, 1.105, .33, .15), (-.735, .31, 1.105, .33, .15), (.735, .31, -1.345, .33, .15), (-.735, .31, -1.345, .33, .15)], rays=16,
+    mats={'Pearl_Ablaze': 'paintw', 'PARTS_GLASS': 'glass', 'HEADLIGHT_GLASS': 'drop', 'READ?_?GLASS|RED_REFL|BREAKLIGHT': 'red', 'ORRANGE': 'amber', 'WHITE': 'lens', 'WHEEL_CHROME': 'rim', 'BREAKS': 'steel', 'MIRROR': 'mirror', 'CHROME|LED|HALOGEN': 'chrome', '.': 'trim'}, badges=[(0, .63, 1.5, 2.2, .062), (0, .90, -2.2, -1.4, .06), (.42, .90, -2.2, -1.4, .10), (-.42, .90, -2.2, -1.4, .10)],
+    slabs=[(-.25, .25, .42, .53, 1), (-.25, .25, .41, .525, -1)], plates=[(-.25, .25, .42, .53, 'z+', ('KA 51 MH 7306',), 'w'), (-.25, .25, .41, .525, 'z-', ('KA 51 MH 7306',), 'w')], near=40000, mid=18000, far=5000, tiny=700, imp={}),
+  logan=dict(turn=0, long=4.25, keep=60000, dye='red', undyed=(.50, -1.85, .60), lamps=[(1, .92), (-1, 1.06)], hubs=[(.74, .305, 1.294, .325, .15), (-.74, .305, 1.294, .325, .15), (.74, .305, -1.311, .325, .15), (-.74, .305, -1.311, .325, .15)], mats={'^glass': 'glass'}, badges=[(0, .66, 1.6, 2.3, .07), (0, .945, -2.3, -1.5, .065)],
+    plates=[(-.27, .27, .385, .505, 'z+', ('KA 05 HB 2091',), 'y'), (-.265, .265, .41, .535, 'z-', ('KA 05 HB 2091',), 'y')], near=30000, mid=15000, far=4500, tiny=700, imp={}),
+  jazz=dict(turn=180, long=3.90, keep=110000, dye='blue', clear=1, rays=16, hubs=[(.73, .32, 1.124, .335, .15), (-.73, .32, 1.124, .335, .15), (.73, .32, -1.311, .335, .15), (-.73, .32, -1.311, .335, .15)], mats={}, badges=[(0, .64, 1.5, 2.2, .06), (0, 1.02, -2.2, -1.4, .07)],
+    plates=[(-.27, .27, .30, .425, 'z+', ('KA 01 MR 5528',), 'w'), (-.17, .17, .79, .92, 'z-', ('KA 01', 'MR 5528'), 'w')], near=40000, mid=18000, far=5000, tiny=700, imp={}),
+  suv=dict(file='tucson', turn=0, lamps=[(1, 1.04), (-1, 1.20)], long=4.48, keep=60000, tyre='wheel_rubber', mats={'varnish': 'paintw', 'wheel_rubber': 'rubber', 'glass': 'glass', 'chrome': 'chrome', 'metal_dark': 'steel', 'metal': 'silver', 'sits|interior': 'cloth', 'brakelights': 'red', 'blinkers?_': 'amber', 'back_blink': 'amber', 'lamps|white': 'lens', 'mirror': 'mirror', '.': 'trim'}, badges=[(0, .795, 1.7, 2.5, .10), (0, 1.10, -2.5, -1.6, .13)],
+    plates=[(-.26, .26, .365, .49, 'z+', ('KA 53 MG 1177',), 'w'), (-.26, .26, .68, .79, 'z-', ('KA 53 MG 1177',), 'w')], near=30000, mid=15000, far=4500, tiny=700, imp={}),
+  suv2=dict(file='duster', turn=0, lamps=[(1, .95), (-1, 1.16)], long=4.32, keep=60000, tyre='wheel_rubber', mats={'varnish': 'paintw', 'wheel_rubber': 'rubber', 'glass': 'glass', 'chrome': 'silver', 'metal_dark': 'steel', 'metal': 'silver', 'sits|interior': 'cloth', 'brakelights': 'red', 'blink': 'amber', 'lamps|white': 'lens', 'mirror': 'mirror', '.': 'trim'}, badges=[(0, .84, 1.7, 2.5, .095), (0, 1.09, -2.5, -1.6, .08)],
+    plates=[(-.26, .26, .545, .65, 'z+', ('KA 04 MP 6643',), 'w'), (-.26, .26, .81, .915, 'z-', ('KA 04 MP 6643',), 'w')], near=30000, mid=15000, far=4500, tiny=700, imp={}),
+  van=dict(file='sprinter', turn=0, long=5.6, keep=60000, hubs=[(.80, .335, 1.875, .36, .24), (-.80, .335, 1.875, .36, .24), (.86, .335, -1.52, .355, .19), (-.86, .335, -1.52, .355, .19)], mats={'^Vitre': 'glass'}, badges=[(0, .82, 1.6, 3.0, .11), (0, 1.26, -3.2, -2.0, .08), (0, .995, 1.6, 3.0, .04)],
+    slabs=[(-.25, .25, .345, .455, 1), (-.25, .25, .59, .705, -1)], plates=[(-.25, .25, .345, .455, 'z+', ('KA 01 AK 8045',), 'y'), (-.25, .25, .59, .705, 'z-', ('KA 01 AK 8045',), 'y'), (-1.9, .6, 1.20, 1.42, 'x+', ('ಕಾವೇರಿ ಟ್ರಾವೆಲ್ಸ್',), 'i'), (-1.9, .6, 1.20, 1.42, 'x-', ('KAVERI TRAVELS',), 'i')], near=32000, mid=15000, far=4500, tiny=700, imp={}),
+  bus=dict(file='bus1', turn=0, long=11.6, mirror=1, keep=70000, hubs=[(-.92, .515, 3.27, .54, .24), (1.08, .515, 3.27, .54, .24), (-.92, .515, -2.54, .54, .24), (1.08, .515, -2.54, .54, .24)], mats={'^glass': 'glass'},
+    slabs=[(-.86, 1.02, 2.60, 2.95, 1), (-.17, .33, .52, .635, 1), (-.17, .33, .55, .665, -1), (-.74, .90, 2.66, 2.90, -1)], plates=[(-.86, 1.02, 2.60, 2.95, 'z+', ('500-D  ಸಿಲ್ಕ್ ಬೋರ್ಡ್  SILK BOARD',), 'k'), (-.17, .33, .52, .635, 'z+', ('KA 57 F 3390',), 'y'), (-.17, .33, .55, .665, 'z-', ('KA 57 F 3390',), 'y'), (-.74, .90, 2.66, 2.90, 'z-', ('500-D  ಸಿಲ್ಕ್ ಬೋರ್ಡ್',), 'k')], near=36000, mid=16000, far=5000, tiny=800, imp={}),
+  lorry=dict(file='tata2515', turn=56, long=8.6, keep=70000, tyre='WHEEL', hubs=[(1.1, .48, 2.916, .52, .42), (-1.1, .48, 2.916, .52, .42), (1.1, .48, -1.062, .52, .62), (-1.1, .48, -1.062, .52, .62), (1.1, .48, -2.359, .52, .62), (-1.1, .48, -2.359, .52, .62)], mats={}, badges=[(0, 1.60, 3.6, 4.6, .11)],
+    plates=[(-.22, .20, .60, .80, 'z+', ('KA 07', 'A 2264'), 'y')], near=32000, mid=15000, far=5000, tiny=800, imp={}),
+  digger=dict(file='jcb', turn=0, long=7.7, blot=[(.0, .45, 1.7, 3.2, -3.1, -1.7), (.25, .75, 1.1, 1.75, .6, 1.9)], keep=90000, hubs=[(.95, .53, 1.39, .56, .30), (-.95, .53, 1.39, .56, .30), (.95, .72, -.86, .76, .34), (-.95, .72, -.86, .76, .34)], mats={}, near=40000, mid=16000, far=5000, tiny=800, imp={}),
 )
 def both(L, glass, rays=7, cut=()):   # the game draws only the front of a face: turn round what shows its back, double what shows both
     from mathutils.bvhtree import BVHTree; from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components; v, f = L['v'], L['f']
@@ -167,21 +190,57 @@ def both(L, glass, rays=7, cut=()):   # the game draws only the front of a face:
     ar = np.linalg.norm(np.cross(P[:, 1]-P[:, 0], P[:, 2]-P[:, 0]), axis=1); seen = back | front; share = np.bincount(cp, ar*turn)/np.maximum(np.bincount(cp, ar*seen), 1e-12); whole = share[cp] > .5; two = two | (turn & ~whole) | (whole & front & ~back); turn = whole; print('   wrong way round', int(turn.sum()), 'seen from both sides', int(two.sum())); L['f'][turn] = L['f'][turn][:, ::-1]
     for k in ('n', 'uv', 'src'): L[k][turn] = L[k][turn][:, ::-1]*(-1 if k == 'n' else 1)
     out = {k: (np.concatenate([a, a[two][:, ::-1]*(-1 if k == 'n' else 1)]) if k in ('f', 'n', 'uv', 'src') else np.concatenate([a, a[two]])) for k, a in L.items() if k != 'v'}; out['v'] = v; return out
-def load(name, o, glbs):   # one glTF model, thinned, in the game's axes, its wheels told apart
-    bpy.ops.import_scene.gltf(filepath=f"{glbs}/{o.get('file', name)}.glb"); bpy.context.view_layer.update(); by = {}
+def gather(o):   # the meshes in the scene by material, welded where the file had cut them up
+    by = {}
     for x in [x for x in bpy.context.scene.objects if x.type == 'MESH']:
         if o.get('drop') and re.search(o['drop'], x.name+' '+x.data.name+' '+' '.join(m.name for m in x.data.materials if m)): continue
         me = x.data.copy(); me.transform(x.matrix_world); me.update()
         for i, m in enumerate(me.materials): by.setdefault(m.name if m else '-', []).append((me, i, m))
     for x in list(bpy.context.scene.objects): bpy.data.objects.remove(x)
     G = []
-    for m, L in by.items():   # one mesh a material, welded where the file had cut it up
+    for m, L in by.items():
         V, F, U, b = [], [], [], 0
         for me, i, _ in L:
             me.calc_loop_triangles(); n = len(me.loop_triangles); g = lambda c, a, k, t=np.float32: (lambda y: (c.foreach_get(a, y), y.reshape(-1, k) if k > 1 else y)[1])(np.zeros(len(c)*k, t)); v = g(me.vertices, 'co', 3); mi = g(me.loop_triangles, 'material_index', 1, np.int32); f = g(me.loop_triangles, 'vertices', 3, np.int32)[mi == i]; l = g(me.loop_triangles, 'loops', 3, np.int32)[mi == i]; uv = g(me.uv_layers[0].data, 'uv', 2)[l] if me.uv_layers else np.zeros((len(f), 3, 2)); V.append(v); F.append(f+b); U.append(uv); b += len(v)
         V, F, U = map(np.concatenate, (V, F, U)); size = np.ptp(V, axis=0).max(); q, inv = np.unique(np.round(V/size*2e5).astype(np.int64), axis=0, return_inverse=True); W = np.zeros((len(q), 3)); W[inv.reshape(-1)] = V; F = inv.reshape(-1)[F]; ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2]); _, one = np.unique(np.sort(F, 1), axis=0, return_index=True); ok &= np.isin(np.arange(len(F)), one); G.append(dict(m=m, mat=L[0][2], v=W, f=F[ok], uv=U[ok]))
+    return G
+def square(G, turn, long):   # turned to look ahead, middle on the ground, true length
+    A = np.concatenate([g['v'][np.unique(g['f'])] for g in G]); a = math.radians(turn); R = np.array([[C(a), -S(a), 0], [S(a), C(a), 0], [0, 0, 1]]); AR = A@R.T; lo, hi = np.quantile(AR, .0005, axis=0), np.quantile(AR, .9995, axis=0); k = long/(hi-lo)[1]; c = np.array([(lo[0]+hi[0])/2, (lo[1]+hi[1])/2, lo[2]])
+    for g in G: g['v'] = (g['v']@R.T-c)*k
+def borrowed(w, glbs):   # one wheel off another model, put on at every corner
+    bpy.ops.import_scene.gltf(filepath=f"{glbs}/{w['file']}.glb"); bpy.context.view_layer.update(); G = gather({}); square(G, w['turn'], w['long']); x, y, z = w['at']; out = []
+    for g in G:
+        P = g['v'][g['f']]; ok = ((np.hypot(P[..., 2]-y, -P[..., 1]-z) < w['r']) & (np.abs(P[..., 0]-x) < w['half'])).all(1)
+        if ok.sum(): out.append(dict(g, f=g['f'][ok], uv=g['uv'][ok]))
+    q = np.concatenate([g['v'][np.unique(g['f'])] for g in out if 'rubber' in g['m']]); lo, hi = q.min(0), q.max(0); c = (lo+hi)/2; k = w['R']/((hi-lo)[2]/2); print('   wheel', np.round(c, 3), 'r', round((hi-lo)[2]/2, 3), [(g['m'], len(g['f'])) for g in out])
+    for g in out:
+        ids, inv = np.unique(g['f'], return_inverse=True); v = (g['v'][ids]-c)*k; f = inv.reshape(-1, 3); V, F, U = [], [], []
+        for i, (X_, Z_) in enumerate(w['to']):
+            s_ = 1 if X_ > 0 else -1; u = v*[s_, s_, 1]; V.append(u+[X_, -Z_, w['R']]); F.append(f+i*len(v)); U.append(g['uv'])
+        g['v'], g['f'], g['uv'] = map(np.concatenate, (V, F, U)); g['m'] = g['m'].replace('.', '_')
+    return out
+def load(name, o, glbs):   # one glTF model, thinned, in the game's axes, its wheels told apart
+    bpy.ops.import_scene.gltf(filepath=f"{glbs}/{o.get('file', name)}.glb"); bpy.context.view_layer.update(); G = gather(o)
     A = np.concatenate([g['v'][np.unique(g['f'])] for g in G]); lo, hi = np.quantile(A, .0005, axis=0), np.quantile(A, .9995, axis=0); a = math.radians(o['turn']); R = np.array([[C(a), -S(a), 0], [S(a), C(a), 0], [0, 0, 1]]); AR = A@R.T; lo, hi = np.quantile(AR, .0005, axis=0), np.quantile(AR, .9995, axis=0); k = o['long']/(hi-lo)[1]; pt = math.radians(o.get('pitch', 0)); R = np.array([[1, 0, 0], [0, C(pt), S(pt)], [0, -S(pt), C(pt)]])@R if pt else R; B_ = np.quantile(A@R.T, .0005, axis=0), np.quantile(A@R.T, .9995, axis=0); lo, hi = B_ if pt else (lo, hi); c = np.array([(lo[0]+hi[0])/2, (lo[1]+hi[1])/2, lo[2]]); area = lambda v, f: np.linalg.norm(np.cross(v[f[:, 1]]-v[f[:, 0]], v[f[:, 2]]-v[f[:, 0]]), axis=1).sum()/2
-    for g in G: g['v'] = (g['v']@R.T-c)*k; g['w'] = math.sqrt(area(g['v'], g['f'])*len(g['f']))*(.6 if o.get('tyre') and re.search(o['tyre'], g['m']) else .02 if g['m'] in o.get('thin', {}) else 1)
+    for g in G: g['v'] = (g['v']@R.T-c)*k+[0, 0, o.get('lift', 0.)]
+    if o.get('mirror'):   # built for the other side of the road
+        for g in G: g['v'] = g['v']*[-1, 1, 1]; g['f'] = g['f'][:, ::-1]; g['uv'] = g['uv'][:, ::-1]
+    if 'wheels' in o: G += borrowed(o['wheels'], glbs)
+    if 'clear' in o:
+        for g in list(G):   # what the picture leaves open is window
+            im = next(n.image for n in g['mat'].node_tree.nodes if n.type == 'TEX_IMAGE' and n.image and n.image.colorspace_settings.name == 'sRGB'); W_, H_ = im.size; px = np.zeros(W_*H_*4, np.float32); im.pixels.foreach_get(px); A_ = px.reshape(H_, W_, 4)[..., 3]; u_ = g['uv'].mean(1); hole = A_[(u_[:, 1] % 1*(H_-1)).astype(int), (u_[:, 0] % 1*(W_-1)).astype(int)] < .7; print('   clear', int(hole.sum()))
+            if hole.any(): G.append(dict(g, m='clear', f=g['f'][hole], uv=g['uv'][hole])); g['f'], g['uv'] = g['f'][~hole], g['uv'][~hole]; o['mats'] = {'^clear$': 'glass', **o['mats']}
+    for x0, x1, y0, y1, s_ in o.get('slabs', ()):   # a plate or a board where the file has none
+        A_ = np.concatenate([g['v'][np.unique(g['f'])] for g in G]); near = (A_[:, 0] > x0) & (A_[:, 0] < x1) & (A_[:, 2] > y0) & (A_[:, 2] < y1); z_ = -s_*((-s_*A_[near][:, 1]).max()+.004) if near.any() else -s_*o['long']/2; th = .010*s_; q = np.array([(x, z_+d, y) for d in (0, th) for y in (y0, y1) for x in (x0, x1)], float); F = np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]); F = F[:, ::-1] if s_ < 0 else F; G.append(dict(m='slab', mat=None, v=q, f=F, uv=np.zeros((12, 3, 2)))); o['mats'] = {'^slab': 'white', **o['mats']}; o.setdefault('w', {}).setdefault('white', 2.5)
+    for g in G: g['to'] = next((t for r, t in o['mats'].items() if re.search(r, g['m'])), None)
+    G = [g for g in G if g['to'] != 'drop']
+    for g in list(G) if 'lamps' in o else ():   # the clear covers of the lamps come off: what lies behind them is the lamp
+        if g['to'] != 'glass': continue
+        q = g['v'][g['f']].mean(1); gone = np.zeros(len(q), bool)
+        for s_, y_ in o['lamps']: gone |= (-q[:, 1]*s_ > .36*o['long']) & (q[:, 2] < y_)
+        if o.get('lampglass') and gone.any(): G.append(dict(g, m='lampglass', to='lens', f=g['f'][gone], uv=g['uv'][gone]))
+        print('   lamp covers off', int(gone.sum())); g['f'], g['uv'] = g['f'][~gone], g['uv'][~gone]
+    for g in G: g['w'] = math.sqrt(area(g['v'], g['f'])*len(g['f']))*(.6 if o.get('tyre') and re.search(o['tyre'], g['m']) else .02 if g['m'] in o.get('thin', {}) else 1)
     tot = sum(g['w'] for g in G); objs = []
     for g in G:
         if g['m'] in o.get('thin', {}):   # a net too fine to model at this size: one sheet behind its frame, the holes painted
@@ -192,11 +251,13 @@ def load(name, o, glbs):   # one glTF model, thinned, in the game's axes, its wh
         objs.append(x)
     dg = bpy.context.evaluated_depsgraph_get(); X = []
     for x in objs:
-        me = bpy.data.meshes.new_from_object(x.evaluated_get(dg)); y = bpy.data.objects.new('u', me); bpy.context.scene.collection.objects.link(y); bpy.ops.object.select_all(action='DESELECT'); y.select_set(True); bpy.context.view_layer.objects.active = y; u = me.uv_layers.new(name='UV'); me.uv_layers.active = u; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.); bpy.ops.object.mode_set(mode='OBJECT')
+        me = bpy.data.meshes.new_from_object(x.evaluated_get(dg))
+        if not len(me.polygons): continue
+        y = bpy.data.objects.new('u', me); bpy.context.scene.collection.objects.link(y); bpy.ops.object.select_all(action='DESELECT'); y.select_set(True); bpy.context.view_layer.objects.active = y; u = me.uv_layers.new(name='UV'); me.uv_layers.active = u; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.); bpy.ops.object.mode_set(mode='OBJECT')
         me = y.data; me.set_sharp_from_angle(angle=math.radians(38)); g = lambda c, a, k_, t=np.float32: (lambda y_: (c.foreach_get(a, y_), y_.reshape(-1, k_) if k_ > 1 else y_)[1])(np.zeros(len(c)*k_, t)); v = g(me.vertices, 'co', 3).astype(float); f = g(me.loops, 'vertex_index', 1, np.int32).reshape(-1, 3); N = g(me.corner_normals, 'vector', 3).reshape(-1, 3, 3).astype(float); ax = lambda a_: np.stack([a_[..., 0], a_[..., 2], -a_[..., 1]], -1); uv = g(me.uv_layers['UV'].data, 'uv', 2).reshape(-1, 3, 2).astype(float); src = g(me.uv_layers['SRC'].data, 'uv', 2).reshape(-1, 3, 2).astype(float); v, N = ax(v), ax(N); isl = islands(f, uv)   # every patch back to its true size
         n = isl.max()+1; a3 = np.bincount(isl, np.linalg.norm(np.cross(v[f[:, 1]]-v[f[:, 0]], v[f[:, 2]]-v[f[:, 0]]), axis=1), n); e1, e2 = uv[:, 1]-uv[:, 0], uv[:, 2]-uv[:, 0]; a2 = np.bincount(isl, np.abs(e1[:, 0]*e2[:, 1]-e1[:, 1]*e2[:, 0]), n); uv *= np.sqrt(a3/np.maximum(a2, 1e-12))[isl][:, None, None]; keep = a3[isl] > 1e-9
         X.append(dict(v=v, f=f[keep], n=N[keep], uv=uv[keep], src=src[keep], w=np.full(keep.sum(), o.get('w', {}).get(x['src'], 1.)), m=np.full(keep.sum(), MN.index(x['src'])), part=np.zeros(keep.sum(), int), tyre=np.full(keep.sum(), bool(o.get('tyre') and re.search(o['tyre'], x['src'] if x['src'].startswith('T:') else x.name))))); print('  ', x.name, '->', x['src'], len(x.data.polygons), '->', keep.sum(), flush=True)
-    b = np.cumsum([0]+[len(x['v']) for x in X]); L = {k_: np.concatenate([x[k_]+(b[i] if k_ == 'f' else 0) for i, x in enumerate(X)]) for k_ in X[0]}; L['step'] = np.repeat(np.arange(len(X)), [len(x['f']) for x in X]); L = both(L, glass=MN.index('glass'), cut=o.get('badges', ())); L['tyre'] = L['tyre'].astype(bool); step = L.pop('step'); L['uv'] = L['uv']+np.stack([step*0., step*400.], -1)[:, None]
+    b = np.cumsum([0]+[len(x['v']) for x in X]); L = {k_: np.concatenate([x[k_]+(b[i] if k_ == 'f' else 0) for i, x in enumerate(X)]) for k_ in X[0]}; L['step'] = np.repeat(np.arange(len(X)), [len(x['f']) for x in X]); L = both(L, glass=MN.index('glass'), rays=o.get('rays', 7), cut=o.get('badges', ())); L['tyre'] = L['tyre'].astype(bool); step = L.pop('step'); L['uv'] = L['uv']+np.stack([step*0., step*400.], -1)[:, None]
     # wheels: whatever lies wholly within a tyre turns with it
     hubs = []; two = False
     if 'hubs' in o:
@@ -220,7 +281,7 @@ def load(name, o, glbs):   # one glTF model, thinned, in the game's axes, its wh
             c_ = P.mean(1); on = (ahead.mean(1) > .5) & (c_[:, 1] < o['saw'][0]) | (c_[:, 1] > o['saw'][1]) & (c_[:, 2] > .05); L['part'][on] = 1; w_ = fw[0]; L['part'][on & (np.hypot(c_[:, 1]-w_[0][1], c_[:, 2]-w_[0][2]) < w_[1]*1.03) & (np.abs(c_[:, 0]) < .075) & (c_[:, 1] < o['saw'][2])] = 2
         info['joints'] = [z3, h0.tolist(), fw[0][0].tolist(), rw[0][0].tolist(), d.tolist()]
     else: info['joints'] = [z3, z3, z3, [0, float(rw[0][0][1]), float(rw[0][0][2])], z3, fw[0][0].tolist(), fw[-1][0].tolist()]
-    info['plates'] = o.get('plates'); info.update({'farz+': L['v'][:, 2].max(), 'farz-': -L['v'][:, 2].min(), 'farx+': L['v'][:, 0].max(), 'farx-': -L['v'][:, 0].min()}); info['pages'] = o.get('pages', 2); info['dye'] = o.get('dye'); info['tyres'] = [(h[0], h[1], h[2]) for h in hubs] if o['mats'] and 'rubber' in o['mats'].values() else []; L.pop('tyre'); return L, info
+    info['plates'] = o.get('plates'); info.update({'farz+': L['v'][:, 2].max(), 'farz-': -L['v'][:, 2].min(), 'farx+': L['v'][:, 0].max(), 'farx-': -L['v'][:, 0].min()}); info['pages'] = o.get('pages', 2); info['dye'] = o.get('dye'); info['keep'] = o.get('undyed'); info['blot'] = o.get('blot', []); info['tyres'] = [(h[0], h[1], h[2]) for h in hubs] if o['mats'] and 'rubber' in o['mats'].values() else []; L.pop('tyre'); return L, info
 # ---------------------------------------------------------------- put together, unwrapped, baked
 MN = list(MAT)
 def loops(o, dg):   # one object as triangles with split normals and flat patches measured in metres
@@ -292,7 +353,14 @@ def noise(P, f, seed=0):   # value noise in space, a few octaves
     for o_ in range(4): from scipy.ndimage import map_coordinates; s_ += a*map_coordinates(T, np.moveaxis(P*f*2**o_, -1, 0), order=1, mode='grid-wrap'); t += a; a *= .5
     return s_/t
 def font(px, te=False):
-    from fontTools.ttLib import TTFont; import io; from PIL import ImageFont; d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/assets/fonts/'; f = TTFont(d+('noto-sans-telugu-telugu-600-normal.woff2' if te else 'rajdhani-latin-600-normal.woff2')); f.flavor = None; b = io.BytesIO(); f.save(b); b.seek(0); return ImageFont.truetype(b, px)
+    from fontTools.ttLib import TTFont; import io; from PIL import ImageFont; d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/assets/fonts/'; f = TTFont(d+('noto-sans-kannada-kannada-600-normal.woff2' if te else 'rajdhani-latin-600-normal.woff2')); f.flavor = None; b = io.BytesIO(); f.save(b); b.seek(0); return ImageFont.truetype(b, px)
+def letter(im, dm, t, box, px, ink):   # a line in the middle of its box, each script in its own type, as large as it will go
+    runs = re.findall(r'[\u0c80-\u0cff\u200c\u200d]+(?: +(?=[\u0c80-\u0cff])[\u0c80-\u0cff\u200c\u200d]+)*|[^\u0c80-\u0cff]+', t)
+    for px in (px, None):
+        if px is None: px = int(px0*min(1., (box[2]-box[0])*.92/wide))
+        F_ = [font(int(px*(.72 if ord(r[0]) > 3000 else .95)), ord(r[0]) > 3000) for r in runs]; W_ = [f.getlength(r) for f, r in zip(F_, runs)]; wide = sum(W_); px0 = px
+    x = (box[0]+box[2]-wide)/2; y = (box[1]+box[3])/2
+    for f, r, w_ in zip(F_, runs, W_): b = f.getbbox(r.strip() or 'E'); q = (x, y-(b[1]+b[3])/2); im.text(q, r, font=f, fill=ink); dm.text(q, r, font=f, fill=255); x += w_
 lin = lambda c: np.where(c <= .04045, c/12.92, ((np.maximum(c, 0)+.055)/1.055)**2.4); srgb = lambda c: np.where(c <= .0031308, c*12.92, 1.055*np.maximum(c, 1e-9)**(1/2.4)-.055)
 def write(name, work, L, info, bakes, uv, page, res, k):   # dirt, wear, lettering; then the files folk_pack.mjs and ptex.py want
     from PIL import Image, ImageDraw; from scipy.ndimage import gaussian_filter, zoom; dust = np.array([.46, .385, .29]); grime = np.array([.075, .066, .055]); G = info.get('ground', 0.)
@@ -304,18 +372,21 @@ def write(name, work, L, info, bakes, uv, page, res, k):   # dirt, wear, letteri
             if not near.any(): continue
             t['done'] = 1
             im = Image.new('L', (b[2]-b[0]+20, b[3]-b[1]+20)); ImageDraw.Draw(im).text((10-b[0], 10-b[1]), t['s'], font=fn, fill=255); A = gaussian_filter(np.asarray(im).astype(float)/255, 1.5); sc_ = (b[3]-b[1])/t['h']; iy = np.clip(A.shape[0]/2-y_[near]*sc_, 0, A.shape[0]-1).astype(int); ix_ = np.clip(A.shape[1]/2+x_[near]*sc_, 0, A.shape[1]-1).astype(int); a = A[iy, ix_][:, None]; c[near] = c[near]*(1-a)+lin(np.array(MAT[col][0]))*a
+        if info.get('dye'):   # paint that can be had in any colour: found by its hue, its shade kept
+            g_ = srgb(np.clip(c, 0, 1)); mx = g_.max(-1); d_ = g_[..., 2]-g_[..., 0] if info['dye'] == 'blue' else g_[..., 0]-np.maximum(g_[..., 1], g_[..., 2]); hue = np.clip((d_-.10)/.12, 0, 1); hue = hue*~((np.abs(P[..., 0]) > info['keep'][0]) & (P[..., 2] < info['keep'][1]) & (y > info['keep'][2])) if info.get('keep') else hue; c = c*(1-hue[..., None])+lin(np.clip(mx*1.1, 0, 1))[..., None]*hue[..., None]; paint = paint | (hue > .5)
+        for x0, x1, y0, y1, z0, z1 in info.get('blot', []):   # a maker's name painted out in the colour round it
+            g_ = srgb(np.clip(c, 0, 1)); box = on & (np.abs(P[..., 0]) >= x0) & (np.abs(P[..., 0]) < x1) & (y > y0) & (y < y1) & (P[..., 2] > z0) & (P[..., 2] < z1) & (np.abs(N[..., 0]) > .8); body = box & (g_[..., 0]-g_[..., 2] > .28) & (g_[..., 0] > .5); odd = box & ~body
+            if body.any(): k_ = gaussian_filter(odd.astype(float), 3)[..., None]*box[..., None]; k_ = np.clip(k_*2.5, 0, 1); c = c*(1-k_)+np.median(c[body], axis=0)*k_
         for x0, x1, y0, y1, sd, words, bg in info.get('plates') or []:   # number plates and signwriting, seen square on from in front, behind or a side
             ax_ = 'xz'.index(sd[0])*2; sg = 1 if sd[1] == '+' else -1; h_ = P[..., 2-ax_]; near = (h_ > x0) & (h_ < x1) & (y > y0) & (y < y1) & (N[..., ax_]*sg > .35) & (P[..., ax_]*sg > info['far'+sd]*.70)
             if not near.any(): print('   plate fell nowhere:', words, pg); continue
-            W_, H_ = int((x1-x0)*1500), int((y1-y0)*1500); im = Image.new('RGB', (W_, H_), {'w': (236, 236, 230), 'y': (238, 182, 20), 'k': (22, 22, 22), '': (0, 0, 0)}[bg]); dr = ImageDraw.Draw(im); m_ = Image.new('L', (W_, H_), 255 if bg else 0); dm = ImageDraw.Draw(m_); te = ord(max(''.join(words))) > 3000; ink = (20, 20, 20) if bg in 'wy' and bg else (168, 30, 24)
+            W_, H_ = int((x1-x0)*1500), int((y1-y0)*1500); im = Image.new('RGB', (W_, H_), {'w': (236, 236, 230), 'y': (238, 182, 20), 'k': (22, 22, 22)}.get(bg, (0, 0, 0))); dr = ImageDraw.Draw(im); own = bg in 'wyk' and bg; m_ = Image.new('L', (W_, H_), 255 if own else 0); dm = ImageDraw.Draw(m_); ink = {'w': (20, 20, 20), 'y': (20, 20, 20), 'k': (255, 150, 20), 'i': (24, 52, 120)}.get(bg, (168, 30, 24))
             for i, t in enumerate(words):
-                hh = H_/len(words); fn = font(int(hh*(.95 if not te else .62)), te); b = fn.getbbox(t); z_ = min(1., W_*.90/(b[2]-b[0])); fn = font(int(hh*(.95 if not te else .62)*z_), te); b = fn.getbbox(t); at = ((W_-b[2]-b[0])/2, hh*(i+.5)-(b[1]+b[3])/2); dr.text(at, t, font=fn, fill=ink); dm.text(at, t, font=fn, fill=255)
-            if bg: dr.rectangle((3, 3, W_-4, H_-4), outline=(20, 20, 20), width=4)
-            u_ = (h_[near]-x0)/(x1-x0); u_ = u_ if sg*(1 if ax_ == 2 else -1) > 0 else 1-u_; iy, ix_ = np.clip(((1-(y[near]-y0)/(y1-y0))*H_).astype(int), 0, H_-1), np.clip((u_*W_).astype(int), 0, W_-1); s_ = 1500/k*.5; A = gaussian_filter(np.asarray(m_).astype(float)/255, s_)[iy, ix_][:, None]; I_ = np.dstack([gaussian_filter(np.asarray(im)[..., q_].astype(float)/255, s_) for q_ in range(3)])[iy, ix_]; I_ = I_ if bg else np.array(ink)/255.; c[near] = c[near]*(1-A)+lin(I_*1.)*A
-            if bg: paint[near] = False; me[near] = 0; ro[near] = .5
+                hh = H_/len(words); letter(dr, dm, t, (0, hh*i, W_, hh*(i+1)), hh*(.95 if bg != 'i' else 1.), ink)
+            if own and bg != 'k': dr.rectangle((3, 3, W_-4, H_-4), outline=(20, 20, 20), width=4)
+            u_ = (h_[near]-x0)/(x1-x0); u_ = u_ if sg*(1 if ax_ == 2 else -1) > 0 else 1-u_; iy, ix_ = np.clip(((1-(y[near]-y0)/(y1-y0))*H_).astype(int), 0, H_-1), np.clip((u_*W_).astype(int), 0, W_-1); s_ = 1500/k*.5; A = gaussian_filter(np.asarray(m_).astype(float)/255, s_)[iy, ix_][:, None]; I_ = np.dstack([gaussian_filter(np.asarray(im)[..., q_].astype(float)/255, s_) for q_ in range(3)])[iy, ix_]; I_ = I_ if own else np.array(ink)/255.; c[near] = c[near]*(1-A)+lin(I_*1.)*A
+            if own: paint[near] = False; me[near] = 0; ro[near] = .5
         if is_('mesh').any(): q_ = np.stack([P[..., 0]/.020, (y/.0125)], -1); q_[..., 0] += .5*(np.floor(q_[..., 1]) % 2); f_ = np.abs((q_ % 1)-.5); hole = ss(.46, .34, f_[..., 0]+f_[..., 1]*.45)*is_('mesh'); c = c*(1-hole[..., None])+.006*hole[..., None]; me = me*(1-hole)
-        if info.get('dye'):   # paint that can be had in any colour: found by its hue, its shade kept
-            g_ = srgb(np.clip(c, 0, 1)); mx = g_.max(-1); d_ = g_[..., 2]-g_[..., 0] if info['dye'] == 'blue' else g_[..., 0]-np.maximum(g_[..., 1], g_[..., 2]); hue = np.clip((d_-.10)/.12, 0, 1); c = c*(1-hue[..., None])+lin(np.clip(mx*1.1, 0, 1))[..., None]*hue[..., None]; paint = paint | (hue > .5)
         n1, n2, n3 = noise(P, 1.7, 1), noise(P, 9., 2), noise(P*[1, .12, 1], 14., 3); up = np.clip(N[..., 1], 0, 1); H = np.zeros(P.shape[:2])
         c *= (1+.10*(n1-.5)+.05*(n2-.5))[..., None]
         # sun and washing fade the paint on top; dust lies on what faces up and where hands and rain do not reach

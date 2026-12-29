@@ -148,7 +148,7 @@ def split(a, sel):   # one vertex per position, uv and normal
 def page(c, n, rough, skin, m=None):
     """Colour with the dye mask in alpha (1 = keep, .6 = dye) and normal with roughness and skin."""
     g = lambda a: np.dstack([np.asarray(Image.fromarray(a[..., k].astype(np.float32)).resize((PG, PG), Image.LANCZOS)) for k in range(a.shape[2])]); a = c[..., 3] if m is None else 1-.4*np.clip(m, 0, 1); return np.clip(g(np.dstack([srgb(c[..., :3]), a])), 0, 1), np.clip(g(np.dstack([n[..., :2], rough, .5+.5*skin])), 0, 1)
-def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(), tan=1., grey=0., extra=None, mous=0., bindi=None, bump=1., drape=None, weft='silk', keep_body='skin', feet=None, fscale=1., gold=None, lids=.0008, hairline=None, plain=None, cap=None, bib=0, comb=None, tail=9., bare=False, wear=None, light=None, crop=None):
+def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(), tan=1., grey=0., extra=None, mous=0., bindi=None, bump=1., drape=None, weft='silk', keep_body='skin', feet=None, fscale=1., gold=None, lids=.0008, hairline=None, plain=None, cap=None, bib=0, comb=None, tail=9., bare=False, wear=None, light=None, crop=None, brim=None):
     import hair as H
     if os.environ.get('DUMPHEAD') and not wear: return
     if os.environ.get('HEADONLY'): drape = feet = gold = None   # a quick look at the head alone
@@ -162,7 +162,7 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
     if hairline: st_ = noise(Q*[1, .16, .16], 620, 3)*.6+noise(Q*[1, .2, .2], 260, 4)*.5; d_ = Q[..., 1]-(browy+hairline-7.5*Q[..., 0]**2); top_ = sm(d_+.007*st_, -.009, .009); side_ = sm(eyl[2]-.060-Q[..., 2]+.006*st_, -.006, .010)*(Q[..., 1] > lip[1]+.022)*(1-sm(np.abs(Q[..., 0]), .064, .068)*(Q[..., 1] < eyl[1]+.022)); same = same*(1-np.maximum(top_, side_))
     same = same*(1-sm(eyl[2]-Q[..., 2], tail-.01, tail+.01))   # what hangs that far behind is hair, however fair
     if hair is not None:   # any hair of theirs, on the head and brows
-        hm = np.clip((1-same)*1.3, 0, 1)*~E*np.maximum(sm(Q[..., 1], eyl[1]-.03, eyl[1]+.006), (Q[..., 2] < eyl[2]-.115)*((np.ptp(col, axis=-1) < .2) | (Q[..., 2] < eyl[2]-tail))); hc = lin(np.array(hair)/255.); l = col@lw; hm = hm*(sm(l/(lin(np.array(tone)/255.)@lw if tone else ref@lw), .80, .50) if sum(hair) > 250 else 1)*1.; hm = np.maximum(hm*np.maximum(sm(np.abs(Q[..., 1]-browy), .010, .006)*.6, np.maximum(sm(Q[..., 1], browy+.030, browy+.045), sm(eyl[2]-Q[..., 2], .026, .040))), np.clip((1-same)*1.3, 0, 1)*~E*sm(Q[..., 1], browy+.045, browy+.065)) if sum(hair) > 250 else hm; med = np.median(l[hm > .6]) if (hm > .6).any() else .05; col = col*(1-hm[..., None])+hc*np.clip(l/med, .25, 2.4)[..., None]*hm[..., None]
+        hm = np.clip((1-same)*1.3, 0, 1)*~E*np.maximum(sm(Q[..., 1], eyl[1]-.03, eyl[1]+.006), (Q[..., 2] < eyl[2]-.115)*((np.ptp(col, axis=-1) < .2) | (Q[..., 2] < eyl[2]-tail))); hc = lin(np.array(hair)/255.); l = col@lw; hm = hm*(sm(l/(lin(np.array(tone)/255.)@lw if tone else ref@lw), .80, .50) if sum(hair) > 250 else 1)*1.; hm = np.maximum(hm*np.maximum(sm(np.abs(Q[..., 1]-browy), .010, .006)*.6, np.maximum(sm(Q[..., 1], browy+.030, browy+.045), sm(eyl[2]-Q[..., 2], .026, .040))), np.clip((1-same)*1.3, 0, 1)*~E*sm(Q[..., 1], browy+.045, browy+.065)) if sum(hair) > 250 else hm; hm = hm*(1-sm(Q[..., 1], browy+brim-.004, browy+brim+.004)) if brim else hm; med = np.median(l[hm > .6]) if (hm > .6).any() else .05; col = col*(1-hm[..., None])+hc*np.clip(l/med, .25, 2.4)[..., None]*hm[..., None]
     if light: hm = np.maximum(top_, side_*(1-sm(np.abs(Q[..., 0]), .064, .068)*(Q[..., 1] < eyl[1]+.022)*(Q[..., 2] > eyl[2]-.125)))*~E*(Q[..., 1] > lip[1]-.005)
     oil = np.zeros((TS, TS))
     if hair is not None: oil = hm*~E*np.maximum(sm(Q[..., 1], browy+.018, browy+.026), sm(eyl[2]-Q[..., 2], .050, .062))
@@ -190,11 +190,15 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
         c0 = F_[k]; m = E & (Q[..., 0]*sg > 0) & (np.hypot(Q[..., 0]-c0[0], Q[..., 1]-c0[1]) < .02); r = np.hypot(Q[..., 0]-c0[0], Q[..., 1]-c0[1]); wh = m*sm(r, .0052, .0066); lid = .42+.58*sm(c0[1]-Q[..., 1], -.0062, .0015); cor = 1-.38*sm(np.abs(Q[..., 0]-c0[0]), .007, .0135); col = np.where(m[..., None], col*((1-wh*.40)*lid*cor)[..., None]*(1-wh[..., None]*np.array([0, .05, .13])), col)
     rg = np.random.default_rng(abs(hash(name)) % 9999 if False else sum(map(ord, name))); nz = lambda s_: (lambda z: z/z.std())(gaussian_filter(rg.normal(size=(TS, TS)).astype(np.float32), s_, mode='wrap'))
     if mous:   # a moustache where there was none: hairs, not paint
-        ax = np.abs(Q[..., 0]); up = F_['MUpperLip'][1]; mc = up+.0085-.10*ax-6*ax*ax; m = sm(1-np.abs(Q[..., 1]-mc)/.0062, 0, .5)*(1-sm(ax, .024, .031))*sm(N[..., 2], .0, .25)*~E; m = np.clip(m*(.80+.30*nz(1.2)), 0, 1)*mous; col = col*(1-m[..., None])+np.array([.010, .008, .007])*(1+.4*np.clip(nz(.8), -1.5, 2))[..., None]*m[..., None]
+        ax = np.abs(Q[..., 0]); up = F_['MUpperLip'][1]; mc = up+.0085-.10*ax-6*ax*ax; m = sm(1-np.abs(Q[..., 1]-mc)/.0062, 0, .5)*(1-sm(ax, .024, .031))*sm(N[..., 2], .0, .25)*~E; m = np.clip(m*(.80+.30*nz(1.2)), 0, 1)*mous; col = col*(1-m[..., None])+(lin(np.array(hair)/255.)*.55 if hair and sum(hair) > 250 else np.array([.010, .008, .007]))*(1+.4*np.clip(nz(.8), -1.5, 2))[..., None]*m[..., None]
     if bindi: d_ = np.hypot(Q[..., 0], Q[..., 1]-browy-.012)+9*(N[..., 2] < .3); k_ = 1-sm(d_, .0040, .0047); col = col*(1-k_[..., None])+lin(np.array(bindi)/255.)*k_[..., None]
     col = col*np.where(E & (np.ptp(col, axis=-1) < .25), .80, 1.)[..., None]
     skin = np.clip(gaussian_filter(likeness(col, np.median(col[ck], 0), 1.1), 1.5), 0, 1)*~E; skin = skin if cap else np.maximum(skin, .85*(1-np.clip(oil, 0, 1))*on_*~E); rough = np.where(E, .12, .78-.26*skin); rough = rough*(1-oil)+.58*oil; cn = lambda n_, k: np.clip((n_[..., :3]*2-1)*[k, k, 1]*.5+.5, 0, 1)
     op = [i for i, m in enumerate(h['mats']) if m.endswith('opacity')]; pc, pn = page(np.dstack([col, np.ones((TS, TS))]), cn(nr, bump), rough, skin, np.zeros((TS, TS))); keep = 1.
+    gear = [i for i, m in enumerate(h['mats']) if m.endswith(('helmet', 'equipment'))] if not (op or wear) else []
+    if gear:   # a helmet, or what hangs on the belt, has the foot of the page
+        hh = 192; keep = 1-hh/PG; what = h['mats'][gear[0]].split('_')[-1]; big = lambda a, hgt: np.dstack([np.asarray(Image.fromarray(a[..., k].astype(np.float32)).resize((PG, hgt), Image.LANCZOS)) for k in range(a.shape[2])]); gc, gn = tga(h, what, 'color'), tga(h, what, 'normal'); g3 = np.ones(gc.shape[:2]+(1,), np.float32)
+        pc = np.concatenate([big(pc, PG-hh), np.clip(big(np.dstack([gc[..., :3], g3]), hh), 0, 1)]); pn = np.concatenate([big(pn, PG-hh), big(np.dstack([gn[..., :2], g3*(.34 if what == 'helmet' else .55), g3*.5]), hh)])
     if op or wear:   # hair and fringes share the foot of the page
         oc = tga(h, 'opacity', 'color') if op else np.zeros((64, 64, 4), np.float32); hh = 192; lash = H.LASH if wear else hh; keep = 1-hh/PG; big = lambda a, hgt: np.dstack([np.asarray(Image.fromarray(a[..., k].astype(np.float32)).resize((PG, hgt), Image.LANCZOS)) for k in range(a.shape[2])]); q = lin(oc[..., :3].astype(float)); al = oc[..., 3]
         if hair is not None and (hair[0]+hair[1]+hair[2])/3 < 60 or (tone is not None and hair is None): l = q@lw; med = max(np.median(l[al > .5]) if (al > .5).any() else .01, 1e-3); q = lin(np.array(hair or (22, 17, 15))/255.)*np.clip(l/med, .2, 2.6)[..., None]
@@ -299,6 +303,7 @@ def person(name, body, head=None, tone=None, eyes=(58, 34, 20), hair=None, dye=(
             q = v_[rim]; d_ = norm((q-c0)*[1, 0, 1]); nv = (q+d_*out_*[1.25, 1, .8]-[0, dn, 0]).reshape(-1, 3); id_ = np.arange(len(nv)).reshape(-1, 2)+n0; n0 += len(nv); P_ = nv; dt_, kt_ = tee_.query(P_, 4); wt_ = 1/(dt_+.004)**2; wt_ /= wt_.sum(1, keepdims=True); mt_ = norm((bn_[kt_]*wt_[..., None]).sum(1)); sd_ = ((P_[:, None]-bv_[kt_])*bn_[kt_]).sum(-1)@np.ones(4)/4; P_ = P_-mt_*(np.maximum(sd_+.014, 0)*(dt_[:, 0] < .06))[:, None]; v_ = v_; f = np.concatenate([f, np.stack([prev[:, 1], prev[:, 0], id_[:, 0]], 1), np.stack([prev[:, 1], id_[:, 0], id_[:, 1]], 1)]); prev = id_; add_ = (P_, norm(d_*.6+[0, .8, 0]).reshape(-1, 3), uv[rim].reshape(-1, 2)+(uv.mean(0)-uv[rim].reshape(-1, 2))*0, (lambda t_: wh[rim].reshape(-1, wh.shape[1])*(1-t_)+t_*(wfa[kt_]*wt_[..., None]).sum(1))(min(1., out_/.030))); bibs = [add_] if out_ == .012 else bibs+[add_]
         v_, n_, uv, wh = (np.concatenate([a_]+[b_[i_] for b_ in bibs]) for i_, a_ in enumerate((v_, n_, uv, wh)))
     o.add(v_, n_, np.stack([uv[:, 0], (1-uv[:, 1])*keep], 1), wh, f, 'skin', 1, 0, imp=1.25)
+    for k in gear: vi, u_, nk_, fk_ = split(h, h['mat'] == k); v_, n_ = stand(h, h['v'][vi], nk_, h['w'][vi]); u_ = u_-np.floor(u_.min(0)+.02)*(u_.max(0) > 1.02); o.add(v_, n_, np.stack([u_[:, 0], keep+hh/PG*np.clip(1-u_[:, 1], .004, .996)], 1), h['w'][vi], fk_, 'skin', 1, 0, imp=1.)
     for k in op:
         vi, u_, nk_, fk_ = split(h, h['mat'] == k); vv = h['v'][vi]
         if wear:   # of what they came with only the lashes stay
@@ -358,6 +363,9 @@ CAST = dict(
   m_track=dict(body='Male_Adult_17', tone=BR(.88)),
   m_police=dict(body='Police_Male_01', tone=BR(.95), plain=lambda q, a: (q[..., 1] > 1.10) & (q[..., 1] < 1.48) & (np.abs(q[..., 0]) > .20) & (np.abs(q[..., 0]) < .46), cap=(1.55, 1.05, .52), dye=((chest, above(.0), .45, .80),)),
   g_tee=dict(body='Female_Child_01', tail=.165, wear=dict(style='knot', knot=.0, long=.07, body=.002, back=dict(kind='plait', long=.24, r=.0115, tie=2)), tone=BR(1.0), hair=(18, 15, 14), hairline=.046, light=1, crop=.186, comb=(0, 0, 0), dye=((lambda q, a: (q[..., 1] > .85) & (q[..., 1] < 1.0) & (np.abs(q[..., 0]) < .1), above(.62), .75, .8),)),
+  m_crew=dict(body='Construction_Male_07', tone=BR(.86), hair=INK, mous=.9),
+  m_crew2=dict(body='Construction_Male_08', tone=BR(.80), hair=INK),
+  m_guard=dict(body='Security_Male_01', tone=BR(.93), hair=(156, 153, 150), mous=1., brim=.016),
   w_jeans=dict(body='Female_Adult_08', head='Female_Adult_03', bib=3, wear=dict(style='fall', part=-.03, long=.115, sides=.115, body=.008, gap=.0115, wide=.016, wave=.003), tone=BR(1.08), hair=(18, 15, 14), dye=((chest, above(.898), .35, .80),)),
 )
 if __name__ == '__main__':
