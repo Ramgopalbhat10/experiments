@@ -41,7 +41,12 @@ for p in j['parts']:
     if legs:
         # the cloth is stored with creases across texture seams: smooth normals by place before rounding
         key = np.unique(np.round(v[:, :3], 4), axis=0, return_inverse=True)[1].reshape(-1); acc = np.zeros((key.max()+1, 3)); np.add.at(acc, key, v[:, 3:6]); v[:, 3:6] = norm(acc[key])
+    if p['kind'] == 'cloth' and y.max() < .3:     # the shoes: rounded by the normals of the place, so that no seam opens, and shaded with their own
+        key = np.unique(np.round(v[:, :3], 4), axis=0, return_inverse=True)[1].reshape(-1); acc = np.zeros((key.max()+1, 3)); np.add.at(acc, key, v[:, 3:6]); s = v.copy(); s[:, 3:6] = norm(acc[key]); g = f
+        for q in range(2):
+            s, g2 = round_out(s, g, .62); v, _ = round_out(v, g, 0); v[:, :3] = s[:, :3]; g = g2
+        f = g
     for _ in range(split): v, f = round_out(v, f)
     if legs: v[:, 6] = v[:, 6] % 1+2; p = {**p, 'tint': 2}   # so that the game can say how dark the denim is
     vs.append(v); fs.append(f+nv); parts.append({**p, 'f0': nf, 'nf': len(f), 'imp': 1.0}); nv += len(v); nf += len(f); print(p['kind'], p['tint'], len(v), 'v', len(f), 't')
-np.concatenate(vs).astype('f4').tofile(f'{W}/me.v'); np.concatenate(fs).astype('u4').tofile(f'{W}/me.f'); json.dump({**j, 'name': 'me', 'near': 24000, 'far': 2500, 'parts': parts}, open(f'{W}/me.json', 'w'))
+np.concatenate(vs).astype('f4').tofile(f'{W}/me.v'); np.concatenate(fs).astype('u4').tofile(f'{W}/me.f'); json.dump({**j, 'name': 'me', 'near': 46000, 'far': 2500, 'parts': parts}, open(f'{W}/me.json', 'w'))

@@ -16,7 +16,8 @@ pub struct Game {
     kz: f32, burst: u32, wind: f32       // how far down the line the blossom is
     spilt: u32, heat: f32, handed: f32, face: f32     // the coffee, in degrees; seconds since it was handed over, and which way they turned to do it
     flash: f32, bolts: u32                            // sheet lightning in the cloud
-    cart: f32, stow: f32                              // how far along the wire the trolley stands; how far the flask is let go of (1: it hangs at the hip)
+    cart: f32                                         // how far along the wire the trolley stands
+    stow: f32, slip: f32, last: hands.Pose, let_go: bool   // 1: the right hand is wanted elsewhere; 1: the flask hangs at the hip; how it was held when it was let go of
     title: f32                                        // the title picture: seconds into it, or less than nothing
     folk: folk.Set, cast: Vec<crowd.Actor>, cars: Vec<traffic.Car>, brush: u32, horn: u32
     lot: phys.Lot
@@ -28,7 +29,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false), la: rest(true), ra: rest(false), lv: m.v(0.0, 0.0, 0.0), rv: m.v(0.0, 0.0, 0.0), eyes: mesh.Fr.yaw(play.spawn(0), 0.0), tuck: 0.0
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
-        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, flash: 0.0, bolts: 0, title: -1.0, spilt: 0, cart: CART, stow: 0.0
+        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, flash: 0.0, bolts: 0, title: -1.0, spilt: 0, cart: CART, stow: 0.0, slip: 0.0, last: rest(false), let_go: false
         folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0, lot: phys.Lot.new() }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
@@ -191,10 +192,19 @@ priv fn after(mut g: Game) {
     // hands
     let l = pose(g, true)
     let r = pose(g, false)
-    // the right one carries the flask whenever nothing else needs it; otherwise it swings at the hip on its strap
+    // the right one carries the flask whenever nothing else needs it. Let go of, it drops to the hip on its strap, and the hand has to go down there to get it back
     let busy = match b.st { .Run => b.roll > 0.0 || b.dip < -0.24, .Air | .Slide => false, .Won => false, _ => true }
-    g.stow = (g.stow + (if busy || r.held > 0.05 { dt * 9.0 } else { -dt * 4.0 })).clamp(0.0, 1.0)
-    if b.st != play.Move.Won { r = clasp(r, 1.0 - g.stow) }
+    let off_it = busy || r.held > 0.05
+    if g.slip <= 0.0 { g.last = g.ra }
+    // nobody feels about for a flask in mid-jump: that waits for the ground
+    let later = b.st == play.Move.Air && g.stow > 0.5
+    g.stow = (g.stow + (if off_it || later { dt * 9.0 } else { -dt * 2.8 })).clamp(0.0, 1.0)
+    g.let_go = off_it || g.stow > 0.5
+    g.slip = (g.slip + (if g.let_go { dt * 9.0 } else { -dt * 14.0 })).clamp(0.0, 1.0)
+    if b.st != play.Move.Won {
+        if !off_it && !later { r = hands.blend(r, fetch(), std.f32.smoothstep(0.30, 0.62, g.stow)) }
+        r = clasp(r, 1.0 - g.slip)
+    }
     let k = m.ease(match b.st { .Climb => 26.0f32, .Zip => 14.0, .Wall => 14.0, .Run => if b.roll > 0.0 { 30.0 } else { 20.0 }, _ => 12.0 }, dt)
     g.tuck += ((if b.st == play.Move.Run && b.roll > 0.0 { 1.0f32 } else { 0.0 }) - g.tuck) * m.ease(16.0, dt)
     let c = frame(g)
@@ -306,6 +316,11 @@ priv fn along(g: Game, z: kit.Zip) -> f32 {
     let ab = z.b.sub(z.a)
     let d = g.rig.eye.sub(z.a)
     ((d.x * ab.x + d.z * ab.z) / (ab.x * ab.x + ab.z * ab.z) + 0.37 / ab.len()).clamp(0.0, 1.0)
+}
+/// Where the flask hangs on its strap, and the hand that goes to take it from there.
+priv fn hip() -> m.V3 { m.v(0.30, -0.80, 0.02) }
+priv fn fetch() -> hands.Pose {
+    hands.Pose { p: m.v(0.338, -0.746, 0.083), f: m.v(0.0, -0.5, -0.86).norm(), n: m.v(-0.92, -0.30, 0.17).norm(), e: m.v(0.40, -0.46, 0.22), curl: 0.45, thumb: 0.4, spread: 0.1 }
 }
 /// A hand closed round the flask, thumb up.
 priv fn clasp(q: hands.Pose, k: f32) -> hands.Pose {
@@ -508,13 +523,15 @@ pub fn draw(h: u64, mut out: [f32]) {
     if g.title < 0.0 && (g.b.on || g.b.st == play.Move.Won) { g.rig.wear(g.b, c, mut g.dyn, mut g.folk) }
     let l = g.la
     let r = g.ra
-    if g.handed > 0.0 && g.handed < TAKEN { crowd.flask(mut g.dyn, held(c, r)) } else if g.handed == 0.0 && g.title < 0.0 && g.stow < 0.98 && g.b.on {
-        // in the fist it lies along the fist; let go of, it drops to the hip
-        let n = r.n.mad(r.f, -r.n.dot(r.f)).norm()
-        let x = n.cross(r.f).norm()
+    if g.handed > 0.0 && g.handed < TAKEN { crowd.flask(mut g.dyn, held(c, r)) } else if g.handed == 0.0 && g.title < 0.0 && g.slip < 0.98 && g.b.on {
+        // in the fist it lies along the fist; let go of, it falls from where it was, the strap taking it to the hip
+        let q = if g.let_go { g.last } else { r }
+        let n = q.n.mad(q.f, -q.n.dot(q.f)).norm()
+        let x = n.cross(q.f).norm()
         if x.dot(m.v(c.r.y, c.u.y, c.n.y)) < 0.0 { x = x.mul(-1.0) }
-        let e = std.f32.smoothstep(0.0, 1.0, g.stow)
-        let p = r.p.mad(r.f, 0.084).mad(n, 0.041).mad(x, 0.012).lerp(m.v(0.30, -0.80, 0.02), e)
+        let e = 1.0 - g.slip
+        let h = q.p.mad(q.f, 0.084).mad(n, 0.041).mad(x, 0.012)
+        let p = h.lerp(hip(), 1.0 - e * e)
         let u = c.dir(x)
         let rr = c.dir(n.mul(-1.0))
         crowd.strapped(mut g.dyn, mesh.Fr { o: c.at(p.x, p.y, p.z), r: rr, u, n: rr.cross(u) }, std.f32.sin(g.clock * 9.0))

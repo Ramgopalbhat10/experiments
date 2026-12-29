@@ -266,6 +266,8 @@ pub fn Mesh.cbox(mut me: Mesh, f: Fr, x0: f32, x1: f32, y0: f32, y1: f32, z0: f3
     me.quad(f.at(x1, y0, z1 - c), f.n.mul(z0 - z1 + 2.0 * c), f.u.mul(t - y0), k)
     me.quad(f.at(x0, y0, z0 + c), f.n.mul(z1 - z0 - 2.0 * c), f.u.mul(t - y0), k)
     me.quad(f.at(x0 + c, y1, z1 - c), f.r.mul(x1 - x0 - 2.0 * c), f.n.mul(z0 - z1 + 2.0 * c), kt)
+    // what is held up off the floor can be seen from below
+    if y0 > 0.15 { me.quad(f.at(x0, y0, z0), f.r.mul(x1 - x0), f.n.mul(z1 - z0), Mat { g0: k.g0, g1: k.g0, ..k }) }
     let up = f.u
     me.strip(f.at(x0 + c, t, z1), f.at(x1 - c, t, z1), f.at(x1 - c, y1, z1 - c), f.at(x0 + c, y1, z1 - c), f.n.add(up).norm(), k)
     me.strip(f.at(x1 - c, t, z0), f.at(x0 + c, t, z0), f.at(x0 + c, y1, z0 + c), f.at(x1 - c, y1, z0 + c), up.sub(f.n).norm(), k)
@@ -413,6 +415,35 @@ pub fn Mesh.bar(mut me: Mesh, a: m.V3, b: m.V3, r: f32, seg: u32, k: Mat) {
             me.vl(o.add(q), w, q.dot(s), q.dot(n), k, if end == 0 { k.g0 } else { k.g1 })
         }
         for i in 0..seg { if end == 0 { me.tri(c, c + 1 + i, c + 2 + i, k) } else { me.tri(c, c + 2 + i, c + 1 + i, k) } }
+    }
+}
+/// A scaffold tube, open at both ends: the cut rim, and the dark a little way in.
+pub fn Mesh.tube(mut me: Mesh, a: m.V3, b: m.V3, r: f32, seg: u32, k: Mat) {
+    me.rod(a, b, r, r, seg, k)
+    let u = b.sub(a).norm()
+    let t = if u.y.abs() > 0.9 { m.v(1.0, 0.0, 0.0) } else { m.v(0.0, 1.0, 0.0) }
+    let s = u.cross(t).norm()
+    let n = s.cross(u)
+    let dark = Mat { tint: m.hex(0x17140f), wear: 0, flags: 0, ..k }
+    for end in 0..2u32 {
+        let o = if end == 0 { a } else { b }
+        let w = if end == 0 { u.mul(-1.0) } else { u }
+        let c = me.v.len().to_u32()
+        for i in 0..=seg {
+            let g = i.to_f32() / seg.to_f32() * std.f32.TAU
+            let d = s.mul(std.f32.cos(g)).mad(n, std.f32.sin(g))
+            me.vl(o.mad(d, r), w, i.to_f32() * 0.01, 0.0, k, 0.2)
+            me.vl(o.mad(d, r * 0.84), w, i.to_f32() * 0.01, 0.004, k, 0.2)
+            me.vl(o.mad(d, r * 0.84).mad(w, -0.0004), w, i.to_f32() * 0.01, 0.0, dark, 0.8)
+        }
+        let z = me.vl(o.mad(w, -0.0004), w, 0.0, 0.0, dark, 0.8)
+        for i in 0..seg { let q = c + i * 3
+            if end == 0 { me.tri(q, q + 3, q + 1, k)
+                me.tri(q + 3, q + 4, q + 1, k)
+                me.tri(z, q + 2, q + 5, dark) }
+            else { me.tri(q, q + 1, q + 3, k)
+                me.tri(q + 3, q + 1, q + 4, k)
+                me.tri(z, q + 5, q + 2, dark) } }
     }
 }
 /// Sagging wire from a to b, a flat ribbon pair is too thin to matter so it is a 3-sided rod.

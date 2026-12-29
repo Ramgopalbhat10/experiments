@@ -327,7 +327,7 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
     for i in 0..5u32 { let who = folk.someone(mut r, 0.0)
         see(mut v, mut r, who, [crowd.WAIT, crowd.TEXT, crowd.CALL][(i % 3).to_u64()], m.v(27.6, 0.18, -297.8 - 1.1 * i.to_f32()), m.v(20.0, 1.0, -320.0)) }
     // those who have got out to see what it is
-    for i in 0..6u64 { see(mut v, mut r, [folk.SHIRT, folk.POLO, folk.KAMEEZ2, folk.OLD, folk.TEE, folk.JEANS][i], [crowd.CALL, crowd.WAIT, crowd.TEXT, crowd.WAIT, crowd.CALL, crowd.FILM][i], m.v([16.2f32, 22.5, 22.6, 16.1, 22.7, 16.2][i], 0.0, [-353.0f32, -354.6, -363.0, -371.0, -379.0, -386.0][i]), m.v(19.6, 1.2, -343.0)) }
+    for i in 0..6u64 { see(mut v, mut r, [folk.SHIRT, folk.POLO, folk.KAMEEZ2, folk.OLD, folk.TEE, folk.JEANS][i], [crowd.CALL, crowd.TEXT, crowd.CALL, crowd.WAIT, crowd.TEXT, crowd.FILM][i], m.v([16.2f32, 22.5, 22.6, 16.1, 22.7, 16.2][i], 0.0, [-353.0f32, -354.6, -363.0, -371.0, -379.0, -386.0][i]), m.v(19.6, 1.2, -343.0)) }
     // the conductor and his passengers beside the bus
     see(mut v, mut r, folk.OLD, crowd.CALL, m.v(11.0, -0.4, -309.8), m.v(12.0, 1.0, -316.0))
     // tea under the awning

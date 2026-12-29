@@ -27,7 +27,14 @@ for f in meta['figures']:
     cm = Image.open(f'{d}/{n}_c.png').convert('RGBA')
     if n == 'runner':     # his jeans: dark indigo, not faded blue
         q = np.array(cm).astype(float)/255; h, w = q.shape[:2]; y, x = np.mgrid[:h, :w]; den = ((x/w > .31) & (x/w < .79) & (y/h < .675) & (q[..., 0] < q[..., 2]*1.05))[..., None]; g = q[..., :3].mean(-1, keepdims=True)
-        q[..., :3] = np.where(den, (q[..., :3]*.55+g*.45)*[.50, .56, .74], q[..., :3]); cm = Image.fromarray((q*255+.5).astype(np.uint8), 'RGBA')
+        from scipy import ndimage as nd
+        back = nd.binary_dilation((q[..., 0] > .55) & (q[..., 2] < .35) & (q[..., 0]-q[..., 2] > .45) & (x/w > .31), iterations=3)     # the orange card behind the trousers' picture must not show along their seams
+        near = nd.distance_transform_edt(back, return_distances=False, return_indices=True); q = q[near[0], near[1]]; den = den[near[0], near[1]]; g = q[..., :3].mean(-1, keepdims=True)
+        q[..., :3] = np.where(den, (q[..., :3]*.55+g*.45)*[.50, .56, .74], q[..., :3])
+        # shoes that have run over roofs: greyed, scuffed, darker in patches
+        rs = np.random.RandomState(4); no = sum(nd.zoom(rs.rand(int(h/s)+2, int(w/s)+2), s, order=1)[:h, :w]*a for s, a in ((64, .30), (24, .28), (9, .24), (3, .18)))
+        shoe = ((x/w > .826) & (y/h < .135) | (x/w > .97) & (y/h < .30) | (x/w < .245) & (y/h > .853) & (y/h < .92) | (x/w > .36) & (x/w < .67) & (y/h > .86) & (y/h < .90) | (x/w > .90) & (x/w < .955) & (y/h > .57) & (y/h < .66)) & (q[..., :3].min(-1) > .55) & (np.ptp(q[..., :3], axis=-1) < .14)
+        dirt = np.clip((no-.44)/.22, 0, 1)[..., None]; q[..., :3] = np.where(shoe[..., None], q[..., :3]*(np.array([.86, .845, .81])*(1-dirt)+np.array([.60, .54, .46])*dirt), q[..., :3]); cm = Image.fromarray((q*255+.5).astype(np.uint8), 'RGBA')
     put(len(L)+i, cm, Image.fromarray(nm))
 for q in (0, 1): put(len(L)+meta['arms']+q, Image.open(f'{folk}/arm{q}_c.png'), Image.open(f'{folk}/arm{q}_n.png'))
 for j in jobs: j.result()

@@ -113,7 +113,7 @@ pub fn route(mut w: kit.World) {
     pool(mut w, l)
     city.mumty(mut w, put(l, -33.6, -47.0), 3.4, 4.6, 2.7, st[1], 3)
     parts.platform(mut w, put(l, -40.8, -38.2), 10.6, 1.2, 1.08, conc)
-    for i in 0..5u32 { heater(mut w, put(l, -45.0 + 2.1 * i.to_f32(), -38.4).moved(0.0, 1.32, 0.0)) }
+    for i in 0..5u32 { heater(mut w, put(l, -45.0 + 2.1 * i.to_f32(), -38.30).moved(0.0, 1.32, 0.0)) }
     w.block(put(l, -48.6, -38.2), -2.4, 2.4, 0.0, 2.2, -0.12, 0.12, st[1].wall, kit.STONE)
     parts.plinth(mut w, put(l, -40.4, -44.2), -4.6, 4.6, 0.74, -0.5, 0.5)
     for i in 0..7u32 { w.plant(put(l, -44.6 + 0.92 * i.to_f32() + (if i > 2 { 2.2 } else { 0.0 }), -44.2).moved(0.0, 0.74, 0.0), 0.75 + 0.1 * (i % 3).to_f32()) }
@@ -318,17 +318,36 @@ fn pool(mut w: kit.World, l: city.Lot) {
 }
 /// Rooftop water heater: a sloping collector of glass tubes and the tank at its head. One on every second roof here.
 pub fn heater(mut w: kit.World, f: mesh.Fr) {
-    let k = kit.metal(0xc8ccd0)
-    let u = m.v(0.0, 0.62, 0.0).mad(f.n, -0.95)
-    for i in 0..12u32 { let x = -0.72 + 0.13 * i.to_f32()
-        w.me.rod(f.at(x, 0.10, 0.75), f.at(x, 0.10, 0.75).add(u.mul(1.45)), 0.026, 0.026, 6, kit.plain(0x1c2430, mesh.GLOSS)) }
-    w.me.rod(f.at(-0.95, 1.10, -0.70), f.at(0.95, 1.10, -0.70), 0.21, 0.21, 16, k)
-    for s in [-1.0f32, 1.0] {
-        w.me.lathe(mesh.Fr { o: f.at(0.95 * s, 1.10, -0.70), r: f.n, u: f.r.mul(s), n: f.u }, [0.21, 0.0, 0.14, 0.03, 0.0, 0.035], 14, kit.metal(0x2a5a9a))
-        w.me.rod(f.at(0.8 * s, 0.0, 0.8), f.at(0.8 * s, 1.0, -0.62), 0.018, 0.018, 5, k)
-        w.me.rod(f.at(0.8 * s, 0.0, -0.75), f.at(0.8 * s, 0.95, -0.70), 0.018, 0.018, 5, k)
+    let k = kit.plain(0xc4c6c4, mesh.GLOSS)
+    let glass = kit.plain(0x141a26, mesh.GLOSS)
+    let near = if w.far { 6u32 } else { 12u32 }
+    // the tubes: closed at the bottom, where the glass is silvered, and pushed into the drum at the top
+    let u = m.v(0.0, 0.90, 0.0).mad(f.n, -0.98)
+    for i in 0..12u32 {
+        let a = f.at(-0.715 + 0.13 * i.to_f32(), 0.12, 0.64)
+        w.me.bar(a, a.add(u.mul(0.075)), 0.0285, near, kit.metal(0xb4b8bc))
+        w.me.rod(a.add(u.mul(0.075)), a.add(u), 0.029, 0.029, near, glass)
+        if !w.far { w.me.rod(a.add(u.mul(0.80)), a.add(u.mul(0.87)), 0.037, 0.037, 10, kit.plain(0x1a1a1b, 0)) }
     }
-    w.me.rod(f.at(0.95, 1.05, -0.8), f.at(1.15, 0.0, -0.8), 0.014, 0.014, 5, kit.plain(0xe8e6e0, mesh.GLOSS))
+    // the rail they stand in, and one halfway up
+    w.me.box(f, -0.84, 0.84, 0.045, 0.125, 0.615, 0.70, k, mesh.ALL)
+    let c = f.at(0.0, 0.12, 0.64).add(u.mul(0.42))
+    w.me.bar(c.mad(f.r, -0.82).mad(f.u, -0.045), c.mad(f.r, 0.82).mad(f.u, -0.045), 0.014, 8, k)
+    // the drum
+    w.me.rod(f.at(-0.95, 1.10, -0.42), f.at(0.95, 1.10, -0.42), 0.21, 0.21, if w.far { 12 } else { 28 }, kit.metal(0xc8ccd0))
+    for s in [-1.0f32, 1.0] {
+        w.me.lathe(mesh.Fr { o: f.at(0.93 * s, 1.10, -0.42), r: f.n, u: f.r.mul(s), n: f.u }, [0.216, -0.02, 0.216, 0.03, 0.14, 0.055, 0.0, 0.06], if w.far { 12 } else { 28 }, kit.plain(0x2a5a9a, mesh.GLOSS))
+        // side frame: a sloping rail, an upright under the drum, a tie along the floor
+        w.me.bar(f.at(0.80 * s, 0.02, 0.69), f.at(0.80 * s, 0.93, -0.30), 0.018, 8, k)
+        w.me.bar(f.at(0.80 * s, 0.0, -0.44), f.at(0.80 * s, 0.92, -0.44), 0.018, 8, k)
+        w.me.bar(f.at(0.80 * s, 0.03, 0.68), f.at(0.80 * s, 0.03, -0.44), 0.014, 8, k)
+        w.me.bar(f.at(0.80 * s, 0.10, -0.46), f.at(-0.80 * s, 0.86, -0.46), 0.010, 6, k)
+        w.me.box(f, 0.80 * s - 0.05, 0.80 * s + 0.05, 0.0, 0.012, -0.49, -0.39, k, mesh.ALL)
+    }
+    // cold water in at the bottom, hot out at the side, both on to the next one
+    let white = kit.plain(0xdedcd4, mesh.GLOSS)
+    w.me.bar(f.at(0.90, 0.93, -0.40), f.at(0.90, 0.06, -0.34), 0.013, 8, white)
+    w.me.bar(f.at(-1.06, 0.06, -0.34), f.at(1.06, 0.06, -0.34), 0.017, 8, white)
 }
 /// Concrete frame of an unfinished building: `fh` a floor, columns about every six metres.
 pub fn frame(mut w: kit.World, l: city.Lot, y0: f32, y1: f32, brick: u32, fh: f32, lod: u32, mut r: m.Rng) {
@@ -397,7 +416,7 @@ fn unfinished(mut w: kit.World, l: city.Lot, raw: mesh.Mat, mut r: m.Rng) {
     parts.vault(mut w, put(l, -40.4, -75.6), 7.2, 0.88, 0.22, raw)
     cement(mut w, put(l, -36.0, -77.6), 5, mut r)
     cement(mut w, put(l, -52.0, -76.0), 7, mut r)
-    w.folk.thing(mut w.me, folk.SAND, put(l, -56.0, -72.0).moved(0.0, -0.15, 0.0), 1.0, 0xe8c8a0, 0, 0.0, 0.0)
+    pile(mut w, folk.SAND, put(l, -56.0, -72.0).moved(0.0, -0.15, 0.0), 1.0, 0xe8c8a0)
     w.folk.thing(mut w.me, folk.RUBBLE, put(l, -31.4, -76.8).moved(0.0, -0.08, 0.0), 0.8, 0xffffff, 0, 0.0, 0.0)
     metro.drum(mut w, put(l, -47.6, -77.4), 0x2c62a4)
     metro.drum(mut w, put(l, -48.3, -77.0), 0xb8402c)
@@ -414,10 +433,17 @@ pub fn bricks(mut w: kit.World, f: mesh.Fr, wid: f32, h: f32, deep: f32, mut r: 
 }
 /// Bags of cement, laid crosswise.
 pub fn cement(mut w: kit.World, f: mesh.Fr, high: u32, mut r: m.Rng) {
-    for j in 0..high { for i in 0..2u32 { for q in 0..2u32 {
-        let g = f.moved((i.to_f32() - 0.5) * 0.64, 0.135 * j.to_f32(), (q.to_f32() - 0.5) * 0.42).rot(r.r(-0.08, 0.08))
-        w.me.cbox(g, -0.31, 0.31, 0.0, 0.14, -0.20, 0.20, 0.05, mesh.Mat { wear: 60, reveal: kit.DIRTY, scale: 1.2, ..kit.mat(kit.LINEN, [0xc8c4b4u32, 0xd4d0c0, 0xb8b8ac][r.n(3).to_u64()]) })
-    } } }
+    // four lie along it, the next three across, each pressed a little into those below
+    for j in 0..high {
+        let y = 0.135 * j.to_f32()
+        if j % 2 == 0 { for i in 0..4u32 {
+            let g = f.moved(((i % 2).to_f32() - 0.5) * 0.63 + r.r(-0.015, 0.015), y, ((i / 2).to_f32() - 0.5) * 0.415 + r.r(-0.012, 0.012))
+            w.prop(2, g.rot(1.5708 + r.r(-0.06, 0.06) + (if r.chance(0.5) { std.f32.PI } else { 0.0 })), 0.9, [0xffffffu32, 0xf2eee6, 0xe8e2d8][r.n(3).to_u64()])
+        } } else { for i in 0..3u32 {
+            let g = f.moved((i.to_f32() - 1.0) * 0.415 + r.r(-0.012, 0.012), y, r.r(-0.06, 0.06))
+            w.prop(2, g.rot(r.r(-0.07, 0.07) + (if r.chance(0.5) { std.f32.PI } else { 0.0 })), 0.9, [0xffffffu32, 0xf2eee6, 0xe8e2d8][r.n(3).to_u64()])
+        } }
+    }
     w.solid(f, -0.63, 0.63, 0.0, 0.135 * high.to_f32(), -0.42, 0.42, kit.SOFT)
 }
 /// An advertisement on a steel frame, `wid` long from `p` towards `d`; it is seen from its right.
@@ -541,7 +567,7 @@ fn works(mut w: kit.World, mut r: m.Rng) {
     road.sheets(mut w, m.v(30.3, 0.0, -431.6), m.v(30.3, 0.0, -600.0), mut r)
     container(mut w, mesh.Fr.yaw(m.v(19.4, 0.0, -441.6), 0.0))
     metro.scaffold(mut w, 17.0, 21.6, -448.7, -445.4, 0.0, 4.7, false, mut r)
-    w.folk.thing(mut w.me, folk.SAND, mesh.Fr.yaw(m.v(26.4, -0.24, -438.0), 0.4), 1.6, 0xe8c8a0, 0, 0.0, 0.0)
+    pile(mut w, folk.SAND, mesh.Fr.yaw(m.v(26.4, -0.24, -438.0), 0.4), 1.6, 0xe8c8a0)
     w.folk.thing(mut w.me, folk.RUBBLE, mesh.Fr.yaw(m.v(24.0, -0.12, -445.6), 1.4), 1.2, 0xffffff, 0, 0.0, 0.0)
     bricks(mut w, mesh.Fr.yaw(m.v(16.6, 0.0, -436.0), 1.57), 2.2, 1.1, 1.0, mut r)
     cement(mut w, mesh.Fr.yaw(m.v(24.6, 0.0, -442.0), 0.2), 7, mut r)
@@ -569,6 +595,22 @@ fn gantry(mut w: kit.World, k: mesh.Mat) {
     w.me.cbox(f, -1.2, 1.2, 6.9, 7.8, 10.5, 12.6, 0.03, mesh.Mat { wear: 80, reveal: kit.RUST, ..kit.metal(0xd8a828) })
     for x in [2.3f32, 3.2] { w.me.rod(f.at(x, 6.6, 11.2), f.at(x, 0.42, 11.2), 0.012, 0.012, 5, kit.plain(0x3a3c3e, mesh.GLOSS)) }
 }
+/// A scanned heap whose rim is bent down under the ground, so that it runs out in a clean line and not in the teeth of its cut.
+fn pile(mut w: kit.World, fig: u32, f: mesh.Fr, size: f32, tint: u32) {
+    let n = w.me.v.len()
+    w.folk.thing(mut w.me, fig, f, size, tint, 0, 0.0, 0.0)
+    let far = 0.0f32
+    for i in n..w.me.v.len() {
+        let x = w.me.v[i].x - f.o.x
+        let z = w.me.v[i].z - f.o.z
+        far = far.max((x * x + z * z).sqrt()) }
+    for i in n..w.me.v.len() { let v = w.me.v[i]
+        let x = v.x - f.o.x
+        let z = v.z - f.o.z
+        let t = std.f32.smoothstep(0.62, 0.92, (x * x + z * z).sqrt() / far)
+        v.y = v.y - t * 0.22 * size
+        w.me.v[i] = v }
+}
 /// A shipping container made over into the site's store: ribbed sides, doors, 2.6 m high.
 fn container(mut w: kit.World, f: mesh.Fr) {
     let k = mesh.Mat { wear: 120, reveal: kit.RUST, g0: 0.5, g1: 0.5, ..kit.mat(kit.TIN, 0xb0522c) }
@@ -585,11 +627,35 @@ fn container(mut w: kit.World, f: mesh.Fr) {
         for e in [-1.0f32, 1.0] { w.me.box(g, e * (a - 0.06) - 0.06, e * (a - 0.06) + 0.06, 0.0, 2.6, d - 0.10, d, s, mesh.ALL) }
     }
     w.me.box(f, -hx + 0.02, hx - 0.02, 2.54, 2.575, -hz + 0.02, hz - 0.02, mesh.Mat { wear: 170, reveal: kit.RUST, ..kit.mat(kit.TIN, 0xa85a3a) }, mesh.PY)
-    for x in [-0.55f32, -0.18, 0.18, 0.55] { let z = kit.plain(0x82807a, 0)      // the doors' locking bars, their cams and their guides
-        w.me.bar(f.at(x, 0.10, hz + 0.03), f.at(x, 2.50, hz + 0.03), 0.017, 10, z)
-        for y in [0.07f32, 2.47] { w.me.box(f, x - 0.035, x + 0.035, y, y + 0.06, hz, hz + 0.055, z, mesh.ALL) }
-        for y in [0.70f32, 1.30, 1.90] { w.me.box(f, x - 0.045, x + 0.045, y, y + 0.045, hz - 0.02, hz + 0.051, z, mesh.ALL) }
-        w.me.box(f, if x < 0.0 { x - 0.02 } else { x - 0.30 }, if x < 0.0 { x + 0.30 } else { x + 0.02 }, 1.06, 1.10, hz + 0.046, hz + 0.060, z, mesh.ALL) }
+    // the doors: the seam between them with its rubber, the hinges, the locking bars in their guides and cams
+    let zinc = kit.plain(0x82807a, 0)
+    let black = kit.plain(0x1c1b1a, 0)
+    for e in [-1.0f32, 1.0] {
+        w.me.cbox(f, e * 0.034 - 0.024, e * 0.034 + 0.024, 0.16, 2.46, hz - 0.05, hz + 0.002, 0.004, s)     // the leaf's own edge, and the two lips of rubber that meet over the gap
+        w.me.rod(f.at(e * 0.0062, 0.165, hz + 0.001), f.at(e * 0.0062, 2.455, hz + 0.001), 0.0062, 0.0062, 8, black)
+        w.me.box(f, e * 0.012 - 0.006, e * 0.012 + 0.006, 0.16, 2.46, hz - 0.01, hz + 0.0035, black, mesh.ALL) }
+    for e in [-1.0f32, 1.0] { for y in [0.42f32, 0.98, 1.54, 2.10] {
+        w.me.cbox(f, e * (hx - 0.10) - 0.075, e * (hx - 0.10) + 0.075, y - 0.03, y + 0.03, hz - 0.01, hz + 0.014, 0.005, s)
+        w.me.bar(f.at(e * (hx - 0.022), y - 0.06, hz + 0.012), f.at(e * (hx - 0.022), y + 0.06, hz + 0.012), 0.014, 8, zinc) } }
+    for x in [-0.55f32, -0.18, 0.18, 0.55] {
+        let c = hz + 0.034
+        w.me.bar(f.at(x, 0.075, c), f.at(x, 2.535, c), 0.0165, 12, zinc)
+        for y in [0.075f32, 2.525] {        // the cam at each end and the keeper on the frame that it bites in
+            w.me.cbox(f, x - 0.050, x + 0.050, y - 0.030, y + 0.030, hz - 0.01, hz + 0.012, 0.004, s)
+            w.me.bar(f.at(x, y - 0.020, c), f.at(x, y + 0.020, c), 0.026, 12, zinc)
+            for e in [-1.0f32, 1.0] { w.me.cbox(f, x + e * 0.036 - 0.007, x + e * 0.036 + 0.007, y - 0.024, y + 0.024, hz + 0.008, hz + 0.046, 0.003, s) } }
+        for y in [0.70f32, 1.30, 1.90] {    // a strap round the bar, bolted to the door
+            w.me.cbox(f, x - 0.055, x + 0.055, y - 0.021, y + 0.021, hz - 0.02, hz + 0.012, 0.004, s)
+            w.me.bar(f.at(x, y - 0.019, c), f.at(x, y + 0.019, c), 0.0235, 12, s)
+            for e in [-1.0f32, 1.0] { w.me.bar(f.at(x + e * 0.040, y, hz + 0.010), f.at(x + e * 0.040, y, hz + 0.020), 0.0085, 6, zinc) } }
+        let e = if x < 0.0 { 1.0f32 } else { -1.0 }     // the handle, on its hub, and the catch that holds it
+        w.me.bar(f.at(x, 1.055, c), f.at(x, 1.105, c), 0.0245, 12, zinc)
+        w.me.cbox(f, (x + e * 0.02).min(x + e * 0.30), (x + e * 0.02).max(x + e * 0.30), 1.066, 1.094, c + 0.008, c + 0.018, 0.004, zinc)
+        w.me.cbox(f, x + e * 0.26 - 0.022, x + e * 0.26 + 0.022, 1.050, 1.110, hz - 0.02, c + 0.006, 0.005, s) }
+    // the castings at the corners, with the holes that the crane takes hold of
+    for e in [-1.0f32, 1.0] { for y in [0.0f32, 2.482] {
+        w.me.cbox(f, e * (hx - 0.079) - 0.085, e * (hx - 0.079) + 0.085, y - 0.002, y + 0.120, hz - 0.16, hz + 0.006, 0.006, s)
+        w.me.cbox(f, e * (hx - 0.079) - 0.040, e * (hx - 0.079) + 0.040, y + 0.030, y + 0.088, hz - 0.01, hz + 0.0075, 0.001, black) } }
     w.solid(f, -hx, hx, 0.0, 2.58, -hz, hz, kit.SHEET)
 }
 

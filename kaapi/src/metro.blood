@@ -3,6 +3,7 @@ namespace metro
 
 pub const FLOOR: f32 = 11.9         // where the runner's feet are between the webs
 pub const WEB: f32 = 1.2            // and how high those stand
+const LOOP: [f32; 14] = [0.0, 0.0, 0.0, 0.075, 0.016, 0.106, 0.05, 0.12, 0.084, 0.106, 0.10, 0.075, 0.10, 0.0]     // the bend of a lifting eye, along and up
 const SOFFIT: f32 = 11.15
 pub const LINE: f32 = 2.85          // each track this far from the middle of the two
 pub const MID: f32 = -6.0           // the finished viaduct's middle
@@ -74,8 +75,13 @@ fn girder(mut w: kit.World, f: mesh.Fr, len: f32, fresh: bool, mut r: m.Rng) {
             w.me.rod(f.at(x, 0.0, z), f.at(x + r.r(-0.02, 0.02), 0.13, z + r.r(-0.02, 0.02)), 0.007, 0.007, 4, bar())
         }
     }
-    for s in [-1.0f32, 1.0] { for t in [0.2f32, 0.8] { w.me.rod(f.at(2.43 * s, WEB, -len * t), f.at(2.43 * s, WEB + 0.10, -len * t - 0.05), 0.012, 0.012, 5, bar())
-        w.me.rod(f.at(2.43 * s, WEB + 0.10, -len * t - 0.05), f.at(2.43 * s, WEB, -len * t - 0.10), 0.012, 0.012, 5, bar()) } }
+    for s in [-1.0f32, 1.0] { for t in [0.2f32, 0.8] {
+        let e = f.at(2.43 * s, WEB - 0.01, -len * t)
+        for i in 0..6u64 {
+            let a = e.mad(f.n, -LOOP[i * 2]).mad(f.u, LOOP[i * 2 + 1])
+            w.me.rod(a, e.mad(f.n, -LOOP[i * 2 + 2]).mad(f.u, LOOP[i * 2 + 3]), 0.011, 0.011, 8, bar())
+        }
+    } }
     // to stand on: cut into short lengths, because it may lie askew
     let skew = f.n.x.abs() > 0.001
     let m0 = if skew { (len / 1.5).ceil() } else { 1.0 }
@@ -210,25 +216,25 @@ pub fn scaffold(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y0: f32, y
         let x = x0 + bx * i.to_f32()
         let z = z0 + bz * j.to_f32()
         let edge = i == 0 || i == nx.to_u32()
-        w.me.bar(m.v(x, y0, z), m.v(x, if edge { up } else { y - 0.05 }, z), 0.024, 10, t)
+        w.me.tube(m.v(x, y0, z), m.v(x, if edge { up } else { y - 0.05 }, z), 0.0242, 18, t)
         w.me.box(mesh.Fr.yaw(m.v(x, y0, z), 0.0), -0.07, 0.07, 0.0, 0.01, -0.07, 0.07, t, mesh.PY | mesh.SIDES)
     } }
     let lev = ((y - y0) / 1.9).round().max(1.0)
     for l in 0..lev.to_u32() {
         let h = y0 + (y - y0) * (l.to_f32() + 1.0) / lev - 0.07
         for j in 0..=nz.to_u32() { let z = z0 + bz * j.to_f32()
-            w.me.bar(m.v(x0 - 0.15, h, z), m.v(x1 + 0.15, h, z), 0.024, 10, t) }
+            w.me.tube(m.v(x0 - 0.15, h, z), m.v(x1 + 0.15, h, z), 0.0242, 18, t) }
         for i in 0..=nx.to_u32() { let x = x0 + bx * i.to_f32()
-            w.me.bar(m.v(x, h - 0.06, z0 - 0.15), m.v(x, h - 0.06, z1 + 0.15), 0.024, 10, t) }
+            w.me.tube(m.v(x, h - 0.06, z0 - 0.15), m.v(x, h - 0.06, z1 + 0.15), 0.0242, 18, t) }
         // a coupler where the tubes cross
         for i in 0..=nx.to_u32() { for j in 0..=nz.to_u32() { let x = x0 + bx * i.to_f32()
             let z = z0 + bz * j.to_f32()
-            w.me.bar(m.v(x, h - 0.105, z), m.v(x, h + 0.035, z), 0.033, 8, steel(0x6a625a))
-            w.me.bar(m.v(x - 0.045, h, z + 0.004), m.v(x + 0.045, h, z + 0.004), 0.034, 8, steel(0x6a625a)) } }
+            w.me.bar(m.v(x, h - 0.105, z), m.v(x, h + 0.035, z), 0.0305, 16, steel(0x6a625a))
+            w.me.bar(m.v(x - 0.045, h, z + 0.004), m.v(x + 0.045, h, z + 0.004), 0.0310, 16, steel(0x6a625a)) } }
         // braces across the outside bays
         for i in 0..nx.to_u32() { let x = x0 + bx * i.to_f32()
             let lo = h - (y - y0) / lev
-            for z in [z0 - 0.05, z1 + 0.05] { if (i + l) % 2 == 0 { w.me.bar(m.v(x, lo, z), m.v(x + bx, h, z), 0.022, 10, t) } else { w.me.bar(m.v(x + bx, lo, z), m.v(x, h, z), 0.022, 10, t) } } }
+            for z in [z0 - 0.05, z1 + 0.05] { if (i + l) % 2 == 0 { w.me.tube(m.v(x, lo, z), m.v(x + bx, h, z), 0.022, 14, t) } else { w.me.tube(m.v(x + bx, lo, z), m.v(x, h, z), 0.022, 14, t) } } }
     }
     let nb = ((x1 - x0 + 0.3) / 0.26).round().max(1.0)
     let b = (x1 - x0 + 0.3) / nb
