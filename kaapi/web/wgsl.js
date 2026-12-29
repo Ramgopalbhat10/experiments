@@ -129,7 +129,7 @@ fn mid(h: vec3f, k: vec3f, a: vec3f, y: f32) -> vec3f { if(y > k.y){ return mix(
 fn strandAt(g: u32, i: i32, k: f32) -> vec3f { var a = vec3f(0.); if(i > 0){ a = R(g+u32(i)-1u).xyz; } return mix(a, R(g+u32(i)).xyz, k); }
 fn pose(v: Skin) -> In {
   row = v.row; let a = R(0u); let u = u32(v.uv.x); let layer = u32(a.x); let q = v.n.xyz; var p: vec3f; var n: vec3f; let lm = vec2f(1.);
-  if(a.z < .5){ let b = bone(v.id & 7u); p = on(b, v.p); n = dir(b, q); return In(p, vec4f(normalize(n), 0.), v.uv, lm, vec4f(R(1u).rgb, select(0., 1., u >= 8u)), (layer+select(0u, (u>>3u)&1u, u >= 8u)) | (64u<<24u) | (((u>>4u)&1u)*(255u<<16u))); }
+  if(a.z < .5){ let b = bone(v.id & 7u); p = on(b, v.p); n = dir(b, q); return In(p, vec4f(normalize(n), 0.), v.uv, lm, vec4f(R(1u).rgb, select(0., 1., u >= 8u)), (layer+((u>>3u)&1u)+2u*((u>>5u)&1u)) | (64u<<24u) | (((u>>4u)&1u)*(255u<<16u))); }
   if(u >= 16u){ // hair: fixed to the head at the root, and carried further down by two guide strands that src/hair.blood swings
     let hd = bone(v.id & 63u); p = on(hd, v.p); n = dir(hd, q); if(a.z > 1.5){ let x = min(v.w.y,1.)*7.; let i = min(i32(x), 6); let k = x-f32(i);
       p += mix(strandAt(181u+((v.id>>6u)&31u)*7u, i, k), strandAt(181u+((v.id>>11u)&31u)*7u, i, k), v.w.x); }

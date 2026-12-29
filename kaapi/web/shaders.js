@@ -86,7 +86,7 @@ vec3 mid(vec3 h, vec3 k, vec3 a, float y){ return y > k.y ? mix(h, k, (h.y-y)/(h
 void pose(){
   aUv = iUv; aLm = iLm; aCol = iCol; aMat = iMat; aP = iP; aN = iN; if(uAt < 0) return;
   aLm = vec2(1.); vec4 a = R(0); uint u = uint(iUv.x), layer = uint(a.x); vec3 p, n, q = iN.xyz;
-  if(a.z < .5){ Bone b = bone(iId & 7u); p = at(b, iP); n = dir(b, q); aCol = vec4(R(1).rgb, u >= 8u ? 1. : 0.); aMat = (layer+(u >= 8u ? (u>>3)&1u : 0u)) | (64u<<24) | (((u>>4)&1u)*(255u<<16)); aP = p; aN = vec4(normalize(n), 0.); return; }
+  if(a.z < .5){ Bone b = bone(iId & 7u); p = at(b, iP); n = dir(b, q); aCol = vec4(R(1).rgb, u >= 8u ? 1. : 0.); aMat = (layer+((u>>3)&1u)+2u*((u>>5)&1u)) | (64u<<24) | (((u>>4)&1u)*(255u<<16)); aP = p; aN = vec4(normalize(n), 0.); return; }
   if(u >= 16u){ // hair: fixed to the head at the root, and carried further down by two guide strands that src/hair.blood swings
     Bone hd = bone(iId & 63u); p = at(hd, iP); n = dir(hd, q); if(a.z > 1.5){ float x = min(iW.y,1.)*7.; int i = min(int(x), 6), g = 181+int((iId>>6)&31u)*7, h = 181+int((iId>>11)&31u)*7; float k = x-float(i);
       p += mix(mix(i == 0 ? vec3(0.) : R(g+i-1).xyz, R(g+i).xyz, k), mix(i == 0 ? vec3(0.) : R(h+i-1).xyz, R(h+i).xyz, k), iW.x); }

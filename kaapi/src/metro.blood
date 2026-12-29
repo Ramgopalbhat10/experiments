@@ -272,7 +272,7 @@ pub fn reel(mut w: kit.World, f: mesh.Fr, rad: f32, wid: f32) {
         q.push(y + 0.022) }
     q.push(rad * 0.74)
     q.push(wid - 0.055)
-    w.me.lathe(ax, q, 28, kit.plain(0x17181b, mesh.GLOSS))
+    w.me.lathe(ax, q, 28, mesh.Mat { wear: 40, reveal: kit.DIRTY, ..kit.mat(kit.SMOOTH, 0x1c1c1e) })
     for s in [-0.02f32, 1.0] { for i in 0..6u32 { let a = i.to_f32() * 1.0472
         w.me.rod(ax.at(std.f32.cos(a) * rad * 0.55, wid * s + (if s < 0.5 { 0.012 } else { -0.0 }), std.f32.sin(a) * rad * 0.55), ax.at(std.f32.cos(a) * rad * 0.55, wid * s + 0.02, std.f32.sin(a) * rad * 0.55), 0.016, 0.016, 6, kit.metal(0x7a6a58)) } }
     // chocks, or it would be in Whitefield by now

@@ -46,6 +46,9 @@ fn strip(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, lines: [f32], dip
         let a = z1 - d * i.to_f32()
         let y0 = if dips { deck(a) } else { 0.0 }
         let y1 = if dips { deck(a - d) } else { 0.0 }
+        // the course beneath: where paint meets tar no two edges agree to the last bit, and daylight must not come through
+        let wide = ((x1 - x0) / 6.0).ceil()
+        for p in 0..wide.to_u32() { w.me.quad(m.v(x0 + (x1 - x0) * p.to_f32() / wide, y0 - 0.02, a + 0.01), m.v((x1 - x0) / wide, 0.0, 0.0), m.v(0.0, y1 - y0, -d - 0.02), tar()) }
         let x = x0
         for q in 0..=m0 {
             let e = if q < m0 { lines[q * 3] - lines[q * 3 + 1] * 0.5 } else { x1 }
@@ -74,6 +77,9 @@ fn patch(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, k: mesh.M
 fn kerb(mut w: kit.World, x: f32, z0: f32, z1: f32, h: f32, s: f32) {
     let n = ((z1 - z0) / 1.0).round().max(1.0)
     let d = (z1 - z0) / n
+    // mortar in the joints
+    let long = ((z1 - z0) / 12.0).ceil()
+    for i in 0..long.to_u32() { w.me.box(mesh.Fr.yaw(m.v(x, 0.0, z1 - (z1 - z0) * i.to_f32() / long), 0.0), -0.07, 0.07, -0.03, h - 0.012, -(z1 - z0) / long, 0.0, mesh.Mat { wear: 0, ..kit.mat(kit.CONC, 0x4a4640) }, mesh.PX | mesh.NX | mesh.PY) }
     for i in 0..n.to_u32() {
         let a = z1 - d * i.to_f32()
         let k = mesh.Mat { wear: 170, reveal: kit.DIRTY, dens: 0.6, g0: 0.6, ..kit.mat(kit.CONC, if (i & 1) == 0 { 0x3c3a36 } else { 0xd8c070 }) }
@@ -158,7 +164,7 @@ pub fn build(mut w: kit.World) {
     strip(mut w, -9.0, RAIL - 0.3, OUT, DIP, [-8.7f32, 0.12, 0.0, -5.2, 0.12, 1.0, -1.4, 0.12, 0.0, 1.0, 0.12, 0.0, 4.4, 0.12, 1.0, 7.8, 0.12, 1.0, 11.2, 0.12, 1.0, 14.4, 0.12, 0.0], true)
     strip(mut w, -9.0, RAIL - 0.3, TO, OUT, [-8.7f32, 0.12, 0.0, -5.2, 0.12, 1.0, -1.4, 0.12, 0.0, 1.0, 0.12, 0.0, 4.4, 0.12, 1.0, 7.8, 0.12, 1.0, 11.2, 0.12, 1.0, 14.4, 0.12, 0.0], false)
     // the service road
-    strip(mut w, RAIL + 0.3, EAST, LID_B, FROM, [15.6f32, 0.12, 0.0, 19.2, 0.12, 1.0, 22.8, 0.12, 1.0, 26.1, 0.12, 0.0], false)
+    strip(mut w, RAIL - 0.2, EAST, LID_B, FROM, [15.6f32, 0.12, 0.0, 19.2, 0.12, 1.0, 22.8, 0.12, 1.0, 26.1, 0.12, 0.0], false)
     // beyond the junction it swings out round the works
     strip(mut w, 30.4, 40.0, TO, LID_B, [30.7f32, 0.12, 0.0, 35.0, 0.12, 1.0, 39.7, 0.12, 0.0], false)
     let bed = soil(0x9c8468)
@@ -175,7 +181,7 @@ pub fn build(mut w: kit.World) {
     walk(mut w, EAST, WALK_E, LID_B - 2.0, FROM, -1.0)
     walk(mut w, 40.0, 43.0, TO, LID_B - 2.0, -1.0)
     // the station's ground
-    patch(mut w, 15.6, 30.4, -620.0, LID_B, 0.0, soil(0xa8825c))
+    patch(mut w, 14.8, 30.4, -620.0, LID_B, 0.0, soil(0xa8825c))
     patch(mut w, 15.0, 30.4, TO, -620.0, 0.0, tar())
 
     // the walls of the underpass, their tops a parapet along the road above
@@ -189,6 +195,8 @@ pub fn build(mut w: kit.World) {
             let o = m.v(x, 0.0, z)
             // the side towards the lanes, in panels with a shadow between them
             let h = if lid { -0.9f32 } else { 0.0 }
+            let joint = mesh.Mat { wear: 0, ..kit.mat(kit.CONC, 0x35332f) }
+            if e < 0.0 { w.me.quad(m.v(x - 0.03, y, z), m.v(0.0, 0.0, -4.0), m.v(0.0, h - y, 0.0), joint) } else { w.me.quad(m.v(x + 0.03, y, z - 4.0), m.v(0.0, 0.0, 4.0), m.v(0.0, h - y, 0.0), joint) }
             if e < 0.0 { w.me.quad(m.v(x, y, z), m.v(0.0, 0.0, -3.96), m.v(0.0, h - y, 0.0), wall) } else { w.me.quad(m.v(x, y, z - 3.96), m.v(0.0, 0.0, 3.96), m.v(0.0, h - y, 0.0), wall) }
             if !lid {
                 let f = mesh.Fr.yaw(o, 0.0)

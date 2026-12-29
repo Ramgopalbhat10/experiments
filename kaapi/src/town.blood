@@ -529,7 +529,7 @@ fn works(mut w: kit.World, mut r: m.Rng) {
     for x in [-2.43f32, 2.43] { w.me.box(h, x - 0.17, x + 0.17, metro.WEB, 1.24, -0.4, 0.4, blue, mesh.ALL) }
     gantry(mut w, blue)
     cement(mut w, metro.track(1.0, -251.0).moved(1.2, 0.0, 0.0), 3, mut r)
-    metro.drum(mut w, metro.track(1.0, -232.0).moved(-1.5, 0.0, 0.0), 0xb8402c)
+    metro.drum(mut w, metro.track(1.0, -236.4).moved(-1.78, 0.0, 0.0), 0xb8402c)
 
     // down: two lifts of scaffold against the last beam
     metro.scaffold(mut w, 7.4, 13.4, -291.6, -287.4, 0.0, 8.4, true, mut r)

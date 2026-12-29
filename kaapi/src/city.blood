@@ -15,6 +15,15 @@ pub const PAINTS: [u32; 18] = [0xf0e6cc, 0xf4efe2, 0xe8c4b4, 0xeadba4, 0xf6f2e8,
 pub const KEPT: u32 = 24
 pub const SHUTS: [u32; 8] = [0x2f7568, 0x6b4730, 0x3a6f9c, 0x8a3a30, 0x4a7a44, 0x9c9484, 0x5a98a0, 0xb89a62]
 
+/// A colour for ledges and bands: the same families as the walls, but thin concrete loses its paint first.
+fn faded(c: u32) -> u32 {
+    let o = 0u32
+    for i in 0..3u32 { let s = i * 8
+        let a = ((c >> s) & 255).to_f32()
+        let b = ((0xc9c0b0u32 >> s) & 255).to_f32()
+        o = o | ((a * 0.38 + b * 0.62).to_u32() << s) }
+    o
+}
 /// `old`: how likely it is that the house was there before concrete.
 pub fn style_of(mut r: m.Rng, old: f32) -> Style {
     let q = r.f()
@@ -30,7 +39,7 @@ pub fn style_of(mut r: m.Rng, old: f32) -> Style {
     if age > 0 && luck > 0.18 { layer = if luck < 0.62 { kit.SMOOTH } else { kit.PAINT } }
     let wear = match age { 0 => r.r(90.0, 190.0), 1 => r.r(50.0, 140.0), _ => r.r(10.0, 60.0) }
     let wall = mesh.Mat { wear: if age > 0 && luck > 0.34 { KEPT } else { wear.to_u32() }, reveal: if age == 0 { if r.chance(0.6) { kit.OLDBRICK } else { kit.BRICKY } } else { if r.chance(0.6) { kit.DIRTY } else { kit.BRICKY } }, ..kit.mat(layer, if layer == kit.BLUE { 0xffffff } else { c }) }
-    let trim = mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(if age == 0 { kit.FLAKE } else { kit.PAINT }, if r.chance(0.6) { 0xe2d8c6 } else { PAINTS[r.n(18).to_u64()] }) }
+    let trim = mesh.Mat { wear: 90, reveal: kit.DIRTY, ..kit.mat(if age == 0 { kit.FLAKE } else { kit.PAINT }, if r.chance(0.6) { 0xe2d8c6 } else { faded(PAINTS[r.n(18).to_u64()]) }) }
     let win = match age {
         0 => [joinery.ARCHED, joinery.ARCHED, joinery.ARCHGLASS, joinery.LOUVRED, joinery.FOLDED, joinery.CASEMENT][r.n(6).to_u64()],
         1 => [joinery.CASEMENT, joinery.CASEMENT, joinery.STEEL, joinery.FOLDED, joinery.LOUVRED][r.n(5).to_u64()],

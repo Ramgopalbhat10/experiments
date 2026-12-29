@@ -565,8 +565,8 @@ pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tin
     let g = s.figs[fig.to_u64()]
     let l = pick(g, detail)
     let k = mesh.Mat { layer: g.layer, tint: m.hex(tint), wear: 0, flags: mesh.PROP }
-    // what comes out of the garage has two pages of picture, and says itself where its paint takes the dye
-    let word = [k.word(), mesh.Mat { layer: g.layer + 1, ..k }.word(), mesh.Mat { wear: 255, ..k }.word(), mesh.Mat { layer: g.layer + 1, wear: 255, ..k }.word()]
+    // what comes out of the garage has two or three pages of picture, and says itself where its paint takes the dye
+    let word = [k.word(), mesh.Mat { layer: g.layer + 1, ..k }.word(), mesh.Mat { wear: 255, ..k }.word(), mesh.Mat { layer: g.layer + 1, wear: 255, ..k }.word(), mesh.Mat { layer: g.layer + 2, wear: 255, ..k }.word()]
     let dye = m.hex(tint) & 0xffffff
     let moving = me.free == 0xffffffff
     let base = me.v.len().to_u32()
@@ -613,7 +613,7 @@ pub fn Set.thing(s: Set, mut me: mesh.Mesh, fig: u32, f: mesh.Fr, size: f32, tin
         let b = part[s.fl[q + 9].to_u64() & 7]
         let p = b.at(s.fl[q], s.fl[q + 1], s.fl[q + 2])
         if u >= 8.0 {
-            me.vs(f.at(p.x * size, p.y * size, p.z * size), f.dir(b.dir(m.v(s.fl[q + 3], s.fl[q + 4], s.fl[q + 5]))), u, s.fl[q + 7], dye | 0xff000000, word[(u.to_u64() >> 3) & 3])
+            me.vs(f.at(p.x * size, p.y * size, p.z * size), f.dir(b.dir(m.v(s.fl[q + 3], s.fl[q + 4], s.fl[q + 5]))), u, s.fl[q + 7], dye | 0xff000000, word[if u >= 32.0 { 4 } else { (u.to_u64() >> 3) & 3 }])
             continue
         }
         let leaf = u >= 4.0
