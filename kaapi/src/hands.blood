@@ -384,22 +384,27 @@ pub fn trolley(mut me: mesh.Mesh, top: m.V3, along: m.V3, a: m.V3, b: m.V3) {
     }
     // a shackle under the cheeks, and two rods out to the ends of the bar
     let k = f.at(0.0, -0.095, 0.0)
-    me.rod(k.mad(r, -0.030), k.mad(r, 0.030), 0.007, 0.007, 8, steel)
+    me.rod(k.mad(r, -0.030), k.mad(r, 0.030), 0.007, 0.007, 14, steel)
     let x = b.sub(a).norm()
-    let p = a.mad(x, -0.095)
-    let q = b.mad(x, 0.095)
+    let half = b.sub(a).len() / 2.0
     let mid = k.add(m.v(0.0, -0.030, 0.0))
-    me.rod(k, mid, 0.010, 0.010, 8, steel)
-    me.rod(mid, p.mad(x, 0.012), 0.0055, 0.0055, 8, steel)
-    me.rod(mid, q.mad(x, -0.012), 0.0055, 0.0055, 8, steel)
-    me.rod(p, q, 0.0125, 0.0125, 14, paint)
-    for e in 0..2u32 {
-        let c = if e == 0 { a } else { b }
-        me.rod(c.mad(x, -0.066), c.mad(x, 0.066), 0.0165, 0.0165, 16, black)
-        for i in 0..7u32 { let g = c.mad(x, -0.060 + 0.020 * i.to_f32())
-            me.rod(g.mad(x, -0.003), g.mad(x, 0.003), 0.0180, 0.0180, 16, black) }
-        let o = if e == 0 { p } else { q }
-        me.rod(o.mad(x, if e == 0 { -0.012 } else { 0.004 }), o.mad(x, if e == 0 { -0.004 } else { 0.012 }), 0.017, 0.017, 14, steel)
+    me.rod(k, mid, 0.010, 0.010, 14, steel)
+    // the bar is seen from a hand's breadth: turned in one piece, its grips ribbed rubber, its ends capped
+    let c = a.lerp(b, 0.5)
+    let h = m.v(0.0, 1.0, 0.0).mad(x, -x.y).norm()
+    let ax = mesh.Fr { o: c, r: h, u: x, n: h.cross(x) }
+    let e = half + 0.095
+    for s in [-1.0f32, 1.0] { me.rod(mid, c.mad(x, (e - 0.012) * s), 0.0055, 0.0055, 14, steel) }
+    me.rod(c.mad(x, -e), c.mad(x, e), 0.0125, 0.0125, 32, paint)
+    for s in [-1.0f32, 1.0] {
+        let g = mesh.Fr { o: c.mad(x, half * s), ..ax }
+        let p: Vec<f32> = [0.0120, -0.0675, 0.0158, -0.0670, 0.0168, -0.0655]
+        for i in 0..7u32 { let y = -0.060 + 0.020 * i.to_f32()
+            for q in [[0.0168f32, -0.0045], [0.0178, -0.0032], [0.0182, -0.0010], [0.0182, 0.0010], [0.0178, 0.0032], [0.0168, 0.0045]] { p.push(q[0])
+                p.push(y + q[1]) } }
+        for q in [0.0168f32, 0.0655, 0.0158, 0.0670, 0.0120, 0.0675] { p.push(q) }
+        me.lathe(g, p, 32, black)
+        me.lathe(mesh.Fr { o: c.mad(x, (e + 0.002) * s), ..ax }, [0.0010, -0.0100, 0.0150, -0.0100, 0.0168, -0.0085, 0.0168, 0.0085, 0.0150, 0.0100, 0.0010, 0.0100], 28, steel)
     }
 }
 /// What each wrist wears: a plain digital watch on the left, on the right a few turns of red and yellow thread from the temple.

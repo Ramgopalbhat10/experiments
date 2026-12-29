@@ -16,7 +16,8 @@ pub struct Game {
     kz: f32, burst: u32, wind: f32       // how far down the line the blossom is
     spilt: u32, heat: f32, handed: f32, face: f32     // the coffee, in degrees; seconds since it was handed over, and which way they turned to do it
     flash: f32, bolts: u32                            // sheet lightning in the cloud
-    cart: f32                                         // how far along the wire the trolley stands
+    cart: f32, cv: f32, sw: f32, swv: f32             // how far along the wire the trolley stands and how fast it goes; how far its bar swings
+    off: f32, oa: m.V3, ob: m.V3                      // how much is left of the pull of the hands that let go of it, and where they had the bar
     stow: f32, slip: f32, last: hands.Pose, let_go: bool   // 1: the right hand is wanted elsewhere; 1: the flask hangs at the hip; how it was held when it was let go of
     title: f32                                        // the title picture: seconds into it, or less than nothing
     folk: folk.Set, cast: Vec<crowd.Actor>, cars: Vec<traffic.Car>, brush: u32, horn: u32
@@ -29,7 +30,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false), la: rest(true), ra: rest(false), lv: m.v(0.0, 0.0, 0.0), rv: m.v(0.0, 0.0, 0.0), eyes: mesh.Fr.yaw(play.spawn(0), 0.0), tuck: 0.0
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
-        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, flash: 0.0, bolts: 0, title: -1.0, spilt: 0, cart: CART, stow: 0.0, slip: 0.0, last: rest(false), let_go: false
+        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, flash: 0.0, bolts: 0, title: -1.0, spilt: 0, cart: CART, cv: 0.0, sw: 0.0, swv: 0.0, off: 0.0, oa: m.v(0.0, 0.0, 0.0), ob: m.v(0.0, 0.0, 0.0), stow: 0.0, slip: 0.0, last: rest(false), let_go: false
         folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0, lot: phys.Lot.new() }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
@@ -186,9 +187,29 @@ priv fn after(mut g: Game) {
         g.flash = 0.0001 }
     if g.flash > 0.0 { g.flash = if past > 0.0 && past < 1.2 { (0.45 + 0.55 * m.unit(m.hash(slot.to_u32() * 13 + 1))) * ((past * 40.0).min(1.0) * std.f32.exp(-past * 7.5) + (if past > 0.21 { ((past - 0.21) * 30.0).min(1.0) * 0.8 * std.f32.exp(-(past - 0.21) * 4.6) } else { 0.0 })) } else { 0.0 } }
     g.rig.update(mut g.b, g.clock, g.amp, dt)
-    // the trolley goes with whoever hangs from it, rolls on when let go of, and stands at the top again once the run starts over
+    // the trolley goes with whoever hangs from it, runs on to the stop when let go of, and stands at the top again once the run starts over
     if b.st == play.Move.Zip { let z = g.zips[b.zip.to_u64()]
-        g.cart = along(g, z) } else if b.p.z > g.zips[0].a.z + 1.0 { g.cart = CART } else if g.cart > CART + 0.01 { g.cart = (g.cart + 0.16 * dt * (0.955 - g.cart).max(0.0) * 12.0).min(0.955) }
+        g.cart = along(g, z)
+        g.cv = b.zv
+        g.sw = 0.0
+        g.swv = 0.0
+        g.off = 1.0 } else if b.p.z > g.zips[0].a.z + 1.0 { g.cart = CART
+        g.cv = 0.0
+        g.sw = 0.0
+        g.swv = 0.0
+        g.off = 0.0 } else if g.cart > CART + 0.01 { let z = g.zips[0]
+        // the crew's stop is a stack of rubber: it takes the speed out over the last two metres
+        let len = z.b.sub(z.a).len()
+        let left = (STOP - g.cart) * len
+        let brake = g.cv * g.cv / (2.0 * left.max(0.01))
+        let a = if left < 0.03 { -g.cv / dt } else if brake > 36.0 { -brake } else if left < 0.3 { 0.0 } else { 7.5 - g.cv * 0.42 }
+        g.cv = (g.cv + a * dt).max(0.0)
+        g.cart = (g.cart + g.cv * dt / len).min(STOP)
+        // and the bar, half a metre under it on two rods, swings on
+        g.swv += (((0.0 - a.max(-60.0)) * std.f32.cos(g.sw) - 9.8 * std.f32.sin(g.sw)) / 0.55 - 1.5 * g.swv) * dt
+        g.sw = (g.sw + g.swv * dt).clamp(-1.5, 1.5)
+        if g.sw.abs() >= 1.5 { g.swv *= -0.2 }
+        g.off *= 1.0 - m.ease(11.0, dt) }
     // hands
     let l = pose(g, true)
     let r = pose(g, false)
@@ -330,6 +351,7 @@ priv fn clasp(q: hands.Pose, k: f32) -> hands.Pose {
     hands.Pose { n: o.mad(q.f, -o.dot(q.f)).norm(), curl: q.curl + (0.60 - q.curl) * k, thumb: q.thumb + (0.80 - q.thumb) * k, spread: q.spread * (1.0 - k), ..q }
 }
 const CART: f32 = 0.0085        // where the trolley waits
+const STOP: f32 = 0.975         // and where the far mast's stop holds it
 /// Where the shoulder is, in camera space: under the eyes and square to the body, however the head is held.
 priv fn shoulder(g: Game, c: mesh.Fr, s: f32) -> m.V3 {
     let r = g.rig
@@ -544,16 +566,19 @@ pub fn draw(h: u64, mut out: [f32]) {
         let z = g.zips[g.b.zip.to_u64()]
         let lh = l.p.mad(l.f, 0.083).mad(l.n, 0.032)
         let rh = r.p.mad(r.f, 0.083).mad(r.n, 0.032)
-        hands.trolley(mut g.dyn, over_hands(g, z), z.b.sub(z.a).norm(), c.at(lh.x, lh.y, lh.z), c.at(rh.x, rh.y, rh.z))
+        let o = over_hands(g, z)
+        g.oa = c.at(lh.x, lh.y, lh.z).sub(o)
+        g.ob = c.at(rh.x, rh.y, rh.z).sub(o)
+        hands.trolley(mut g.dyn, o, z.b.sub(z.a).norm(), o.add(g.oa), o.add(g.ob))
     } else if g.zips.len() > 0 {
-        // nobody on it: it hangs straight down
+        // nobody on it: it hangs and swings
         let z = g.zips[0]
         let p = play.zip_at(z, g.cart)
         if p.sub(c.o).len() < 90.0 {
             let d = z.b.sub(z.a).norm()
             let x = d.cross(m.v(0.0, 1.0, 0.0)).norm()
-            let k = p.add(m.v(0.0, -0.47, 0.0))
-            hands.trolley(mut g.dyn, p, d, k.mad(x, -0.165), k.mad(x, 0.165)) }
+            let k = m.v(0.0, -0.47 * std.f32.cos(g.sw), 0.0).mad(m.v(d.x, 0.0, d.z).norm(), 0.47 * std.f32.sin(g.sw))
+            hands.trolley(mut g.dyn, p, d, p.add(k.mad(x, -0.165).lerp(g.oa, g.off)), p.add(k.mad(x, 0.165).lerp(g.ob, g.off))) }
     }
     life.petals(mut g.dyn, if g.title >= 0.0 { c.o.z - 9.0 } else { g.kz }, c.o, g.clock, 1.0, std.f32.smoothstep(-300.0, -440.0, c.o.z))
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
