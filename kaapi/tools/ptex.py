@@ -22,7 +22,13 @@ for f in meta['figures']:
     if two:
         for q in range(f.get('pages', 1) if two == garage else 2): jobs.append(pool.submit(lambda i=i, n=n, q=q, d=two: put(len(L)+i+q, Image.open(f'{d}/{n}_c{q}.png'), Image.open(f'{d}/{n}_n{q}.png'))))
         continue
-    n = 'runner' if n == 'me' else n; d = folk if os.path.exists(f'{folk}/{n}_c.png') else things; put(len(L)+i, Image.open(f'{d}/{n}_c.png'), Image.open(f'{d}/{n}_n.png').convert('RGBA'))
+    n = 'runner' if n == 'me' else n; d = folk if os.path.exists(f'{folk}/{n}_c.png') else things; nm = np.array(Image.open(f'{d}/{n}_n.png').convert('RGBA'))
+    if n == 'runner': nm[..., 3] = np.clip(127-nm[..., 3].astype(int), 0, 127)*2     # painted like a person (half is cloth, more is skin), drawn like a thing (how much of it is metal)
+    cm = Image.open(f'{d}/{n}_c.png').convert('RGBA')
+    if n == 'runner':     # his jeans: dark indigo, not faded blue
+        q = np.array(cm).astype(float)/255; h, w = q.shape[:2]; y, x = np.mgrid[:h, :w]; den = ((x/w > .31) & (x/w < .79) & (y/h < .675) & (q[..., 0] < q[..., 2]*1.05))[..., None]; g = q[..., :3].mean(-1, keepdims=True)
+        q[..., :3] = np.where(den, (q[..., :3]*.55+g*.45)*[.50, .56, .74], q[..., :3]); cm = Image.fromarray((q*255+.5).astype(np.uint8), 'RGBA')
+    put(len(L)+i, cm, Image.fromarray(nm))
 for q in (0, 1): put(len(L)+meta['arms']+q, Image.open(f'{folk}/arm{q}_c.png'), Image.open(f'{folk}/arm{q}_n.png'))
 for j in jobs: j.result()
 put(len(L)+meta['layers'], Image.open(strands), Image.fromarray(np.full((1024, 1024, 4), (128, 128, 107, 128), np.uint8)))   # all hair, last

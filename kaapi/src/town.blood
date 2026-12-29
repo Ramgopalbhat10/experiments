@@ -585,7 +585,11 @@ fn container(mut w: kit.World, f: mesh.Fr) {
         for e in [-1.0f32, 1.0] { w.me.box(g, e * (a - 0.06) - 0.06, e * (a - 0.06) + 0.06, 0.0, 2.6, d - 0.10, d, s, mesh.ALL) }
     }
     w.me.box(f, -hx + 0.02, hx - 0.02, 2.54, 2.575, -hz + 0.02, hz - 0.02, mesh.Mat { wear: 170, reveal: kit.RUST, ..kit.mat(kit.TIN, 0xa85a3a) }, mesh.PY)
-    for x in [-0.55f32, -0.18, 0.18, 0.55] { w.me.rod(f.at(x, 0.12, hz + 0.03), f.at(x, 2.48, hz + 0.03), 0.018, 0.018, 6, kit.metal(0x8a8c8e)) }
+    for x in [-0.55f32, -0.18, 0.18, 0.55] { let z = kit.plain(0x82807a, 0)      // the doors' locking bars, their cams and their guides
+        w.me.bar(f.at(x, 0.10, hz + 0.03), f.at(x, 2.50, hz + 0.03), 0.017, 10, z)
+        for y in [0.07f32, 2.47] { w.me.box(f, x - 0.035, x + 0.035, y, y + 0.06, hz, hz + 0.055, z, mesh.ALL) }
+        for y in [0.70f32, 1.30, 1.90] { w.me.box(f, x - 0.045, x + 0.045, y, y + 0.045, hz - 0.02, hz + 0.051, z, mesh.ALL) }
+        w.me.box(f, if x < 0.0 { x - 0.02 } else { x - 0.30 }, if x < 0.0 { x + 0.30 } else { x + 0.02 }, 1.06, 1.10, hz + 0.046, hz + 0.060, z, mesh.ALL) }
     w.solid(f, -hx, hx, 0.0, 2.58, -hz, hz, kit.SHEET)
 }
 

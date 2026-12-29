@@ -210,29 +210,34 @@ pub fn scaffold(mut w: kit.World, x0: f32, x1: f32, z0: f32, z1: f32, y0: f32, y
         let x = x0 + bx * i.to_f32()
         let z = z0 + bz * j.to_f32()
         let edge = i == 0 || i == nx.to_u32()
-        w.me.rod(m.v(x, y0, z), m.v(x, if edge { up } else { y - 0.05 }, z), 0.024, 0.024, 6, t)
+        w.me.bar(m.v(x, y0, z), m.v(x, if edge { up } else { y - 0.05 }, z), 0.024, 10, t)
         w.me.box(mesh.Fr.yaw(m.v(x, y0, z), 0.0), -0.07, 0.07, 0.0, 0.01, -0.07, 0.07, t, mesh.PY | mesh.SIDES)
     } }
     let lev = ((y - y0) / 1.9).round().max(1.0)
     for l in 0..lev.to_u32() {
         let h = y0 + (y - y0) * (l.to_f32() + 1.0) / lev - 0.07
         for j in 0..=nz.to_u32() { let z = z0 + bz * j.to_f32()
-            w.me.rod(m.v(x0 - 0.15, h, z), m.v(x1 + 0.15, h, z), 0.024, 0.024, 6, t) }
+            w.me.bar(m.v(x0 - 0.15, h, z), m.v(x1 + 0.15, h, z), 0.024, 10, t) }
         for i in 0..=nx.to_u32() { let x = x0 + bx * i.to_f32()
-            w.me.rod(m.v(x, h - 0.06, z0 - 0.15), m.v(x, h - 0.06, z1 + 0.15), 0.024, 0.024, 6, t) }
+            w.me.bar(m.v(x, h - 0.06, z0 - 0.15), m.v(x, h - 0.06, z1 + 0.15), 0.024, 10, t) }
+        // a coupler where the tubes cross
+        for i in 0..=nx.to_u32() { for j in 0..=nz.to_u32() { let x = x0 + bx * i.to_f32()
+            let z = z0 + bz * j.to_f32()
+            w.me.bar(m.v(x, h - 0.105, z), m.v(x, h + 0.035, z), 0.033, 8, steel(0x6a625a))
+            w.me.bar(m.v(x - 0.045, h, z + 0.004), m.v(x + 0.045, h, z + 0.004), 0.034, 8, steel(0x6a625a)) } }
         // braces across the outside bays
         for i in 0..nx.to_u32() { let x = x0 + bx * i.to_f32()
             let lo = h - (y - y0) / lev
-            for z in [z0 - 0.05, z1 + 0.05] { if (i + l) % 2 == 0 { w.me.rod(m.v(x, lo, z), m.v(x + bx, h, z), 0.022, 0.022, 5, t) } else { w.me.rod(m.v(x + bx, lo, z), m.v(x, h, z), 0.022, 0.022, 5, t) } } }
+            for z in [z0 - 0.05, z1 + 0.05] { if (i + l) % 2 == 0 { w.me.bar(m.v(x, lo, z), m.v(x + bx, h, z), 0.022, 10, t) } else { w.me.bar(m.v(x + bx, lo, z), m.v(x, h, z), 0.022, 10, t) } } }
     }
     let nb = ((x1 - x0 + 0.3) / 0.26).round().max(1.0)
     let b = (x1 - x0 + 0.3) / nb
     for i in 0..nb.to_u32() {
         let k = mesh.Mat { wear: 60, reveal: kit.DIRTY, ..kit.mat(kit.PLANK, [0xc8ac84u32, 0xb89c74, 0xa88c68, 0xd0b48c][r.n(4).to_u64()]) }
-        let f = mesh.Fr.yaw(m.v(x0 - 0.15 + b * i.to_f32(), y - 0.045, z1 + 0.12 + r.r(-0.06, 0.10)), r.r(-0.003, 0.003))
+        let f = mesh.Fr.yaw(m.v(x0 - 0.15 + b * i.to_f32(), y - 0.045, z1 + 0.12 + r.r(-0.05, 0.004)), r.r(-0.003, 0.003))
         w.me.box(f, 0.006, b - 0.006, 0.0, 0.045, -(z1 - z0) - 0.24, 0.0, k, mesh.ALL)
     }
-    if rail { for y1 in [y + 0.55, y + 1.05] { for x in [x0, x1] { w.me.rod(m.v(x, y1, z0), m.v(x, y1, z1), 0.022, 0.022, 5, t) } }
+    if rail { for y1 in [y + 0.55, y + 1.05] { for x in [x0, x1] { w.me.bar(m.v(x, y1, z0), m.v(x, y1, z1), 0.022, 10, t) } }
         for x in [x0, x1] { w.cols.push(kit.Col { lo: m.v(x - 0.05, y, z0), hi: m.v(x + 0.05, y + 1.05, z1), kind: kit.WOOD }) } }
     w.cols.push(kit.Col { lo: m.v(x0 - 0.15, y - 0.12, z0 - 0.12), hi: m.v(x1 + 0.15, y, z1 + 0.12), kind: kit.WOOD })
 }

@@ -329,7 +329,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
     for(var i=0;i<3;i++){ let q = rip+(fw*(f32(i)-1.)+sd*select(.18,-.35,i==1))*.0032; let h = ssr(vP, reflect(-VV, normalize(vec3f(q.x,1.,q.y))), .3+.3*f32(i)); h2 += vec4f(h.rgb/(1.+lum(h.rgb))*h.a, h.a); } var hc = h2.rgb/max(h2.a,1e-3); hc /= max(1.-lum(hc),.02); let ha = h2.a/3.; let fr = .02+.98*pow(1.-max(VV.y,0.),5.); let sky2 = env(rr2, .05)*mix(.55,1.,occ); sp = mix(sp, mix(sky2, hc, ha*(1.-.85*ss(16.,34.,dist)))*fr, wetm); }
   if(glass){ sp *= 1.25; } if(foliage){ sp *= .45; }
   ${alpha === 3 ? `if(!prop){ discard; } let fr1 = .04+.96*pow(1.-ndv,5.); a = clamp(fr1+.10+lum(alb)*.5,0.,1.); col = (dif/PI*nl*vis*sunC+dif/PI*E)*.6 + sp + min(D*G,40.)*Fr*nl*vis*sunC; let T3 = exp(-airmass(F.eye.y, vP.y, dist)); col = max(mix(haze(-VV)*a, col, T3), vec3f(0.)); return vec4f(col/(1.+lum(col)), a);`
-    : `col += sp + emit; let T = exp(-airmass(F.eye.y, vP.y, dist)); col = max(mix(haze(-VV), col, T), vec3f(0.)); return vec4f(col/(1.+lum(col)), ${alpha === 0 ? 'select(1., 0., v.dyn > .5 && dist < 1.3)' : 'a'});`}
+    : `col += sp + emit; if(fuzz > .5 && dist < 1.2){ col = mix(col, alb*shE(vec3f(0.,1.,0.))*.09, ss(-.04,-.24,dot(normalize(vN),VV))); } /* the inside of one's own clothes is dark */ let T = exp(-airmass(F.eye.y, vP.y, dist)); col = max(mix(haze(-VV), col, T), vec3f(0.)); return vec4f(col/(1.+lum(col)), ${alpha === 0 ? 'select(1., 0., v.dyn > .5 && dist < 1.3)' : 'a'});`}
 }`;
 
 // ---- what moving things hide of the sky from the ground they stand on, seen from above; alpha keeps how high each one's underside is

@@ -391,8 +391,28 @@ pub fn Mesh.rod(mut me: Mesh, a: m.V3, b: m.V3, r0: f32, r1: f32, seg: u32, k: M
     }
     for i in 0..seg {
         let q = base + i * 2
-        me.tri(q, q + 3, q + 1, k)
-        me.tri(q, q + 2, q + 3, k)
+        me.tri(q, q + 1, q + 3, k)
+        me.tri(q, q + 3, q + 2, k)
+    }
+}
+/// A length of pipe or bar with its ends closed, for where one can be seen from close by.
+pub fn Mesh.bar(mut me: Mesh, a: m.V3, b: m.V3, r: f32, seg: u32, k: Mat) {
+    me.rod(a, b, r, r, seg, k)
+    let u = b.sub(a).norm()
+    let t = if u.y.abs() > 0.9 { m.v(1.0, 0.0, 0.0) } else { m.v(0.0, 1.0, 0.0) }
+    let s = u.cross(t).norm()
+    let n = s.cross(u)
+    for end in 0..2u32 {
+        let o = if end == 0 { a } else { b }
+        let w = if end == 0 { u.mul(-1.0) } else { u }
+        let c = me.v.len().to_u32()
+        me.vl(o, w, 0.0, 0.0, k, if end == 0 { k.g0 } else { k.g1 })
+        for i in 0..=seg {
+            let g = i.to_f32() / seg.to_f32() * std.f32.TAU
+            let q = s.mul(std.f32.cos(g)).mad(n, std.f32.sin(g)).mul(r)
+            me.vl(o.add(q), w, q.dot(s), q.dot(n), k, if end == 0 { k.g0 } else { k.g1 })
+        }
+        for i in 0..seg { if end == 0 { me.tri(c, c + 1 + i, c + 2 + i, k) } else { me.tri(c, c + 2 + i, c + 1 + i, k) } }
     }
 }
 /// Sagging wire from a to b, a flat ribbon pair is too thin to matter so it is a 3-sided rod.
