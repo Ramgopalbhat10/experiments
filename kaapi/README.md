@@ -1,12 +1,14 @@
-# Manja
+# Kaapi
 
-First-person rooftop running over the old city of Hyderabad on Sankranti evening. Somebody's kite has been cut; you follow its trailing string (the *manja*) from terrace to terrace, down a scaffold and through the evening street: a bike that has met an auto, two men who will not let it go, gully cricket in the middle of the road, a cow with right of way. You catch it under the Charminar.
+First-person running over Bengaluru's Outer Ring Road at Marathahalli, on the evening of the year's first rain. The road has not moved since five. Appa has gone to his night shift at the new metro station and left his flask of filter coffee at home. You take it to him while it is hot: over the terraces of Marathahalli, along a cable to the metro viaduct that is still being built, down its scaffold onto a bus, through the jam and the service road, over the junction and up into the station. Pink tabebuia blossom, torn off by the wind ahead of the rain, blows the way you have to go.
 
-An original game: its own story, route, art, sound and interface. It belongs to the first-person free-running genre and borrows nothing else from other games in it.
+There is no score. There is a thermometer: the coffee loses a little with every second, more in the rain, and some of it spills on a hard landing.
+
+An original game: its own story, route, art, sound, music and interface. It belongs to the first-person free-running genre and borrows nothing else from other games in it. Its engine is the one written for [Manja](../manja), next door.
 
 ## Play
 
-Serve the repository root and open `/manja/`:
+Serve the repository root and open `/kaapi/`:
 
 ```bash
 python3 -m http.server 8000
@@ -30,49 +32,57 @@ Touch: left half moves, right half looks, two buttons for jump and slide. *Watch
 
 ## The place
 
-The street is a real one: Pathergatti Road in Hyderabad, from Machli Kaman past the fountain at Gulzar Houz and the Char Kaman arch to the Charminar. The plan is built from open map data by `tools/map.py`. The outline of every building within about 150 m of the road (1,367 of them) comes from OpenStreetMap and Overture Maps, its height from Google's Open Buildings 2.5D (measured from satellite in 2023), and the lanes, crossing and square stand where the map has them. The run goes over the row of houses on the west side of the road.
+The stretch is a real one: about 650 metres of the Outer Ring Road at Marathahalli, across the junction with Varthur Road and Old Airport Road, to the site of [Marathahalli metro station](https://en.wikipedia.org/wiki/Marathahalli_metro_station) on the Blue Line. `tools/map.py` builds the plan from open map data, in the road's own coordinates, and the finished city is then bent along the road's true curve, so every corner lies where it lies in the world.
+
+| What | From |
+|---|---|
+| The course of the ring road, its service roads and underpass, the crossing, the lanes and which way each carriageway runs | OpenStreetMap |
+| The 667 houses nearest the road, one by one, and 4,584 farther off | outlines from OpenStreetMap and Overture Maps, heights from Google's Open Buildings 2.5D (measured from satellite in 2023) |
+| 187 shops: which kind stands where | Overture Maps places and OpenStreetMap |
+| How far the viaduct had got, where its piers, girders and gantry stood, the school with its yellow buses, the unfinished office block, the barrel roof, the round-cornered building at the junction, the Anjaneya temple, the big trees, the red-earth plot | looked up in satellite pictures and placed by hand; no satellite picture is part of the game |
 
 What is not a copy:
 
-- **Fronts.** No openly licensed street photographs of these exact houses were to be had, so doors, windows, balconies and shops follow the kinds found there, not each house as it is.
-- **Straightening.** The road is turned to run due north and evened out by a few metres. The last hundred metres before the monument are about an eighth longer than on the map, and the gateways and the fountain sit a few metres from their surveyed spots.
-- **Roofs.** The eleven roofs of the run have heights a runner can manage, and the two houses under the cable stand lower than measured so that it hangs free. Walls, stairs, scaffolds and what stands on the terraces are arranged for the run.
-- **Names.** Shop names are invented, and the townspeople are nobody in particular. The monuments follow their published dimensions with simplified ornament.
+- **Fronts.** No openly licensed street photographs of these exact houses were to be had. Windows, balconies, tiles, boards and shops follow the kinds found there, not each house as it is.
+- **Names.** Shop names are invented; only the kind of shop stands at its real place. Badges have been taken off the vehicles. The people are nobody in particular.
+- **The metro.** The viaduct's piers, girders and station follow the line's published type and what can be seen from above. The girder gap, scaffold and stairs you use are arranged for the run, and the state of the works is a moment some time ago, not today's.
+- **Terraces.** The roofs of the run stand on real outlines, but their heights, stairs, tanks and washing are arranged for a runner.
+- **Evening.** An April evening with sun under a rain cloud and a rainbow in the east is made up. The sun stands within a few degrees of where it would on 5 April at six.
 
 ## How it is made
 
-`src/*.blood` is the game: city, Charminar and street as geometry, the townspeople's motion and hair, traffic, loose objects with weight, lightmap layout, a BVH and the path tracer that bakes the light, the runner's physics, the bot, hands, kites, birds, and every sound including the music. `web/` is the host: renderers, shaders, audio graph, input, menus.
+`src/*.blood` is the game: city, viaduct, station and street as geometry, the townspeople's motion and hair, traffic, loose objects with weight, lightmap layout, a BVH and the path tracer that bakes the light, the runner's physics, the bot, hands, blossom, and every sound including the music. `web/` is the host: renderers, shaders, audio graph, input, menus.
 
-There are two renderers behind the same calls. `gpu.js` with `wgsl.js` runs on WebGPU and is used wherever the browser offers an adapter that takes a 300 MB buffer. `gfx.js` with `shaders.js` runs on WebGL2 everywhere else. *Drawn with* in the settings, or `?gpu=webgl`, picks the second one. They draw the same picture; `node tools/twins.cjs` renders the same moments of the run through both and prints how far apart they are. WebGPU adds three things:
+There are two renderers behind the same calls. `gpu.js` with `wgsl.js` runs on WebGPU and is used wherever the browser offers an adapter that takes a 300 MB buffer. `gfx.js` with `shaders.js` runs on WebGL2 everywhere else. *Drawn with* in the settings, or `?gpu=webgl`, picks the second one. Shadows are 2048 texels a cascade by default; `?shadow=4096` doubles them.
 
-- **Depth counted from the far end**, so windows and trim hundreds of metres off no longer sink into their walls.
-- **Hidden houses are left out.** What was in sight a frame ago is drawn first. A compute pass then tests every other block of the city against its depth, and whatever passes is drawn in the same frame, so nothing pops up late.
-- **Depth first, then light**, so each pixel of the street is lit once.
+**Rain.** It starts as a few drops over the viaduct and is steady by the junction. One number, how wet the world is where you stand, drives all of it: asphalt darkens and starts to mirror headlights and tail lights, water stands in the hollows with rings in it, concrete and plaster soak from the top down, streaks fall past the eye with the speed you run at, boards and lamps blur, and the sound of it closes in under a roof. The rainbow stands where it has to, 42° around the point opposite the sun, with its paler twin outside it.
+
+**Hair.** Each head carries up to 11,000 triangles of strand cards: strips of a picture of real strands, laid along the lie of the hair. Women and girls with loose hair or a ponytail wear card sets made by hair artists, refitted to their skulls. Short hair, plaits and buns are laid by `tools/locks.py`. Every card rides on two of up to twelve guide strands. The guides are simulated in `hair.blood` a hundred times a second for whoever is within about eleven metres, with gravity, wind, the swing of the head, a fixed length, and contact with neck, shoulders and back. The method is the one [TressFX](https://github.com/GPUOpen-Effects/TressFX) made common; the code is our own. The shader lights hair as threads, with a pale streak off the surface, a warmer one from light that has been through, and a glow against the sun.
+
+**Traffic.** The two main carriageways are full and creep: each queue moves when the one in front does, brakes, rocks on its springs and stops again. West of the middle you see tail lights, east of it headlights, because that is how the road runs. Two-wheelers stand in whatever gap is left, some with a delivery box behind the saddle. A test drives them for two minutes and fails if any two touch.
 
 | File | What it holds |
 |---|---|
 | `mesh.blood`, `kit.blood` | mesh builder, lightmap charts, building parts and roof clutter |
-| `atlas.blood` | the map: footprints, heights and lanes, written by `tools/map.py` |
-| `city.blood`, `front.blood`, `joinery.blood` | houses raised on those footprints, what fills the holes in their walls, the shops underneath |
-| `town.blood`, `charminar.blood`, `street.blood` | the route, the monument with its gateways and fountain, and what goes on in the street |
+| `atlas.blood` | the map: footprints, heights, lanes, trees, shops and the road's bend, written by `tools/map.py` |
+| `bend.blood` | lays everything along the true curve of the road |
+| `city.blood`, `modern.blood`, `front.blood`, `joinery.blood` | houses raised on those footprints: tiled and plastered walk-ups, glass offices, what fills the holes in their walls, the shops underneath |
+| `road.blood`, `metro.blood` | carriageways, kerbs, underpass, markings, lamps; piers, girders, gantry, scaffold and station |
+| `town.blood`, `street.blood`, `parts.blood` | the terraces and the route, what goes on in the street, carts and stalls |
 | `folk.blood`, `crowd.blood`, `hair.blood` | rigged people and things, how people move and react, hair that hangs and swings |
 | `traffic.blood`, `phys.blood`, `clutter.blood` | vehicles on their suspension, loose things that can be knocked about, where they lie |
 | `bake.blood` | BVH, path tracer, chart and vertex baking |
-| `play.blood` | movement: vaults, climbs, rolls, wall runs, cables, checkpoints; the bot |
-| `runner.blood`, `moves.blood` | the runner's own body: captured running, jumping and rolling blended with posed climbs and vaults, a head on a sprung neck that the camera rides, legs placed on the ground |
-| `game.blood`, `hands.blood`, `life.blood` | camera, first-person hands, kites, string, pigeons |
-| `synth.blood` | footsteps, wind, wings, city bed, voices, horns, engines, strings and drums |
-
-**Hair.** Each head carries up to 11,000 triangles of strand cards: strips of a picture of real strands, laid along the lie of the hair. Women and girls with loose hair or a ponytail wear card sets made by hair artists, refitted to their skulls. Short hair, plaits and buns are laid by `tools/locks.py`. Every card rides on two of up to twelve guide strands. The guides are simulated in `hair.blood` a hundred times a second for whoever is within about eleven metres, with gravity, wind, the swing of the head, a fixed length, and contact with neck, shoulders and back. The method is the one [TressFX](https://github.com/GPUOpen-Effects/TressFX) made common; the code is our own. The shader lights hair as threads, with a pale streak off the surface, a warmer one from light that has been through, and a glow against the sun.
-
-**Traffic.** Forty-five autos, cars, carriers, scooters, motorcycles and bicycles go up and down Pathergatti Road on the left, round the fountain and back, each with somebody driving and many with somebody behind. They steer for a point on their way ahead, slow for bends, follow whoever is in front, and give way when two would block each other. A test drives them for two minutes and fails if any two touch or one stops for good.
+| `play.blood` | movement: vaults, climbs, rolls, wall runs, the cable, checkpoints; the bot |
+| `runner.blood`, `moves.blood`, `hands.blood` | the runner's own body, the head the camera rides on, first-person hands |
+| `game.blood`, `life.blood` | camera, coffee, weather, blossom, birds |
+| `synth.blood` | footsteps, wind, rain, thunder, city bed, voices, two kinds of horn, engines, and the music |
 
 ## Build
 
 Node 22, clang and `wasm-ld` with the wasm32 target, and the [Blood](https://blood-lang.org/) compiler (built and tested with 0.0.22; prebuilt archives are on [GitHub Releases](https://github.com/anomalyco/blood/releases)). Python 3 only for the asset tools.
 
 ```bash
-blood build manja --release --emit cdylib --target wasm32-unknown-unknown -o web/manja.wasm
+blood build kaapi --release --emit cdylib --target wasm32-unknown-unknown -o web/kaapi.wasm
 ```
 
 Tests and a full run of the route by the bot (it must finish without falling):
@@ -94,48 +104,37 @@ After any change to the city's geometry the light has to be baked again (the arg
 node tools/bake.mjs 48
 ```
 
-### Assets
-
-`assets/` is committed ready to use. The tools that make it:
-
-| Tool | What it makes |
-|---|---|
-| `map.py` | `atlas.blood`, from map extracts (see its header for the files it reads) |
-| `openings.py` | windows, doors, shutters, gates and shop insides, built joint by joint in Blender from scanned wood and paint |
-| `signs.html`, `goods.html`, `sheet.cjs`, `goods.py`, `decals.*` | shop boards, packets and labels, all with invented names |
-| `assets.py`, `sky.py`, `props.mjs`, `foliage.py` | surface scans, sky light, small props, leaves |
-| `rocketbox_dump.py` | reads the avatars the townspeople are cast from (runs in a Python with `bpy`) |
-| `drapes.py` | takes the shape of a sari, a salwar suit or a lungi from a model of one, fits it to a body, and marks what hangs from the hips so the game can drape it over both legs as people walk |
-| `people.py`, `simplify.mjs` | the twenty townspeople: whose head on whose clothes, complexion, moustache, bindi, bangles, cloth woven and printed afresh, two texture pages each (`NODE_MODULES` must hold `meshoptimizer`, `HAIR` the folder of hair sets) |
-| `locks.py`, `hair.py` | strand cards and their guides; plaits, buns, flowers and ribbons. Run on its own, `locks.py` makes the page of strands all heads share |
-| `folk.py`, `attire.py`, `drape.py`, `drape_sim.py`, `skirt.py` | the runner's arms and clothes, the skeleton everybody shares, and the cloth and raster helpers the tools above use |
-| `mocap.py`, `motion.py`, `motion_dump.py` | fit captured motion to their skeleton and cut it into clips |
-| `moves.py` | captured running, leaping, ducking and rolling, reduced to `moves.blood` |
-| `runner_body.py` | the runner's trousers, shirt and shoes, rounded out for a camera inside them |
-| `garage.py`, `hidden.py` | vehicles: the auto-rickshaw is modelled here, the rest are taken apart into body, bars and wheels, weathered and baked; and which of their triangles can never be seen |
-| `things.py`, `loose.py` | carts, animals, trees, heaps; small things that can be kicked about |
-| `folk_pack.mjs`, `ptex.py` | levels of detail, packing, texture layers |
-| `bake.mjs`, `denoise.py` | the light |
+`assets/` is committed ready to use. The tools that make it are described in [Manja's README](../manja/README.md#assets). New here: `map.py` for this place, `signs.html` with this road's boards in Kannada and English, ten more vehicles in `garage.py`, `axles.py` (puts every wheel on its hub), `debadge.py` (takes the makers' badges off), `turned.py` (gives car panels that face the wrong way a right side), `hdr.py` and `sky.py` for the shower cloud.
 
 ## Credits
 
 | | |
 |---|---|
-| Street plan and building outlines | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and [Overture Maps Foundation](https://overturemaps.org/), [ODbL](https://opendatacommons.org/licenses/odbl/). `src/atlas.blood` is a derived database under the same licence |
+| Road plan, lanes, building outlines, shops | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and [Overture Maps Foundation](https://overturemaps.org/), [ODbL](https://opendatacommons.org/licenses/odbl/); Overture places [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/). `src/atlas.blood` is a derived database under the ODbL |
 | Building heights | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), CC BY 4.0 |
-| Surface scans, props, loose things, wood and paint of doors and windows, leaves, skies (`qwantani_late_afternoon_puresky`, `rocky_ridge_puresky`) | [Poly Haven](https://polyhaven.com/), CC0 |
+| Surface scans, props, loose things, wood and paint of doors and windows, leaves, sky (`belfast_sunset_puresky`) | [Poly Haven](https://polyhaven.com/), CC0 |
 | Townspeople: bodies, faces, clothes and their photographs | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT, Copyright (c) 2020 Microsoft ([licence](assets/LICENSE-rocketbox.md)); recombined, recoloured and re-dressed by `tools/people.py` |
 | Shape of the saris, salwar suit, lungi | [mint.gg](https://mint.gg/) (*Woman in Traditional Sari*, *Indian Woman in Salwar Kameez*, *Bangladeshi Man in Lungi*), CC0; cloth only, refitted and rewoven by `tools/drapes.py` |
 | The runner's body, the shared rig, skin photographs | [MakeHuman / MPFB2](https://static.makehumancommunity.org/), CC0; reshaped and dressed by `tools/folk.py` |
 | The runner's trousers | Mindfront, MakeHuman community, CC BY 4.0 (changed) |
 | The runner's shoes | punkduck, MakeHuman community, CC BY 3.0 (changed) |
 | Motion | The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. |
-| Rozha One, Rajdhani, Baloo Tamma 2, Noto Sans Telugu, Noto Nastaliq Urdu, Anton, Lobster, Abril Fatface, Oswald, Alfa Slab One, Playfair Display, Yatra One, Ramabhadra | SIL Open Font License |
+| Baloo Tamma 2, Anek Latin, Anek Kannada, Noto Sans Kannada, Anton, Lobster, Abril Fatface, Oswald, Alfa Slab One, Playfair Display | SIL Open Font License |
 
-Street models and hair, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced, recoloured or otherwise changed:
+Street models and hair, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reduced, recoloured, stripped of badges or otherwise changed:
 
 | In the game | Model | Author |
 |---|---|---|
+| saloon | [Volkswagen Polo sedan](https://sketchfab.com/3d-models/004bef020bb34445b2b31e97552cd421) | poormancantaffordto3dmodels |
+| hatchback, common | [Suzuki Swift](https://sketchfab.com/3d-models/218c3c0c6afd4d0eb343bd50d8868fd0) | Casacade Models |
+| hatchback, tall | [Honda Fit](https://sketchfab.com/3d-models/240e909a9180493ebdc1def6cbdde88f) | Francesco Coldesina |
+| old saloon | [Renault Logan 2004](https://sketchfab.com/3d-models/e4f9463f6e004b90bb977d12f6375b9c) | Denis Petrushin |
+| SUV | [2015 Hyundai Tucson](https://sketchfab.com/3d-models/7674a3bd168a451daf73fc0a33d39589) | razor24 |
+| SUV, and the wheels of the saloon | [2011 Dacia (Renault) Duster](https://sketchfab.com/3d-models/30bc2e09de66426bb67be72c95fa2476) | razor24 |
+| van | [Mercedes Benz Sprinter 2006](https://sketchfab.com/3d-models/f69de1315bb049c8946d57f6006acd73) | Max |
+| city bus | [Bus](https://sketchfab.com/3d-models/fc497f8e331a4a82895a2d8ee62a8ef8) | Mentalist |
+| lorry | [TATA 2515](https://sketchfab.com/3d-models/be4e08a68a0441f8a41619c3abd73a3a) | danieljorge435 |
+| digger | [JCB Backhoe Loader 3CX Tractor](https://sketchfab.com/3d-models/5b2d02e1c1c14deba0f9c8d75fff54b6) | Kyle Burton |
 | bike | [125cc Naked Motorcycle](https://sketchfab.com/3d-models/c8c2a4c00c464c99969b1fc7503b14d2) | drydoctoregg |
 | scooter | [Vespa px125](https://sketchfab.com/3d-models/d8d0022e70d048b4a87f7248655f73bf) | alban |
 | sports bike | [pulsar 135 ls](https://sketchfab.com/3d-models/36d04d99171e4d59b540c25d8650dbd5) | e-restrepo1114 |

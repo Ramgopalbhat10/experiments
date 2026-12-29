@@ -233,7 +233,7 @@ fn tile(L: i32, uv: vec2f) -> Tile { let q = vec2f(uv.x,-uv.y); let l = slot(L);
     let w = noise(vUv*vec2f(.21,.11)+.3); let v2 = noise(vUv*vec2f(.9,.35)); let px = max(fwidth(vUv.x), fwidth(vUv.y)); let see = 1.-ss(.0012,.005,px); let th = abs(sin(vUv*3.14159/vec2f(.016,.013))); let hole = ss(.35,.62,min(th.x,th.y))*see;
     let seam = (1.-ss(.012,.03+px,abs(fract(vUv.y/1.95+.5)-.5)*1.95)) + (1.-ss(.012,.03+px,abs(fract(vUv.x/3.1+.5)-.5)*3.1)); alb = vCol.rgb*(.62+.62*w.g)*mix(vec3f(1.), vec3f(1.25,1.12,1.05), ss(.45,.75,v2.r)*.45); alb *= 1.-.28*min(seam,1.);
     a = mix(.75, 1.-hole, see)+.4*min(seam,1.); rough = .8; trans = 1.; }
-  else if(L==21){ rough = select(.66, .34, gloss); if(glass){ rough = .07; }
+  else if(L==21){ rough = select(.66, .34, gloss); if(glass){ rough = .07; } if(gloss && metal){ met = .62; rough = .24+.10*nz.g; }   // brushed steel
     if(wear>.05){ let k = ss(.75-.5*wear,.95-.3*wear, nz.g*.7+nz.b*.4); alb = mix(alb, F.rev[RR].rgb*.5, k*.8); rough = mix(rough,.85,k); } }
   else {
     let tl = tile(L, vUv); var t = tl.a; var n = tl.n; let poured = L==5;

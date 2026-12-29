@@ -20,14 +20,18 @@ soft = gaussian_filter(c, (0, 70, 0), mode='wrap'); k = np.clip((SUN*1.1-np.degr
 LUM = np.array([.2126, .7152, .0722], np.float32); E8 = np.degrees(e8)[:, None]; se = math.radians(SUN); a8 = sep(e8, se); turn = np.degrees(np.arctan2(np.sin(p8), np.cos(p8)))[None]   # how far round from the sun, to its right
 c = np.maximum(c, 1e-4); l = c@LUM; c *= 1/np.median(l); l = c@LUM; wide = np.stack([gaussian_filter(l, (90, 220), mode=('nearest', 'wrap'))]*1)[0]
 on_ = (turn+90)%360-90; bank = np.clip((on_+20)/55, 0, 1)*np.clip((255-on_)/70, 0, 1); bank = bank*bank*(3-2*bank); over = .35+.65*np.exp(-np.maximum(E8-30, 0)/34)
-k_ = l/np.maximum(wide, .05); l2 = wide*np.power(np.maximum(k_, .05), 1+1.15*np.clip(a8/40, .15, 1)); l2 = l2*(1-.66*bank*over)*(1-.22*np.clip(a8/120, 0, 1)); c *= (l2/np.maximum(l, 1e-4))[..., None]
+k_ = l/np.maximum(wide, .05); l2 = wide*np.power(np.maximum(k_, .05), 1+1.15*np.clip(a8/40, .15, 1)); l2 = l2*(1-.50*bank*over)*(1-.22*np.clip(a8/120, 0, 1)); c *= (l2/np.maximum(l, 1e-4))[..., None]
 l = c@LUM; g = np.clip(a8/70, 0, 1)[..., None]; c = l[..., None]+(c-l[..., None])*(1.25-.35*g); c *= 1+g*(np.array([.84, .97, 1.20], np.float32)-1)
 rng0 = np.random.default_rng(5); veil = gaussian_filter(rng0.random((1, Wc)).astype(np.float32), (0, 60), mode='wrap')[0]; veil = (veil-veil.min())/np.ptp(veil); fine = gaussian_filter(rng0.random((1, Wc)).astype(np.float32), (0, 9), mode='wrap')[0]; fine = (fine-fine.mean())/fine.std()
 slant = ((np.arange(Wc)[None]+(E8*9)).astype(int)) % Wc; curtain = np.clip(veil[slant]*1.5-.35, 0, 1)*(1+.10*fine[slant])*bank*np.exp(-np.maximum(E8-1, 0)/9.5)   # rain falling out of it, leaning a little
 rainc = np.array([.30, .36, .46], np.float32)*np.median(c@LUM)*1.5; c = c*(1-.80*curtain[..., None])+rainc*(.80*curtain[..., None])
-gold = np.exp(-(a8/30)**2)[..., None]*np.exp(-np.maximum(E8-5, 0)/16)[..., None]; low = np.exp(-E8/6.0)[..., None]*np.exp(-(a8/75)**2)[..., None]
+gold = np.exp(-(a8/44)**2)[..., None]*np.exp(-np.maximum(E8-6, 0)/20)[..., None]; low = np.exp(-E8/6.0)[..., None]*np.exp(-(a8/75)**2)[..., None]
 c = c*(1+gold*np.array([.80, .12, -.42], np.float32))*(1+low*np.array([.70, .16, -.30], np.float32))
-c *= .30/np.median(c@LUM)
+# the sun goes in under the edge of the cloud: all round, the lowest strip of sky is lit peach and rose, and the ragged undersides catch it
+lit = np.exp(-(np.maximum(E8-3, 0)/9.0)**1.4); belly = np.clip((k_-1.0)*1.6, 0, 1)*np.exp(-np.maximum(E8-6, 0)/26)*(1-.45*np.clip(a8/150, 0, 1)); rose = np.clip((a8-50)/90, 0, 1)[..., None]
+warm = np.array([1.55, 1.02, .66], np.float32)*(1-rose)+np.array([1.30, .98, .92], np.float32)*rose
+c = c*(1+(lit*.75+belly*.85)[..., None]*(warm*1.35-1))
+c *= .40/np.median(c@LUM)
 pk = c.max(-1, keepdims=True); k = np.minimum(1, 5.6/pk); c = c*k; c = c+(5.6-c)*np.clip(1-k, 0, 1)*.75; vis = c
 H, W = Hc*2//4, Wc//4; sk = np.concatenate([c.reshape(Hc//4, 4, Wc//4, 4, 3).mean((1, 3)).astype(np.float64)]*1+[np.zeros((H-Hc//4, W, 3))]); sk = np.minimum(sk, 9.0)
 s = dict(el=SUN); el = np.pi/2-(np.arange(H)+.5)/H*np.pi; dw = np.cos(el)*(np.pi/H)*(2*np.pi/W); lum = None

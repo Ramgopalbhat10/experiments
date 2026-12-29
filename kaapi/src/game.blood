@@ -171,7 +171,8 @@ priv fn after(mut g: Game) {
         for i in 0..g.cast.len() { let a = g.cast[i]
             if a.fig == folk.GUARD { g.cast[i].face += m.wrap(std.f32.atan2(g.b.p.x - a.now.x, g.b.p.z - a.now.z) + 0.18 - a.face) * m.ease(4.5, dt)
                 g.cast[i].yaw = g.cast[i].face
-                g.cast[i].f0 = g.cast[i].face } }
+                g.cast[i].f0 = g.cast[i].face
+                if g.cast[i].clip != folk.STAND { crowd.still(mut g.cast, i) } } }
         g.b.pitch += (-0.10 - g.b.pitch) * m.ease(4.0, dt)
     }
     // lightning a long way off, inside the cloud: a double flicker every so often

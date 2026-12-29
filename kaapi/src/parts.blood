@@ -187,7 +187,7 @@ pub fn pitch(mut w: kit.World, f: mesh.Fr, wid: f32, near: bool, mut r: m.Rng) {
         for i in 0..5u32 { heap(mut w, g.moved((i.to_f32() - 2.0) * wid * 0.165, 0.72, 0.0), goods, near, mut r) }
     } else {
         w.me.cbox(g, -wid * 0.42, wid * 0.42, 0.0, 0.66, -0.36, 0.36, 0.02, kit.mat(kit.PLANK, 0xb89878))
-        let t: [u32] = if goods == 3 { [folk.BANGLES, folk.PEARLS] } else { [folk.FOLDED, folk.STEEL] }
+        let t: [u32] = if goods == 3 { [folk.STEEL, folk.FOLDED] } else { [folk.FOLDED, folk.STEEL] }
         row(mut w, g.moved(0.0, 0.66, 0.1), wid * 0.8, t, mut r)
     }
     folk.still(mut w, f.moved(r.r(-0.3, 0.3) * wid, 0.0, 0.42), if r.chance(0.7) { crowd.VEND } else { crowd.CALL })

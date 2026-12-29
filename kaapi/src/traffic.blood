@@ -17,6 +17,7 @@ pub struct Car {
     pub lane: u32 = 0, pub s: f32 = 0.0, pub off: f32 = 0.0, pub gap: f32 = 1.5     // which queue, how far along it, how much to one side of it, how close it creeps up
     pub ahead: u32 = 0          // the one in front, counted from 1
     pub foot: f32 = 0.0         // how hard the brake is on
+    pub bag: u32 = 0            // somebody's dinner in an insulated box behind the saddle, and its colour
 }
 /// Where people go on it, seen from the ground under its middle: hips, grips and pegs (mirrored left and right), and the steering head.
 @derive(Copy)
@@ -270,6 +271,7 @@ pub fn show(mut me: mesh.Mesh, s: folk.Set, v: Vec<Car>, eye: m.V3, fwd: m.V3) {
         let near = far - long
         s.thing(mut me, c.fig, f, k, c.tint, if near < 11.0 * me.keen { 0 } else if near < 30.0 * me.keen { 1 } else if near < 85.0 * me.keen { 2 } else { 3 }, c.steer, c.spin)
         if far < 45.0 { below(mut me, c, f) }
+        if c.bag > 0 && near < 60.0 { box_on(mut me, c, f) }
         if c.how != COW && c.how != DOWN && c.fig != folk.CYCLE { lamps(mut me, c, f, eye, far) }
     }
 }
@@ -312,6 +314,19 @@ fn lamps(mut me: mesh.Mesh, c: Car, f: mesh.Fr, eye: m.V3, far: f32) {
     }
 }
 
+/// The square box of a delivery rider, strapped to the back seat: a lid that zips, a shiny band to be seen by.
+priv fn box_on(mut me: mesh.Mesh, c: Car, f: mesh.Fr) {
+    let h = saddle(c.fig).hip2
+    let b = f.moved(0.0, h.y - 0.09, h.z - 0.12)
+    let k = mesh.Mat { wear: 0, ..kit.mat(kit.LINEN, c.bag) }
+    let dark = mesh.Mat { wear: 0, ..kit.mat(kit.LINEN, 0x1c1c20) }
+    me.cbox(b, -0.225, 0.225, 0.0, 0.40, -0.23, 0.21, 0.018, k)
+    me.cbox(b, -0.231, 0.231, 0.385, 0.455, -0.236, 0.216, 0.016, k)
+    me.cbox(b, -0.233, 0.233, 0.374, 0.388, -0.238, 0.218, 0.004, dark)
+    me.cbox(b, -0.229, 0.229, -0.012, 0.022, -0.234, 0.214, 0.006, dark)
+    me.quad(b.at(0.19, 0.15, -0.2315), b.r.mul(-0.38), b.u.mul(0.042), kit.plain(0xe4e8e4, mesh.GLOSS))
+    for s in [-1.0f32, 1.0] { me.quad(b.at(0.2265 * s, 0.15, -0.20 * s), b.n.mul(0.38 * s), b.u.mul(0.042), kit.plain(0xe4e8e4, mesh.GLOSS)) }
+}
 /// The dark under a vehicle: its floor, and where each tyre stands.
 priv fn below(mut me: mesh.Mesh, c: Car, f: mesh.Fr) {
     let z = f.n

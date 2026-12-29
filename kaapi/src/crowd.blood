@@ -44,6 +44,7 @@ pub struct Actor {
     pub mate: u32 = 0               // whoever they are dealing with, counted from 1
     pub seat: u32 = 0               // the vehicle they are on, counted from 1
     pub focus: m.V3 = m.V3 {}       // what they came to look at
+    pub pack: u32 = 0               // the office on their back, by colour
     // the performance
     pub clip: u32 = 0, pub t: f32 = 0.0, pub old: u32 = 0, pub ot: f32 = 0.0, pub mix: f32 = 1.0, pub fade: f32 = 0.35, pub rate: f32 = 1.0
     pub say: bool = false
@@ -73,7 +74,10 @@ pub fn add(mut v: Vec<Actor>, mut r: m.Rng, fig: u32, role: u32, p: m.V3, yaw: f
     // everybody's own dice go by where they stand: more people somewhere else change nothing about these
     let q = m.Rng { s: m.hash(r.s ^ ((p.x * 16.0 + 9000.0).to_u32() * 8191 + (p.z * 16.0 + 16000.0).to_u32() + CHANCE)) }
     let clip = opening(role)
-    v.push(Actor { fig, dress: d, size: r.r(0.96, 1.04), role, now: p, face: yaw, home: p, yaw, rng: q, clip: folk.his(fig, clip), t: q.r(0.0, 9.0), focus: p.add(m.v(std.f32.sin(yaw) * 3.0, 1.45, std.f32.cos(yaw) * 3.0)), blink: q.r(0.0, 4.0), glance: q.r(-6.0, 0.0), rate: q.r(0.94, 1.06) })
+    // straight from the office, two in five of them
+    let work = (fig == folk.SHIRT || fig == folk.POLO || fig == folk.TEE || fig == folk.JEANS) && p.y < 3.0 && role != QUARREL && role != VEND && role != PILLION && role != CHAI && q.s % 5 < 2
+    let pack = if work { [0x20242cu32, 0x1d2c48, 0x3a3d42, 0x20242c, 0x5a2026, 0x2c4038][(q.s / 7 % 6).to_u64()] } else { 0 }
+    v.push(Actor { fig, dress: d, size: r.r(0.96, 1.04), role, now: p, face: yaw, home: p, yaw, rng: q, clip: folk.his(fig, clip), t: q.r(0.0, 9.0), focus: p.add(m.v(std.f32.sin(yaw) * 3.0, 1.45, std.f32.cos(yaw) * 3.0)), blink: q.r(0.0, 4.0), glance: q.r(-6.0, 0.0), rate: q.r(0.94, 1.06), pack })
 }
 priv fn opening(role: u32) -> u32 {
     match role { CALL => folk.PHONE, TEXT | FILM => folk.TEXT, VEND => folk.TABLE, SQUAT => folk.CROUCH, SIT | RIDE | PILLION => folk.SIT, CHAI => folk.DRINK, PAPER => folk.PAPER, KITE => folk.KITE, BAT => folk.BATTING, BOWL => folk.BOWL, KEEP => folk.KEEPER, TAG => folk.RUN, QUARREL => folk.LISTEN2, _ => folk.STAND }
@@ -133,6 +137,10 @@ pub fn stroller(mut a: Actor, mut r: m.Rng) {
 
 // ---------------------------------------------------------------- the performance
 
+/// Whatever they were doing with themselves, they stop and just stand.
+pub fn still(mut v: Vec<Actor>, i: u64) { let a = v[i]
+    play(mut a, folk.STAND, 0.5)
+    v[i] = a }
 priv fn play(mut a: Actor, clip: u32, fade: f32) {
     // coming in half way through another change, keep whichever pose has more of the body
     if a.mix > 0.5 { a.old = a.clip
@@ -391,6 +399,9 @@ pub fn live(mut v: Vec<Actor>, cars: Vec<traffic.Car>, fl: Vec<life.Flyer>, s: f
             says = o.say
             care = 0.85
         }
+        // the old man knows those footsteps
+        if a.fig == folk.GUARD && level && far < 16.0 { see = b.p.add(m.v(0.0, 1.62, 0.0))
+            care = 0.97 }
         match a.role {
             STROLL => {
                 // whoever is ahead is gone round; what cannot be gone round is waited for
@@ -656,7 +667,8 @@ pub fn show(mut me: mesh.Mesh, mut s: folk.Set, mut heads: Vec<hair.Head>, v: Ve
             s.lay(a.fig, 20, t.sub(s.turn[19].o).mad(m.v(0.0, 1.0, 0.0), -0.1), m.v(0.0, -1.0, 0.1), 0.85) }
         if a.role == BAT && lod < 3 { hold_bat(mut me, mut s, a, f) }
         if a.fig == folk.GUARD && took > 0.0 { accept(mut me, mut s, a, f, gift, took) }
-        if lod < 3 { props(mut me, s, a, f) }
+        if lod < 3 { props(mut me, s, a, f)
+            if a.pack > 0 { pack(mut me, s, a, f) } }
         s.done(a.fig)
         let hangs = lod == 0 && s.fl[s.tress(a.fig)] > 0.0
         s.wear(mut me, a.fig, f, a.size, a.dress, lod, hangs)
@@ -717,6 +729,24 @@ priv fn aboard(mut s: folk.Set, a: Actor, c: traffic.Car) -> mesh.Fr {
 priv fn world(s: folk.Set, a: Actor, f: mesh.Fr, i: u64) -> mesh.Fr {
     let g = s.grip(a.fig, i)
     mesh.Fr { o: f.at(g.o.x * a.size, g.o.y * a.size, g.o.z * a.size), r: f.dir(g.r), u: f.dir(g.u), n: f.dir(g.n) }
+}
+/// A laptop bag with both straps on, as half the ring road wears it.
+priv fn pack(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {
+    let t = s.turn[12]
+    let b = mesh.Fr { o: f.at(t.o.x * a.size, t.o.y * a.size, t.o.z * a.size), r: f.dir(t.r), u: f.dir(t.u), n: f.dir(t.n) }
+    let k = mesh.Mat { wear: 0, ..kit.mat(kit.LINEN, a.pack) }
+    let dark = mesh.Mat { wear: 0, ..kit.mat(kit.LINEN, 0x17181b) }
+    let z = if folk.sex(a.fig) == 1 { 0.012f32 } else { 0.0 }
+    me.cbox(b.moved(0.0, 0.0, z), -0.142, 0.142, -0.21, 0.20, -0.265, -0.100, 0.045, k)
+    me.cbox(b.moved(0.0, 0.0, z), -0.118, 0.118, -0.185, 0.02, -0.305, -0.245, 0.028, k)
+    me.cbox(b.moved(0.0, 0.0, z), -0.120, 0.120, 0.018, 0.026, -0.308, -0.250, 0.003, dark)
+    me.cbox(b.moved(0.0, 0.0, z), -0.026, 0.026, 0.07, 0.10, -0.268, -0.262, 0.002, kit.plain(0xb8bcc0, 0))
+    let way: [f32; 24] = [0.090, 0.165, -0.115, 0.098, 0.236, -0.030, 0.104, 0.214, 0.062, 0.108, 0.120, 0.132, 0.118, 0.010, 0.158, 0.142, -0.110, 0.128, 0.182, -0.165, 0.010, 0.130, -0.175, -0.110]
+    for e in [-1.0f32, 1.0] { for i in 0..7u64 {
+        let p = b.at(way[i * 3] * e, way[i * 3 + 1], way[i * 3 + 2])
+        let q = b.at(way[i * 3 + 3] * e, way[i * 3 + 4], way[i * 3 + 5])
+        me.quad(p.mad(b.r, -0.021), q.sub(p), b.r.mul(0.042), mesh.Mat { flags: mesh.CLOTH, ..dark })
+    } }
 }
 /// What is in their hands.
 priv fn props(mut me: mesh.Mesh, s: folk.Set, a: Actor, f: mesh.Fr) {

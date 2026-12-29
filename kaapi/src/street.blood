@@ -161,7 +161,7 @@ const RIDERS: [u32; 7] = [folk.SHIRT, folk.POLO, folk.TEE, folk.JEANS, folk.TRAC
 const ASTRIDE: [u32; 3] = [folk.TEE, folk.JEANS, folk.SHIRT]
 const ASIDE: [u32; 3] = [folk.SARI, folk.SARI2, folk.KAMEEZ]
 /// Whoever drives or rides a thing of this kind.
-fn crew(mut v: Vec<crowd.Actor>, mut r: m.Rng, id: u32, c: u32) {
+fn crew(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>, mut r: m.Rng, id: u32, c: u32) {
     if id == folk.AUTO {
         let i = r.n(4).to_u64()
         let j = r.n(6).to_u64()
@@ -173,7 +173,13 @@ fn crew(mut v: Vec<crowd.Actor>, mut r: m.Rng, id: u32, c: u32) {
         let j = r.n(3).to_u64()
         ride(mut v, mut r, RIDERS[i], c, 1)
         if id != folk.CYCLE && r.chance(0.35) { let how = r.n(2)
-            ride(mut v, mut r, if how == 1 { ASIDE[j] } else { ASTRIDE[j] }, c, 2 + how) }
+            ride(mut v, mut r, if how == 1 { ASIDE[j] } else { ASTRIDE[j] }, c, 2 + how)
+        } else if id != folk.CYCLE && (c * 37 + 11) % 5 < 2 {
+            // dinner for somebody who has given up on going out for it
+            let col = [0xe2541cu32, 0xc4202a, 0x1f8f86, 0xe2541c][(c % 4).to_u64()]
+            cars[(c - 1).to_u64()].bag = col
+            let a = v[v.len() - 1]
+            crowd.last(mut v, crowd.Actor { dress: folk.Dress { top: col, ..a.dress }, ..a }) }
     }
 }
 const FOUR: [u32; 20] = [folk.HATCH, folk.SEDAN, folk.SWIFT, folk.AUTO, folk.SUV, folk.LOGAN, folk.JAZZ, folk.HATCH, folk.SUV2, folk.SEDAN, folk.GOODS, folk.SWIFT, folk.AUTO, folk.LOGAN, folk.VAN, folk.SUV, folk.HATCH, folk.BUS, folk.JAZZ, folk.LORRY]
@@ -191,7 +197,7 @@ fn fill(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>, mut r: m.Rng, l: u3
         let c = traffic.join(mut cars, id, l, s - long * 0.5, if slim { r.r(5.0, 8.0) } else { r.r(4.0, 7.0) }, if slim { r.r(-0.25, 0.25) } else if id == folk.AUTO { r.r(-0.45, 0.45) } else { r.r(-0.18, 0.18) })
         // nobody is seen on what is too far off to be looked at
         let z = cars[(c - 1).to_u64()].now.z
-        if z < 40.0 && z > -560.0 { crew(mut v, mut r, id, c) }
+        if z < 40.0 && z > -560.0 { crew(mut v, mut cars, mut r, id, c) }
         s -= long + r.r(1.0, 2.4) + loose * r.r(0.3, 1.7)
     }
 }
@@ -338,7 +344,7 @@ pub fn cast(mut v: Vec<crowd.Actor>, mut cars: Vec<traffic.Car>) {
         let at = x + long * 0.5
         // room is left where everybody walks
         if (at + long * 0.5 < 15.6 || at - long * 0.5 > 24.4) { let c = traffic.put(mut cars, id, stop, at, if up { -403.0 + r.r(-0.4, 0.4) } else { -417.0 + r.r(-0.4, 0.4) }, if up { 1.5708 } else { -1.5708 }, 0.0)
-            crew(mut v, mut r, id, c) }
+            crew(mut v, mut cars, mut r, id, c) }
         if !up { x += long + r.r(1.2, 2.6) }
     }
 }
