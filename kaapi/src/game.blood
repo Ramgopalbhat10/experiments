@@ -14,7 +14,7 @@ pub struct Game {
     la: hands.Pose, ra: hands.Pose      // with the arms fitted to them
     rig: runner.Rig, amp: f32, fov: f32, cut: bool, seen_deaths: u32
     kz: f32, burst: u32, wind: f32       // how far down the line the blossom is
-    spilt: u32, heat: f32, handed: f32, face: f32     // the coffee, in degrees; seconds since it was handed over, and which way they turned to do it
+    spilt: u32, heat: f32, handed: f32, face: f32, gift: m.V3     // the coffee, in degrees; seconds since it was handed over, which way they turned to do it, and where it changed hands
     flash: f32, bolts: u32                            // sheet lightning in the cloud
     cart: f32, cv: f32, sw: f32, swv: f32             // how far along the wire the trolley stands and how fast it goes; how far its bar swings
     off: f32, oa: m.V3, ob: m.V3                      // how much is left of the pull of the hands that let go of it, and where they had the bar
@@ -30,7 +30,7 @@ pub fn new(lev: [f32], nc: u32, nz: u32, ns: u32) -> u64 {
         fl: [], bs: [], dyn: mesh.Mesh.new(), hand: hands.Model { v: [], i: [], bone: [], axis: [], elbow: m.v(0.0, 0.0, -0.27) }
         lp: rest(true), rp: rest(false), la: rest(true), ra: rest(false), lv: m.v(0.0, 0.0, 0.0), rv: m.v(0.0, 0.0, 0.0), eyes: mesh.Fr.yaw(play.spawn(0), 0.0), tuck: 0.0
         rig: runner.Rig.new(play.spawn(0)), amp: 1.0, fov: 1.08, cut: true, seen_deaths: 0
-        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, flash: 0.0, bolts: 0, title: -1.0, spilt: 0, cart: CART, cv: 0.0, sw: 0.0, swv: 0.0, off: 0.0, oa: m.v(0.0, 0.0, 0.0), ob: m.v(0.0, 0.0, 0.0), stow: 0.0, slip: 0.0, last: rest(false), let_go: false
+        kz: -9.0, burst: 0, wind: 0.0, heat: HOT, handed: 0.0, face: 0.0, gift: m.v(0.0, 0.0, 0.0), flash: 0.0, bolts: 0, title: -1.0, spilt: 0, cart: CART, cv: 0.0, sw: 0.0, swv: 0.0, off: 0.0, oa: m.v(0.0, 0.0, 0.0), ob: m.v(0.0, 0.0, 0.0), stow: 0.0, slip: 0.0, last: rest(false), let_go: false
         folk: folk.Set.new(), cast: [], cars: [], brush: 0, horn: 0, lot: phys.Lot.new() }
     g.dyn.free = 0xffffffff
     let i: u64 = 0
@@ -255,6 +255,7 @@ priv fn after(mut g: Game) {
     }
     g.la = hands.reach(g.hand, g.lp, shoulder(g, c, -1.0), g.la)
     g.ra = hands.reach(g.hand, g.rp, shoulder(g, c, 1.0), g.ra)
+    if g.handed < TAKEN { g.gift = held(c, g.ra).o }
     // a grip gives where the arm ends
     if l.held > 0.0 { g.lp.p = g.la.p }
     if r.held > 0.0 { g.rp.p = g.ra.p }
@@ -494,7 +495,12 @@ priv fn pose(g: Game, left: bool) -> hands.Pose {
             hands.Pose { p, f: m.v(-0.10 * s, 0.97, -0.10).norm(), n: m.v(0.06 * s, -0.12, -0.99).norm(), e: m.v(0.36 * s, -0.62, -0.10), curl: 0.92, thumb: 1.0, spread: 0.0 }
         }
         .Down => hands.Pose { p: m.v(0.30 * s, -0.05, -0.45), f: m.v(0.3 * s, 0.6, -0.7).norm(), n: m.v(0.0, -0.4, -0.9).norm(), e: m.v(0.38 * s, -0.33, -0.18), curl: 0.2, thumb: 0.1, spread: 1.0 },
-        .Won => if left { q } else { if g.handed < TAKEN + 0.10 { hands.Pose { p: m.v(0.12, -0.27, -0.47), f: m.v(-0.16, 0.10, -1.0).norm(), n: m.v(-1.0, 0.05, 0.12).norm(), e: m.v(0.30, -0.50, -0.14), curl: 0.62, thumb: 0.75, spread: 0.0 } } else { hands.Pose { curl: 0.25, thumb: 0.2, ..q } } },
+        .Won => if left { q } else { 
+            // held out; once he has it the fingers open, and only then does the hand come back, to the side of the flask rather than down through it
+            let open = std.f32.smoothstep(0.02, 0.26, g.handed - TAKEN)
+            let hold = hands.Pose { p: m.v(0.12 + 0.035 * open, -0.27, -0.47 + 0.03 * open), f: m.v(-0.16, 0.10, -1.0).norm(), n: m.v(-1.0, 0.05, 0.12).norm(), e: m.v(0.30, -0.50, -0.14), curl: 0.62 - 0.44 * open, thumb: 0.75 - 0.60 * open, spread: 0.25 * open }
+            hands.blend(hold, hands.Pose { curl: 0.25, thumb: 0.2, ..q }, std.f32.smoothstep(0.20, 1.10, g.handed - TAKEN))
+        },
     }
 }
 
@@ -583,7 +589,7 @@ pub fn draw(h: u64, mut out: [f32]) {
     life.petals(mut g.dyn, if g.title >= 0.0 { c.o.z - 9.0 } else { g.kz }, c.o, g.clock, 1.0, std.f32.smoothstep(-300.0, -440.0, c.o.z))
     life.birds(mut g.dyn, g.bs, c.o, g.clock)
     let n0 = g.dyn.cast
-    crowd.show(mut g.dyn, mut g.folk, mut g.heads, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0), if g.handed > 0.0 { held(c, r).o } else { c.o }, g.handed / TAKEN)
+    crowd.show(mut g.dyn, mut g.folk, mut g.heads, g.cast, g.cars, g.fl, g.clock, c.o, c.n.mul(-1.0), if g.handed > 0.0 { g.gift } else { c.o }, g.handed / TAKEN)
     let n1 = g.dyn.cast
     traffic.show(mut g.dyn, g.folk, g.cars, c.o, c.n.mul(-1.0))
     let n2 = g.dyn.cast

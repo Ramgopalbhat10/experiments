@@ -1013,22 +1013,23 @@ pub fn flask(mut me: mesh.Mesh, f: mesh.Fr) {
 priv fn accept(mut me: mesh.Mesh, mut s: folk.Set, a: Actor, f: mesh.Fr, gift: m.V3, took: f32) {
     let d = gift.sub(a.now)
     let out = m.v(d.dot(f.r), d.y - 0.02, d.dot(f.n)).mul(1.0 / a.size)
-    let home = m.v(-0.10, 1.12, 0.30)
-    let back = std.f32.smoothstep(1.0, 1.9, took)
+    let home = m.v(-0.10, 1.23, 0.30)
+    let back = std.f32.smoothstep(1.10, 1.95, took)
     let k = std.f32.smoothstep(0.0, 0.8, took)
     // the wrist stops short of it and to one side, so the palm meets the steel
-    s.reach(folk.ARM_R, out.add(m.v(-0.07, 0.0, -0.067)).lerp(home, back), k * 0.98)
+    s.reach(folk.ARM_R, out.add(m.v(-0.077, 0.0, -0.047)).lerp(home, back), k * 0.98)
     s.lay(a.fig, 20, m.v(0.35, 0.05, 1.0), m.v(1.0, 0.0, -0.3), k * 0.9)
-    s.fist(a.fig, 20, 0.10 + 0.42 * std.f32.smoothstep(0.55, 1.0, took))
+    s.fist(a.fig, 20, 0.10 + 0.33 * std.f32.smoothstep(0.55, 1.0, took))
     // the other hand comes up under it
-    let k2 = std.f32.smoothstep(0.7, 1.7, took)
+    let k2 = std.f32.smoothstep(1.05, 1.95, took)
     s.reach(folk.ARM_L, home.add(m.v(0.13, -0.155, 0.007)), k2 * 0.95)
     s.lay(a.fig, 17, m.v(-0.7, 0.1, 0.7), m.v(0.0, 1.0, 0.15), k2)
     if took >= 1.0 {
         let g = world(s, a, f, 20)
         let u = m.v(0.0, 1.0, 0.0).mad(f.n, 0.12).norm()
         let r = u.cross(f.n).norm()
-        flask(mut me, mesh.Fr { o: g.o.mad(g.n, 0.02), r, u, n: r.cross(u) })
+        // against the palm, the fingers round the front of it
+        flask(mut me, mesh.Fr { o: g.o.mad(g.n, 0.035).mad(g.r, 0.014), r, u, n: r.cross(u) })
     }
 }
 /// Both fists on the handle, the right one nearer the blade, and the blade where they send it.
